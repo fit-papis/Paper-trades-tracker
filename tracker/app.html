@@ -391,7 +391,7 @@ button{border-radius:9px}
           <button data-filter="wait">Wait<span class="n" id="n-wait"></span></button>
         </div>
         <span class="spacer"></span>
-        <button id="hisOpen" title="Paste today's levels from the account you follow">📣 His levels <span class="n" id="n-his"></span></button>
+        <button id="hisOpen" title="Paste today's levels from the account you follow">📣 Daily levels <span class="n" id="n-his"></span></button>
         <button id="watchOpen" title="Paste or edit your watchlist">☰ Watchlist <span class="n" id="n-watch"></span></button>
         <span id="vixChip"></span>
         <span class="small" id="sigAt"></span>
@@ -504,14 +504,14 @@ button{border-radius:9px}
 </dialog>
 <dialog id="hisDlg" aria-labelledby="hisH">
   <form method="dialog" class="wd" id="hisForm">
-    <div class="wd-head"><h3 id="hisH">His levels for today</h3><button value="close" aria-label="Close" class="x">✕</button></div>
-    <label class="small" for="hisText">Paste his posts as they are, one per line (<i>coin 143 151 under 129</i>, <i>stx 652 only if sndk up 100</i>).
+    <div class="wd-head"><h3 id="hisH">Daily levels for today</h3><button value="close" aria-label="Close" class="x">✕</button></div>
+    <label class="small" for="hisText">Paste their posts as they are, one per line (<i>coin 143 151 under 129</i>, <i>stx 652 only if sndk up 100</i>).
       Saved under the account in your settings for today only; tomorrow's paste starts fresh. They go on the board with the levels on the chart.</label>
     <textarea id="hisText" maxlength="6000" rows="9" placeholder="smartertrader: coin 143 151 under 129&#10;smartertrader: amd 509 532 under 452 is 391&#10;smartertrader: election today"></textarea>
     <div class="wd-row"><label class="small"><input type="checkbox" id="hisReplace"> Replace what's saved today (otherwise adds to it)</label></div>
     <div class="preview hisprev" id="hisPreview" aria-live="polite"></div>
     <div class="wd-row"><button class="primary" id="hisSave" value="" disabled>Save for today</button></div>
-    <p class="small">His levels are his read of the day. They never turn a tile BUY: your breakout, stop and risk rules still decide.</p>
+    <p class="small">These levels are their read of the day. They never turn a tile BUY: your breakout, stop and risk rules still decide.</p>
   </form>
 </dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -807,7 +807,7 @@ function renderHisNotes(d){
   const esc = Board.esc, box = $("hisNotes"), notes = d.callout_notes || [], n = (d.signals || []).filter(s => s.callout).length;
   $("n-his").textContent = n || "";
   box.hidden = !notes.length;
-  box.innerHTML = notes.length ? `<b>${esc(d.callout_handle || "His")} today:</b> ` + notes.map(x => esc(x.text)).join(" · ") : "";
+  box.innerHTML = notes.length ? `<b>${esc(d.callout_handle || "Their levels")} today:</b> ` + notes.map(x => esc(x.text)).join(" · ") : "";
 }
 
 function hisCrossAlerts(before, after){
@@ -817,7 +817,7 @@ function hisCrossAlerts(before, after){
   if (!crossed.length) return;
   const msg = crossed.map(s => `${s.symbol}: ${s.callout.text}`).join("\n");
   toast(msg, 20000, crossed[0].callout.state === "OVER" ? "t-buy" : "t-sell");
-  try { if (window.Notification && Notification.permission === "granted") new Notification("His levels", {body: msg}); } catch (e) {}
+  try { if (window.Notification && Notification.permission === "granted") new Notification("Daily levels", {body: msg}); } catch (e) {}
 }
 
 let hisTimer = null;
@@ -825,7 +825,7 @@ async function hisCall(body){
   const r = await fetch("/api/callouts", {method:"POST", headers:{"Content-Type":"application/json","X-Token":TOKEN},
                                           body: JSON.stringify({...body, now: practiceNow()})});
   const d = await r.json().catch(() => ({error: "Couldn't reach the tracker."}));
-  if (!r.ok || d.error) { toast(d.error || "Couldn't read his levels."); return null; }
+  if (!r.ok || d.error) { toast(d.error || "Couldn't read their levels."); return null; }
   return d;
 }
 
@@ -858,7 +858,7 @@ $("hisSave").onclick = async (ev) => {
   ev.preventDefault();
   const d = await hisCall({op: "paste", text: $("hisText").value, replace: $("hisReplace").checked});
   if (!d) return;
-  toast(`Saved ${d.calls.length} of his levels for today.`);
+  toast(`Saved ${d.calls.length} of their levels for today.`);
   $("hisText").value = ""; $("hisPreview").innerHTML = ""; $("hisSave").disabled = true; $("hisDlg").close();
   await loadSignals();
 };

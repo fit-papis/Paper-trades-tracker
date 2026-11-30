@@ -146,7 +146,7 @@ def callout_day(today: str) -> dict:
 
 
 def with_callouts(results: list[dict], day: dict) -> list[dict]:
-    """Attach his levels and where price sits against them. New dicts; the signal itself is untouched."""
+    """Attach their levels and where price sits against them. New dicts; the signal itself is untouched."""
     calls = {c["symbol"]: c for c in day.get("calls", [])}
     moves = {}
     for r in results:
