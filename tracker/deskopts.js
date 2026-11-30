@@ -3,7 +3,7 @@
 // option price is estimated from the live stock price with the contract's delta (≈). Information only: no orders.
 "use strict";
 (function () {
-  const REFRESH_MS = 60000, MIN_PX = 0.05;
+  const REFRESH_MS = 60000, MIN_PX = 0.05, WIDE_SPREAD_PCT = 10;
   const by = {};   // symbol -> {data, at, busy, err}
   let demoOn = false;   // while the demo runs, a real read that lands late must not replace its made-up contracts
   const r2 = (v) => Math.round(v * 100) / 100;
@@ -63,6 +63,18 @@
     return `${sym} ${MON[d.getMonth()]} ${d.getDate()} ${+o.strike}${o.kind === "put" ? "P" : "C"}`;
   }
 
+  /** Spread (warn when wide), time decay per hour and IV for the picked contract. */
+  function meta(o) {
+    const bits = [];
+    if (o.spread_pct != null) {
+      const wide = o.spread_pct > WIDE_SPREAD_PCT;
+      bits.push(`<span class="${wide ? "ox-wide" : ""}" title="Bid ${money(o.bid)} / ask ${money(o.ask)}: what you lose just getting in and out">spread ${o.spread_pct}%${wide ? " ⚠ wide: use a limit at the mid" : ""}</span>`);
+    } else bits.push(`<span class="ox-wide" title="Yahoo shows no live bid/ask for this contract">no live bid/ask</span>`);
+    if (o.theta_hour != null) bits.push(`<span title="Time decay alone, per contract (theta is per calendar day ÷ 24)">decay ${o.theta_hour < 0 ? "−" : ""}${money(Math.abs(o.theta_hour))}/hr</span>`);
+    if (o.iv != null) bits.push(`<span>IV ${o.iv}%</span>`);
+    return `<div class="ox-meta num">${bits.join(" · ")}</div>`;
+  }
+
   function row(sym, o, cfg) {
     const head = `<span class="ox-k">${cfg.arrow} ${cfg.name}</span>`;
     if (!o || !o.contract) {
@@ -77,7 +89,8 @@
         <span class="ox-now">≈ ${money(s.now)} now</span></div>
       <div class="ox-trig">${esc(trig)}${cfg.fired || cfg.trigger == null ? "" : " · buy price is the estimate at the trigger"}</div>
       <div class="plan">${chip("pc-limit", "BUY LIMIT ≤", s.buy)}${chip("pc-sell", `SELL (+${s.tp}%)`, s.sell, o.trail_pct ? `half · trail ${o.trail_pct}%` : "")}${chip("pc-stop", `STOP (−${s.sl}%)`, s.stop)}</div>
-      ${s.steps.length ? `<div class="ox-trig">then sell ¼ more at ${s.steps.map((r) => `<b class="num">${money(r.px)}</b> (+${r.pct}%)`).join(" · ")}</div>` : ""}</div>`;
+      ${s.steps.length ? `<div class="ox-trig">then sell ¼ more at ${s.steps.map((r) => `<b class="num">${money(r.px)}</b> (+${r.pct}%)`).join(" · ")}</div>` : ""}
+      ${meta(o)}${window.DeskExtra && !demoOn ? DeskExtra.boughtButton(sym, o, s.now, cfg.stockNow, label(o, sym)) : ""}</div>`;
   }
 
   /** The options box for one Live Desk card (stock cards you're watching; held stocks keep their stock plan). */

@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -661,7 +662,7 @@ def cmd_journal_add(a: argparse.Namespace) -> int:
     try:
         t = journal.manual_trade(a.symbol, a.date or clock.now_ny().date().isoformat(), a.entry_time, a.entry,
                                  a.exit, a.qty, a.stop, a.trigger, a.exit_time, note=a.note or "",
-                                 setup=a.setup, option=a.option)
+                                 setup=a.setup, option=a.option or bool(a.side), side=a.side)
     except ValueError as e:
         print("Not added: %s" % e)
         return 2
@@ -669,6 +670,90 @@ def cmd_journal_add(a: argparse.Namespace) -> int:
     e = journal.enrich(t, load_config().get("no_entries_before"))
     print("Added %s: %s after the open (%s), R %s, P&L %s." % (t["symbol"], e["minutes_after_open"], e["bucket"],
                                                               e["R"], e["pnl"]))
+    return 0
+
+
+def skip_bars(symbol: str, date: str) -> list[dict]:
+    from tracker import bars
+    return bars.intraday(symbol, date)
+
+
+def insights_report() -> dict:
+    from tracker import insights
+    return {**insights.breakdown(load_journal()), "skips": insights.skips_report(skip_bars)}
+
+
+def cmd_insights(a: argparse.Namespace) -> int:
+    r = insights_report()
+    if a.json:
+        print(json.dumps(r, indent=2))
+        return 0
+    o = r["overall"]
+    print("%d trade(s), win rate %s%%, P&L $%.2f." % (o["count"], o["win_rate"], o["pnl"]))
+    for title, key in (("Call vs put", "by_side"), ("Time of day", "by_time"), ("Trade number", "by_number")):
+        print(title + ":")
+        for s in r[key]:
+            print("  %-24s %3d trades  win %5s%%  avg $%7s  total $%.2f" % (s["slice"], s["count"], s["win_rate"], s["avg"], s["pnl"]))
+    print("Worst losing streak: %d in a row (now %d). Deepest drawdown: $%.2f."
+          % (r["max_losses_in_a_row"], r["losses_in_a_row_now"], r["max_drawdown"]))
+    for s in r["skips"][:10]:
+        out = s["outcome"]
+        print("Skipped %s %s %s at $%.2f: %s" % (s["date"], s["symbol"], s["side"], s["price"],
+                                                 out["verdict"] if out else "no bars yet"))
+    return 0
+
+
+def cmd_health(a: argparse.Namespace) -> int:
+    from tracker import health
+    if a.audit:
+        health.package_audit(force=True)
+    r = health.report({}, False)
+    if a.json:
+        print(json.dumps(r, indent=2))
+        return 0
+    s = r["security"]
+    print("Yahoo: %s" % ("cooling down %d s (%s)" % (r["yahoo"]["seconds_left"], r["yahoo"]["reason"]) if r["yahoo"]["cooling"] else "ok"))
+    print("Disk encryption (FileVault): %s" % {True: "on", False: "OFF: turn it on in System Settings > Privacy & Security", None: "unknown"}[s["filevault"]])
+    print("Private folders: %s" % ("only you can read them" if s["private_folders_ok"] else "open to others: run  python3 track.py lockdown"))
+    print("LSE key: %s" % ("in the Keychain" if s["lse_key_in_keychain"] else "in a file: run  python3 track.py keychain import" if s["lse_key_file"] else "not set"))
+    print("Last backup: %s" % (s["last_backup"] or "none yet"))
+    pa = s["package_audit"]
+    print("Package check: %s" % ("never run: python3 track.py health --audit" if not pa["date"] else
+                                 "%s on %s" % ("no known problems" if pa["ok"] else "PROBLEMS FOUND", pa["date"])))
+    return 0
+
+
+def cmd_selftest(a: argparse.Namespace) -> int:
+    from tracker import health
+    problems = health.self_test(health.default_checks())
+    print("\n".join(problems) if problems else "All good: candles, option prices and settings work.")
+    return 1 if problems else 0
+
+
+def cmd_keychain(a: argparse.Namespace) -> int:
+    from tracker import lse, secure
+    if a.kcmd == "status":
+        print("LSE key in Keychain: %s; key file: %s" % (bool(secure.keychain_get("lse_key")), lse.KEY_FILE.exists()))
+        return 0
+    if not lse.KEY_FILE.exists():
+        print("No key file to import (%s)." % lse.KEY_FILE)
+        return 1
+    where = lse.save_key(lse.KEY_FILE.read_text())
+    print("Saved to %s." % where)
+    return 0
+
+
+def cmd_backup(a: argparse.Namespace) -> int:
+    from tracker import secure
+    out = secure.backup()
+    print("Backup: %s" % (out or "today's backup already exists in %s" % secure.BACKUP_DIR))
+    return 0
+
+
+def cmd_lockdown(a: argparse.Namespace) -> int:
+    from tracker import secure
+    changed = secure.lock_down()
+    print("Made %d file(s)/folder(s) private." % len(changed) if changed else "Already private.")
     return 0
 
 
@@ -741,12 +826,47 @@ def with_habits(card: dict, cfg: dict, lock: dict, setup: Optional[str], risk: O
     return out
 
 
+def today_strip(now: dt.datetime) -> dict:
+    """The Today strip: your limits, how today is going against them, the lock, and market events."""
+    from tracker import events, insights
+    cfg, today = habit_cfg(), now.date().isoformat()
+    trades, _ = all_trades()
+    mine = [t for t in trades if t.get("date") == today]
+    closed = [t["pnl"] for t in mine if t.get("pnl") is not None]
+    lock = today_lock(today)
+    state, line = clock.window_state(now, cfg)
+    return {"now": now.strftime("%Y-%m-%d %H:%M"), "window": state, "window_line": line,
+            "trades": len(mine), "max_trades": cfg.get("max_trades_per_day"),
+            "pnl": round(sum(closed), 2), "loss": lock.get("loss_usd", 0), "max_loss": cfg.get("max_daily_loss_usd"),
+            "max_option_order": cfg.get("max_option_order_usd"), "max_option_loss": cfg.get("max_loss_per_option_trade_usd"),
+            "entries": [cfg.get("no_entries_before"), events.flat_by(today, cfg.get("no_entries_after") or "15:30")],
+            "flat_by": events.flat_by(today, cfg.get("flat_by") or "15:55"),
+            "lock": lock, "losses_in_a_row": insights.streaks(trades)["losses_in_a_row_now"],
+            "events_today": events.on_day(today), "upcoming": events.upcoming(today)[:6]}
+
+
+def cmd_today(a: argparse.Namespace) -> int:
+    t = today_strip(clock.now_ny(a.now))
+    if a.json:
+        print(json.dumps(t))
+        return 0
+    print("%s  %s" % (t["now"], t["window_line"]))
+    print("Trades %d of %s · P&L $%.2f · loss $%.2f of $%s cap%s" % (
+        t["trades"], t["max_trades"], t["pnl"], t["loss"], t["max_loss"], " · LOCKED: " + t["lock"]["why"] if t["lock"].get("locked") else ""))
+    for e in t["upcoming"]:
+        print("  %s %s  %s" % (e["date"], "today" if not e["in_days"] else "in %dd" % e["in_days"], e["label"]))
+    return 0
+
+
 def cmd_habits(a: argparse.Namespace) -> int:
     import json
     from tracker import habits
     trades, unsynced = all_trades()
     sc = habits.scorecard(trades, habit_cfg(), unsynced)
     sc["lock"] = today_lock(clock.now_ny(a.now).date().isoformat())
+    from tracker import insights
+    ins = insights.breakdown(trades)
+    sc["streaks"] = {k: ins[k] for k in ("max_losses_in_a_row", "losses_in_a_row_now", "max_drawdown", "drawdown_low_on")}
     if a.json:
         print(json.dumps(sc))
         return 0
@@ -754,6 +874,11 @@ def cmd_habits(a: argparse.Namespace) -> int:
     print("Habits: %d of 8 look good." % sc["good"])
     for r in sc["rows"]:
         print("%s%-28s %s" % (mark[r["status"]], r["title"], r["line"]))
+    s = sc["streaks"]
+    if ins["overall"]["closed"]:
+        print("\nWorst losing streak: %d in a row (now %d) · deepest drawdown: $%.0f%s" % (
+            s["max_losses_in_a_row"], s["losses_in_a_row_now"], s["max_drawdown"],
+            " on " + s["drawdown_low_on"] if s["drawdown_low_on"] else ""))
     if sc["lock"]["locked"]:
         print("\nLOCKED today: " + sc["lock"]["why"])
     return 0
@@ -1401,7 +1526,27 @@ def build_parser() -> argparse.ArgumentParser:
     ja.add_argument("--note")
     ja.add_argument("--setup", help="which of your setups this was, e.g. orb")
     ja.add_argument("--option", action="store_true", help="prices are per share of an option: P&L x100")
+    ja.add_argument("--side", choices=("call", "put"), help="for an option: was it a call or a put (implies --option)")
     ja.set_defaults(fn=cmd_journal_add)
+    td = sub.add_parser("today", help="the Today strip: limits, trades and loss so far, lock, market events")
+    td.add_argument("--json", action="store_true")
+    td.set_defaults(fn=cmd_today)
+    ins = sub.add_parser("insights", help="your results by call/put, time of day and trade number; streaks; skips")
+    ins.add_argument("--json", action="store_true")
+    ins.set_defaults(fn=cmd_insights)
+    hl = sub.add_parser("health", help="is everything working: live prices, Yahoo, backups, folder privacy, packages")
+    hl.add_argument("--json", action="store_true")
+    hl.add_argument("--audit", action="store_true", help="check the outside package for known security problems now")
+    hl.set_defaults(fn=cmd_health)
+    st = sub.add_parser("selftest", help="the 9:00 check: candles, option prices, settings")
+    st.set_defaults(fn=cmd_selftest)
+    kc = sub.add_parser("keychain", help="move your LSE key file into the macOS Keychain")
+    kc.add_argument("kcmd", choices=("import", "status"))
+    kc.set_defaults(fn=cmd_keychain)
+    bk = sub.add_parser("backup", help="copy trader/ to ~/Library/Application Support/trader-tracker/backups now")
+    bk.set_defaults(fn=cmd_backup)
+    lk = sub.add_parser("lockdown", help="make trader/, practice/ and the key folder readable only by you")
+    lk.set_defaults(fn=cmd_lockdown)
     hb = sub.add_parser("habits", help="the 8 habits scorecard from your journal")
     hb.add_argument("--json", action="store_true")
     hb.set_defaults(fn=cmd_habits)
@@ -1488,7 +1633,11 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+PRIVATE_UMASK = 0o077   # every file the tracker writes is readable only by you
+
+
 def main(argv: Optional[list[str]] = None) -> int:
+    os.umask(PRIVATE_UMASK)
     a = build_parser().parse_args(argv)
     return a.fn(a) or 0
 

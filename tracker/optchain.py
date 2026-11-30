@@ -16,6 +16,7 @@ import urllib.parse
 import urllib.request
 from typing import Optional
 
+from tracker import netguard
 from tracker.bars import SYMBOL_RE, yahoo_symbol
 from tracker.skills import TRADER, read_json, write_json
 
@@ -63,6 +64,10 @@ def _fetch(symbol: str, expiry: Optional[int]) -> dict:
 def _fetch_locked(symbol: str, expiry: Optional[int]) -> dict:
     global _SESSION
     try:
+        netguard.check(symbol + " options")
+    except netguard.Cooling as e:
+        raise ChainError(str(e))
+    try:
         if _SESSION is None:
             _SESSION = _Session()
             _SESSION.start()
@@ -70,10 +75,13 @@ def _fetch_locked(symbol: str, expiry: Optional[int]) -> dict:
         doc = json.loads(_SESSION.get(url))
     except urllib.error.HTTPError as e:
         _SESSION = None
+        if e.code in netguard.PUSHBACK_CODES:
+            netguard.pushed_back(e.code)
         raise ChainError("Yahoo answered %s for %s options" % (e.code, symbol))
     except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
         _SESSION = None
         raise ChainError("could not read %s options from Yahoo: %s" % (symbol, e))
+    netguard.ok()
     if not isinstance(doc, dict):
         raise ChainError("Yahoo sent something unexpected for %s options" % symbol)
     result = ((doc.get("optionChain") or {}).get("result") or [None])[0]

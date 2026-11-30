@@ -24,8 +24,8 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import parse_qs, urlparse
 
-from tracker import accounts, bars, clock, flow, follows, monitor
-from tracker.skills import APP_ROOT
+from tracker import accounts, bars, clock, flow, follows, health, indicators, liveapi, monitor, netguard, secure
+from tracker.skills import APP_ROOT, TRADER, read_json
 
 log = logging.getLogger("server")
 
@@ -33,9 +33,10 @@ APP_HTML = Path(__file__).resolve().parent / "app.html"
 NEWS_HTML = Path(__file__).resolve().parent / "news.html"
 FLOW_HTML = Path(__file__).resolve().parent / "flow.html"
 DESK_HTML = Path(__file__).resolve().parent / "desk.html"
+HEALTH_HTML = Path(__file__).resolve().parent / "health.html"
 LIVE = None   # the live watcher (set by serve); the Live Desk reads its snapshot
-PAGES = {"/": APP_HTML, "/news": NEWS_HTML, "/flow": FLOW_HTML, "/desk": DESK_HTML}
-STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js")}
+PAGES = {"/": APP_HTML, "/news": NEWS_HTML, "/flow": FLOW_HTML, "/desk": DESK_HTML, "/health": HEALTH_HTML}
+STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js")}
 TRACK = APP_ROOT / "track.py"
 PRACTICE_ROOT = APP_ROOT / "practice"
 SEED_FILES = ("config.json", "tracker.json", "focus.json", "watchlist.json", "universe.txt",
@@ -296,6 +297,8 @@ def _desk_contract(c: dict) -> dict:
     return {**base, "contract": o["contract"], "strike": o["strike"], "limit": o["limit"], "stop_px": o.get("stop_px"),
             "target_px": o.get("target_px"), "delta": o.get("delta"), "live_quote": o.get("live_quote"),
             "bid": o.get("bid"), "ask": o.get("ask"), "cost_each": o.get("cost_each"), "qty": o.get("qty"),
+            "iv": o.get("iv"), "spread_pct": o.get("spread_pct"), "theta_day": o.get("theta_day"),
+            "theta_hour": indicators.theta_per_hour(o.get("theta_day")), "expiry_label": c.get("expiry"),
             "trail_pct": press.get("trail_pct"), "ladder": press.get("ladder"), "issues": (o.get("issues") or [])[:3]}
 
 
@@ -498,13 +501,28 @@ class Handler(BaseHTTPRequestHandler):
                 out = run_quick(["news-page"] + (["--refresh"] if q.get("refresh") == "1" else []), None)
                 return self._json(200, json.loads(out) if out.strip() else {"error": "news unavailable"})
             if url.path == "/api/live":
-                return self._json(200, LIVE.snapshot() if LIVE else {"error": "live alerts are off", "agents": [], "alerts": []})
+                return self._json(200, LIVE.snapshot() if LIVE else {"error": "live alerts are off", "agents": [], "alerts": [],
+                                                                     "yahoo": netguard.status()})
             if url.path == "/api/flow":
                 return self._json(200, flow_page(q))
             if url.path == "/api/candles":
                 return self._json(*candles_page(q))
             if url.path == "/api/desk-options":
                 return self._json(*desk_options_page(q))
+            if url.path == "/api/desk-context":
+                return self._json(*liveapi.context(q))
+            if url.path == "/api/held-options":
+                return self._json(200, liveapi.held_page(rules()))
+            if url.path == "/api/health":
+                return self._json(200, liveapi.health_page(LIVE))
+            if url.path == "/api/events":
+                return self._json(200, liveapi.events_page())
+            if url.path == "/api/today":
+                out = run_quick(["today", "--json"], self._practice_now(q.get("now")))
+                return self._json(200, json.loads(out) if out.strip() else {"error": "today unavailable"})
+            if url.path == "/api/insights":
+                out = run_quick(["insights", "--json"], self._practice_now(q.get("now")))
+                return self._json(200, json.loads(out) if out.strip() else {"error": "insights unavailable"})
             if url.path == "/api/options":
                 out = run_quick(options_args(q), self._practice_now(q.get("now")))
                 return self._json(200, json.loads(out) if out.strip() else {"error": "options unavailable"})
@@ -539,6 +557,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(413, {"error": "too large"})
         try:
             body = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(body, dict):
+                raise BadInput("expected a JSON object")
+            audit_post(self.path, body)
+            if self.path == "/api/held-option":
+                return self._json(200, liveapi.held_change(body))
+            if self.path == "/api/skip":
+                return self._json(200, liveapi.skip_change(body))
             if self.path == "/api/practice/reset":
                 seed_practice(reset=True)
                 return self._json(200, {"ok": True})
@@ -564,10 +589,40 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(409, {"error": str(e)})
 
 
+AUDIT_SKIP = ("/api/held-option", "/api/skip")   # these write their own, more exact, change-log line
+
+
+def audit_post(path: str, body: dict) -> None:
+    """One change-log line per change made through the app (trader/audit.jsonl)."""
+    if path in AUDIT_SKIP:
+        return
+    params = body.get("params") if isinstance(body.get("params"), dict) else {}
+    if path == "/api/run":
+        detail = {"action": body.get("action"), **params}
+    else:
+        detail = {k: v for k, v in body.items() if k != "now"}
+    try:
+        secure.audit("POST " + path[:40], detail)
+    except OSError as e:
+        log.warning("audit log: %r", e)
+
+
+def rules() -> dict:
+    return {**(read_json(TRADER / "config.json") or {}), **(read_json(TRADER / "tracker.json") or {})}
+
+
+class Server(ThreadingHTTPServer):
+    """The default listen queue holds only 5 waiting connections; the desk opens many at once (options, candles,
+    context for every card), and macOS resets the ones that don't fit (ERR_CONNECTION_RESET)."""
+    request_queue_size = 128
+    daemon_threads = True
+
+
 def serve(port: int, open_browser: bool = True, live=None) -> int:
     global LIVE
     LIVE = live
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    health.capture_warnings()
+    httpd = Server(("127.0.0.1", port), Handler)
     url = "http://127.0.0.1:%d/" % port
     print("Trader Tracker app: %s  (Ctrl+C to stop)" % url)
     if open_browser:

@@ -1,0 +1,146 @@
+"""Options you hold, for the Live Desk's live card: what you paid, how many are left, your sells so far, and,
+from the option's current price, profit now, the next sell step, the stop (fixed until the first sell,
+then trailing under the best price) and the time left before flat-by.
+You record buys and sells yourself (you trade on Robinhood); nothing here places an order.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import re
+import secrets
+from typing import Optional
+
+from tracker import habits
+from tracker.skills import TRADER, read_json, write_json
+
+FILE = TRADER / "held_options.json"
+OCC_RE = re.compile(r"^[A-Z]{1,6}\d{6}[CP]\d{8}$")
+SYMBOL_RE = re.compile(r"^[A-Z]{1,5}(\.[A-Z])?$")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+ID_RE = re.compile(r"^[0-9a-f]{8}$")
+MAX_QTY = 99
+CLOSED_KEPT = 50
+
+
+def _num(v: object, name: str, lo: float = 0.01, hi: float = 100000) -> float:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        raise ValueError("%s must be a number" % name)
+    if not lo <= x <= hi:
+        raise ValueError("%s is out of range" % name)
+    return round(x, 2)
+
+
+def _qty(v: object) -> int:
+    try:
+        n = int(str(v))
+    except ValueError:
+        raise ValueError("contracts must be a whole number")
+    if not 1 <= n <= MAX_QTY:
+        raise ValueError("contracts must be 1 to %d" % MAX_QTY)
+    return n
+
+
+def load(path=FILE) -> dict:
+    d = read_json(path) or {}
+    return {"open": list(d.get("open") or []), "closed": list(d.get("closed") or [])}
+
+
+def new_position(p: dict, now: dt.datetime) -> dict:
+    """A checked record of an option you just bought."""
+    sym = str(p.get("symbol") or "").upper()
+    contract = str(p.get("contract") or "").upper()
+    kind = str(p.get("kind") or "").lower()
+    expiry = str(p.get("expiry") or "")
+    if not SYMBOL_RE.fullmatch(sym) or not OCC_RE.fullmatch(contract) or kind not in ("call", "put") or not DATE_RE.fullmatch(expiry):
+        raise ValueError("that contract doesn't look right")
+    if (contract[-9] == "C") != (kind == "call"):
+        raise ValueError("call/put doesn't match the contract")
+    qty = _qty(p.get("qty"))
+    return {"id": secrets.token_hex(4), "symbol": sym, "contract": contract, "kind": kind, "expiry": expiry,
+            "strike": _num(p.get("strike"), "strike"), "label": str(p.get("label") or contract)[:40],
+            "entry": _num(p.get("price"), "price"), "qty_start": qty, "qty_left": qty,
+            "stock_at_entry": _num(p["stock_at"], "stock price") if p.get("stock_at") not in (None, "") else None,
+            "opened": now.isoformat(timespec="minutes"), "high": None, "sells": []}
+
+
+def add(p: dict, now: dt.datetime, path=FILE) -> dict:
+    book = load(path)
+    rec = new_position(p, now)
+    write_json(path, {**book, "open": book["open"] + [rec]})
+    return rec
+
+
+def _find(book: dict, pid: str) -> dict:
+    if not ID_RE.fullmatch(str(pid)):
+        raise ValueError("unknown position")
+    for r in book["open"]:
+        if r["id"] == pid:
+            return r
+    raise ValueError("unknown position")
+
+
+def sell(pid: str, qty: object, price: object, now: dt.datetime, path=FILE) -> dict:
+    """Record contracts you sold. When none are left the position moves to the closed list."""
+    book = load(path)
+    rec = _find(book, pid)
+    n, px = _qty(qty), _num(price, "price")
+    if n > rec["qty_left"]:
+        raise ValueError("you only hold %d" % rec["qty_left"])
+    sells = rec["sells"] + [{"qty": n, "price": px, "at": now.isoformat(timespec="minutes")}]
+    new = {**rec, "qty_left": rec["qty_left"] - n, "sells": sells}
+    rest = [r for r in book["open"] if r["id"] != pid]
+    if new["qty_left"] == 0:
+        write_json(path, {"open": rest, "closed": (book["closed"] + [new])[-CLOSED_KEPT:]})
+    else:
+        write_json(path, {**book, "open": rest + [new]})
+    return new
+
+
+def remove(pid: str, path=FILE) -> None:
+    """Drop a position entered by mistake."""
+    book = load(path)
+    _find(book, pid)
+    write_json(path, {**book, "open": [r for r in book["open"] if r["id"] != pid]})
+
+
+def note_high(pid: str, mark: float, path=FILE) -> None:
+    """Remember the best option price seen since the first sell (the trailing stop hangs under it)."""
+    book = load(path)
+    rec = _find(book, pid)
+    if not rec["sells"] or (rec["high"] or 0) >= mark:
+        return
+    write_json(path, {**book, "open": [{**r, "high": mark} if r["id"] == pid else r for r in book["open"]]})
+
+
+def plan(rec: dict, mark: Optional[float], cfg: dict, now: dt.datetime, flat_by: str) -> dict:
+    """Everything the live card shows, from the option's price now."""
+    entry, qty = rec["entry"], rec["qty_left"]
+    tp = float(cfg.get("options_take_profit_pct") or 30)
+    stop_pct = float(cfg.get("options_stop_loss_pct") or 15)
+    trail = float(cfg.get("options_trail_pct") or 15)
+    step = cfg.get("options_scale_step_pct")
+    ladder = habits.sell_ladder(entry, rec["qty_start"], tp, float(step) if step else None,
+                                float(cfg.get("options_scale_step_share") or 0.25))
+    done = len(rec["sells"])
+    nxt = ladder[done] if done < len(ladder) else None
+    if done:
+        best = max(x for x in (rec.get("high") or 0, mark or 0, max(s["price"] for s in rec["sells"])))
+        stop_px, stop_why = habits.trail_stop(entry, best, trail), "trailing %g%% under the best $%.2f" % (trail, best)
+    else:
+        stop_px, stop_why = round(entry * (1 - stop_pct / 100), 2), "−%g%% off what you paid" % stop_pct
+    out = {"id": rec["id"], "symbol": rec["symbol"], "label": rec["label"], "kind": rec["kind"], "entry": entry,
+           "qty_left": qty, "qty_start": rec["qty_start"], "sells": rec["sells"], "mark": mark,
+           "stop_px": stop_px, "stop_why": stop_why, "next": nxt, "minutes_left": _minutes_left(now, flat_by),
+           "realized": round(sum((s["price"] - entry) * s["qty"] for s in rec["sells"]) * 100, 2)}
+    if mark is not None:
+        out.update(pnl_pct=round((mark / entry - 1) * 100, 1), pnl_usd=round((mark - entry) * qty * 100, 2),
+                   hit_stop=mark <= stop_px,
+                   progress=None if not nxt else round(max(0.0, min(1.0, (mark - entry) / (nxt["at_px"] - entry))), 2))
+    return out
+
+
+def _minutes_left(now: dt.datetime, flat_by: str) -> int:
+    hh, mm = flat_by.split(":")
+    return max(0, int(hh) * 60 + int(mm) - (now.hour * 60 + now.minute))

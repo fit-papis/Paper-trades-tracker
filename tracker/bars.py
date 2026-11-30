@@ -19,6 +19,7 @@ import urllib.request
 from typing import Optional
 from zoneinfo import ZoneInfo
 
+from tracker import netguard
 from tracker import lse
 from tracker.skills import TRADER, read_json, write_json
 
@@ -65,15 +66,23 @@ def _fetch(symbol: str, rng: str, interval: str, prepost: bool = False) -> dict:
     if not valid(symbol):
         raise BarsError("bad ticker %r" % symbol)
     url = URL % (urllib.parse.quote(yahoo_symbol(symbol)), rng, interval) + ("&includePrePost=true" if prepost else "")
+    try:
+        netguard.check(symbol)
+    except netguard.Cooling as e:
+        raise BarsError(str(e))
     for attempt in range(2):
         try:
             req = urllib.request.Request(url, headers=HEADERS)
             with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
-                return json.load(resp)
+                doc = json.load(resp)
+            netguard.ok()
+            return doc
         except urllib.error.HTTPError as e:
             if e.code == 429 and attempt == 0:
                 time.sleep(5)
                 continue
+            if e.code in netguard.PUSHBACK_CODES:
+                netguard.pushed_back(e.code)
             raise BarsError("Yahoo answered %s for %s" % (e.code, symbol))
         except (urllib.error.URLError, TimeoutError, ValueError) as e:
             raise BarsError("could not read %s from Yahoo: %s" % (symbol, e))

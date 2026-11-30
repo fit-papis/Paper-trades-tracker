@@ -196,7 +196,10 @@ def trades_from_broker(broker_state: dict, plans: list[dict]) -> list[dict]:
 def manual_trade(symbol: str, date: str, entry_time: str, entry: float, exit_: float, qty: float,
                  stop: Optional[float] = None, trigger: Optional[float] = None,
                  exit_time: Optional[str] = None, source: str = "manual", note: str = "",
-                 setup: Optional[str] = None, option: bool = False) -> dict:
+                 setup: Optional[str] = None, option: bool = False, side: Optional[str] = None) -> dict:
+    side = (side or "").strip().lower() or None
+    if side not in (None, "call", "put"):
+        raise ValueError("side must be call or put")
     if not symbol or entry <= 0 or exit_ <= 0 or qty <= 0:
         raise ValueError("symbol, entry, exit and qty must be positive")
     if stop is not None and stop >= entry:
@@ -219,6 +222,7 @@ def manual_trade(symbol: str, date: str, entry_time: str, entry: float, exit_: f
         "note": note,
         "setup": (setup or "").strip().lower() or None,
         "kind": "option" if option else "stock",
+        "side": side,
     }
 
 

@@ -18,7 +18,7 @@ import time
 from collections import deque
 from typing import Callable, Optional
 
-from tracker import bars, clock, livealert, monitor, premarket
+from tracker import bars, clock, events, health, livealert, monitor, netguard, premarket
 from tracker.skills import TRADER, append_jsonl
 
 log = logging.getLogger("livestream")
@@ -116,8 +116,21 @@ def clock_min(hhmm: str) -> int:
 
 
 def market_open(now: dt.datetime) -> bool:
-    m = now.hour * 60 + now.minute
-    return now.weekday() < 5 and OPEN_MIN <= m < CLOSE_MIN
+    """Weekdays 9:30-4:00 New York time, shut on market holidays, 1:00 PM on early-close days."""
+    day = now.date().isoformat()
+    if now.weekday() >= 5 or events.closed_all_day(day):
+        return False
+    return OPEN_MIN <= now.hour * 60 + now.minute < clock_min(events.close_time(day))
+
+
+def private(alert: livealert.Alert) -> livealert.Alert:
+    """The same alert with the ticker and prices left out, for the lock screen (notify_privacy setting)."""
+    word = {"GO": "BUY CALL signal", "PUTGO": "BUY PUT signal", "SELL": "SELL signal"}.get(alert.kind, "New alert")
+    return alert._replace(title="Trader Tracker: %s" % word, body="Open the Live Desk to see it.")
+
+
+def health_alert(title: str, body: str) -> livealert.Alert:
+    return livealert.Alert("", "HEALTH", title, body, False)
 
 
 # ---------------------------------------------------------------- the desk's view of one stock
@@ -189,6 +202,8 @@ class Watcher:
         self._alert_id = 0
         self.status = {"state": "starting", "last_tick": None, "symbols": [], "error": ""}
         self.summary_day: Optional[str] = None
+        self.selftest_day: Optional[str] = None
+        self.stale_alarmed = False      # sent the "no live prices" notification; waiting for prices to return
 
     def morning_summary(self, now: dt.datetime) -> None:
         """Once a weekday between 9:00 and the open: which board stocks gap the most."""
@@ -201,6 +216,43 @@ class Watcher:
         text = premarket.summary([(s, premarket.for_symbol(s, today, now)) for s in syms])
         if text:
             self._fire([livealert.Alert("PRE", "PREMARKET", text[0], text[1], False)], today)
+
+    def morning_checks(self, now: dt.datetime) -> None:
+        """Once a weekday from 9:00: test candles, option prices and settings (a notification only if something
+        is broken), back up trader/, and once a month check the outside package for security problems."""
+        today = now.date().isoformat()
+        if now.weekday() >= 5 or now.hour * 60 + now.minute < SUMMARY_MIN or self.selftest_day == today:
+            return
+        self.selftest_day = today
+        from tracker import secure
+        try:
+            secure.backup()
+        except OSError as e:
+            log.warning("backup failed: %r", e)
+        if events.closed_all_day(today):
+            return
+        problems = health.self_test(health.default_checks())
+        audit = health.package_audit()
+        if not audit.get("ok", True):
+            problems.append("A security problem was reported in an outside package: run  python3 track.py health")
+        if problems:
+            self._fire([health_alert("Trader Tracker: %d check(s) failed" % len(problems), "; ".join(problems)[:220])], today)
+
+    def check_health(self, now_s: Optional[float] = None) -> dict:
+        """The desk's live dot; one notification when prices stop for ALARM_S, one when they're back."""
+        now = clock.now_ny()
+        h = health.stream_health(self.status, market_open(now), now_s)
+        down_for = (now_s or time.time()) - (self.status.get("down_since") or time.time())
+        stuck = (h["level"] == "stale" and (h["age_s"] or 0) >= health.ALARM_S) or (
+            h["level"] == "down" and down_for >= health.ALARM_S)
+        today = now.date().isoformat()
+        if stuck and not self.stale_alarmed:
+            self.stale_alarmed = True
+            self._fire([health_alert("Live prices stopped", h["line"] + ". Alerts may be late: check your broker app.")], today)
+        elif h["level"] == "ok" and self.stale_alarmed:
+            self.stale_alarmed = False
+            self._fire([health_alert("Live prices are back", h["line"])], today)
+        return h
 
     def refresh_levels(self, now: dt.datetime) -> None:
         cfg, tcfg = self._cfg()
@@ -257,7 +309,8 @@ class Watcher:
 
     def tick_clock(self, window_open: bool, today: str) -> None:
         now = clock.now_ny()
-        flat = clock_min(self._cfg()[0].get("flat_by", "15:55"))
+        flat = clock_min(events.flat_by(today, self._cfg()[0].get("flat_by", "15:55")))
+        self.check_health()
         for sym, ex in self.exits.items():
             st, alerts = livealert.on_flat_time(self.exit_states.get(sym) or {}, ex, now.hour * 60 + now.minute, flat)
             self.exit_states[sym] = st
@@ -276,8 +329,9 @@ class Watcher:
                 self._fire(alerts, today)
 
     def _fire(self, alerts: list, today: str) -> None:
+        hide = bool(self._cfg()[1].get("notify_privacy"))
         for a in alerts:
-            self._send(a)
+            self._send(private(a) if hide and a.kind != "HEALTH" else a)
             rec = {"date": today, "at": dt.datetime.now(clock.NY).strftime("%H:%M:%S"), **a._asdict()}
             append_jsonl(ALERT_LOG, rec)
             self._alert_id += 1
@@ -297,6 +351,8 @@ class Watcher:
             rows = [{"symbol": s, "role": src, "state": "WAITING", "ticks": []}
                     for s, src in monitor.board_symbols(today, monitor.positions(today))]
         return {"now": now.strftime("%Y-%m-%d %H:%M:%S"), "epoch": time.time(), "stream": dict(self.status),
+                "health": health.stream_health(self.status, market_open(now)),
+                "events": events.on_day(now.date().isoformat()), "yahoo": netguard.status(),
                 "locked": self._locked(now.date().isoformat()), "agents": rows, "alerts": list(self.alerts)}
 
     def _session(self, stop: threading.Event) -> None:
@@ -319,7 +375,7 @@ class Watcher:
                     if subscribed - want:
                         ws.send(json.dumps({"unsubscribe": sorted(bars.yahoo_symbol(s) for s in subscribed - want)}))
                     subscribed = want
-                    self.status = {**self.status, "state": "live", "error": ""}
+                    self.status = {**self.status, "state": "live", "error": "", "down_since": None}
                 window_open = clock.window_state(now, self._cfg()[0])[0] == "open"
                 try:
                     msg = json.loads(ws.recv(timeout=RECV_TIMEOUT_S))
@@ -340,6 +396,10 @@ class Watcher:
                 self.morning_summary(now)
             except Exception as e:  # noqa: BLE001 - a failed summary must not stop the live alerts
                 log.warning("live: pre-market summary failed: %r", e)
+            try:
+                self.morning_checks(now)
+            except Exception as e:  # noqa: BLE001 - a failed self-test must not stop the live alerts
+                log.warning("live: morning checks failed: %r", e)
             if not market_open(now):
                 self.status = {**self.status, "state": "closed"}
                 stop.wait(30)
@@ -349,7 +409,9 @@ class Watcher:
                 backoff = 1
             except Exception as e:  # noqa: BLE001 - any stream failure: say so, wait, reconnect
                 log.warning("live: stream dropped: %r", e)
-                self.status = {**self.status, "state": "down", "error": str(e) or type(e).__name__}
+                self.status = {**self.status, "state": "down", "error": str(e) or type(e).__name__,
+                               "down_since": self.status.get("down_since") or time.time()}
+                self.check_health()
                 stop.wait(backoff)
                 backoff = min(MAX_BACKOFF_S, backoff * 2)
 

@@ -1,6 +1,6 @@
 """Bars from London Strategic Edge (LSE Data 3.0, https://londonstrategicedge.com/api-documentation/).
 
-The key is read from the LSE_KEY environment variable, else from KEY_FILE (one line, chmod 600).
+The key is read from the LSE_KEY environment variable, else the macOS Keychain, else KEY_FILE (one line, chmod 600).
 It is only ever sent in the X-API-Key header, never in a URL or a log line.
 
 Free plan limits that shape this module: 60 calls a minute and one download at a time per key,
@@ -47,10 +47,20 @@ class LSEError(RuntimeError):
         self.code = code
 
 
+_KEYCHAIN_NAME = "lse_key"
+_cached_key: list = []   # [key or None] once looked up: the Keychain is asked once per process
+
+
 def api_key() -> Optional[str]:
+    """The key from LSE_KEY, else the macOS Keychain, else KEY_FILE."""
     key = os.environ.get("LSE_KEY", "").strip()
     if key:
         return key
+    if not _cached_key:
+        from tracker import secure
+        _cached_key.append(secure.keychain_get(_KEYCHAIN_NAME))
+    if _cached_key[0]:
+        return _cached_key[0]
     try:
         key = KEY_FILE.read_text().strip()
     except OSError:
@@ -59,9 +69,16 @@ def api_key() -> Optional[str]:
 
 
 def save_key(key: str) -> Path:
+    """Saves to the Keychain when it can (and removes the old file), else to KEY_FILE (chmod 600)."""
     key = key.strip()
     if not key or any(c.isspace() for c in key):
         raise ValueError("that doesn't look like an API key")
+    from tracker import secure
+    if secure.keychain_set(_KEYCHAIN_NAME, key) and secure.keychain_get(_KEYCHAIN_NAME) == key:  # read back before removing the file
+        _cached_key[:] = [key]
+        if KEY_FILE.exists():
+            KEY_FILE.unlink()
+        return Path("macOS Keychain (trader-tracker / lse_key)")
     KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, stat.S_IRUSR | stat.S_IWUSR)
     with os.fdopen(fd, "w") as fh:

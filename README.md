@@ -107,6 +107,36 @@ so you can see it work while the market is closed. Information only: it never pl
 
 **Indexes.** Type SPX, NDX, RUT or XSP (VIX too) like any ticker; Yahoo files them as ^SPX etc., and `bars.yahoo_symbol` does the swap for charts, options and the live stream. Yahoo has no volume for indexes, so their VWAP is an equal-weight average of the bars.
 
+**Today strip.** Under the tracker's header: your rules, trades used, loss so far against the $300 cap (bars turn amber, then
+red), P&L, a losing-streak warning, the lock, and the next market event. **My results** splits your journal by call vs put,
+time of day and trade number of the day, with your worst losing streak, deepest drawdown and the signals you skipped.
+The ◐ button switches light / dark / auto (the Live Desk stays dark). Keys: **D** Live Desk, **T** Tracker, **F** Options
+flow, **1** / **5** 15-min / 5-min charts on the desk, **Esc** closes, **?** lists them. `python3 track.py today` and
+`python3 track.py insights` print the same in the terminal.
+
+**Options you hold.** Press **I bought this** under an option row and type your Robinhood fill. A live card then shows
+profit now, paid / now / stop (−15% until your first sell, then trailing 15% under the best price), a bar toward the next
+sell step, time left before flat-by and what you've banked. It warns at the stop, at a sell step and 10 minutes before
+flat-by. **I sold some** records sells; the position closes when none are left. Saved in `trader/held_options.json`.
+
+**Context chips** on each card: relative volume (RVOL, today vs the last 4 sessions at the same time), strength vs SPY and
+QQQ, the expected move priced into the weekly straddle, and IV with its rank (needs 20 market days of history; IV is only
+saved between 9:45 and 15:45). Off-hours numbers say "last quotes". Option rows show the **bid/ask spread** (amber over 10%:
+you lose that much just getting in and out), **decay $/hr** and IV. **Skip it** on a BUY card logs the signal you passed
+on; My results later shows whether the skip cost you.
+
+**Countdown and events.** Each card shows how long until the 5-min candle closes. The header flags Fed days, CPI, jobs
+reports, early closes (flat-by moves to 12:55) and holidays; add your own in `trader/events.json`
+(`[{"date": "2026-12-09", "time": "14:00", "kind": "fed", "label": "Fed decision"}]`).
+
+**When something breaks.** The live dot turns red and you get a notification after 60 seconds without prices (and again when
+they're back). **DATA DELAYED** means Yahoo asked us to slow down; requests pause 30 s, doubling up to 5 min. The **Health**
+page (http://127.0.0.1:8765/health or `track.py health`) shows live prices, Yahoo, cached data, FileVault, folder privacy,
+the key, the last backup, the package check, recent warnings and the change log. At 9:00 each market day the app backs up
+`trader/` (kept 14 days in `~/Library/Application Support/trader-tracker/backups`), runs a self-test (`track.py selftest`)
+and, once a month, checks its package against osv.dev. `"notify_privacy": true` in `trader/tracker.json` leaves tickers and
+prices out of notifications.
+
 ## Habits: what lasting traders do
 
 `python3 track.py habits` (and the Live board card) scores eight habits from your journal: expectancy, risk a trade
@@ -129,7 +159,8 @@ python3 track.py lse key      # paste the key from the LSE dashboard (API & WebS
 python3 track.py lse status   # checks the key and pulls SPY's 5-min bars (--symbol NVDA for another)
 ```
 
-The key lives in `~/.config/trader-tracker/lse_key` (only you can read it), or set `LSE_KEY` instead. `TRADER_DATA=yahoo`
+The key lives in the macOS **Keychain** (item "trader-tracker"; `track.py keychain status` checks it, `track.py keychain import`
+moves an old `~/.config/trader-tracker/lse_key` file in), or set `LSE_KEY` instead. `TRADER_DATA=yahoo`
 turns LSE off. Things to know about LSE's bars: volume is about a third of the consolidated total (fine for
 ratios, wrong for fixed volume filters, so the scanner stays on Yahoo), about 1-3% of bars have a stray high or low
 Yahoo filters out, and its own daily candle includes after-hours, so daily bars are built from 9:30-16:00 bars.

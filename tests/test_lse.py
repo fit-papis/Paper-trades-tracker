@@ -50,8 +50,10 @@ class KeyTests(unittest.TestCase):
         for p in self.patches:
             p.start()
         os.environ.pop("LSE_KEY", None)
+        lse._cached_key.clear()
 
     def tearDown(self):
+        lse._cached_key.clear()
         for p in self.patches:
             p.stop()
         self.tmp.cleanup()

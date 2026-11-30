@@ -410,6 +410,13 @@ def section_habits(now: dt.datetime, cfg: dict) -> str:
     head = ('<p class="bad"><b>LOCKED today:</b> %s</p>' % e(lock["why"]) if lock["locked"] else
             '<p>%d of 8 look good · %d loss(es) today, lockout at %d · max risk %s a trade</p>'
             % (sc["good"], lock["losses"], lock["after"], money(habits.risk_cap(hcfg, option=True))))
+    from tracker import insights
+    ins = insights.breakdown(trades)
+    if ins["overall"]["closed"]:
+        head += ('<p>Worst losing streak: <b>%d in a row</b>%s · deepest drawdown: <b>%s</b>%s</p>'
+                 % (ins["max_losses_in_a_row"],
+                    ' (<span class="bad">%d right now</span>)' % ins["losses_in_a_row_now"] if ins["losses_in_a_row_now"] >= 2 else "",
+                    money(ins["max_drawdown"]), " on " + e(ins["drawdown_low_on"]) if ins["drawdown_low_on"] else ""))
     return card("Habits: what lasting traders do", head + '<ul class="rules" style="list-style:none;padding-left:2px">%s</ul>' % rows,
                 "track.py habits", wide=True)
 
