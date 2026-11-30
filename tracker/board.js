@@ -30,15 +30,15 @@
 .his .h-OVER{background:var(--buy);color:#fff}.his .h-UNDER{background:var(--sell);color:#fff}
 .his-off .h-OVER{background:var(--line);color:var(--ink)}
 .lv-his{stroke:var(--hold);fill:var(--hold);stroke-dasharray:2 3}
-.hisbox{background:var(--bg);border-radius:10px;padding:8px 11px;margin-top:10px;font-size:12.5px}
+.hisbox{background:var(--soft);border-radius:10px;padding:8px 11px;margin-top:10px;font-size:12.5px}
 .hisbox h4{margin:0 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
 .hisbox p{margin:3px 0}.hisbox q{color:var(--muted)}
 .vx{display:flex;gap:6px;align-items:baseline;font-size:11.5px;margin-top:4px;color:var(--muted);text-align:left}
 .vx b{font-size:10px;padding:1px 5px;border-radius:5px;background:var(--bg);color:var(--ink);white-space:nowrap;font-variant-numeric:tabular-nums}
-.vx .vx-against{background:var(--sell);color:#fff}
-.vxchip{font-size:11.5px;padding:2px 8px;border-radius:999px;background:var(--bg);white-space:nowrap}
-.vxchip.m-nervous,.vxchip.m-fear{background:var(--sell);color:#fff}
-.vxbox{background:var(--bg);border-radius:10px;padding:8px 11px;margin-top:10px;font-size:12.5px}
+.vx .vx-against{background:color-mix(in srgb,var(--sell) 14%,transparent);color:var(--sell)}
+.vxchip{font-size:12px;padding:2px 9px;border-radius:999px;background:var(--soft);white-space:nowrap}
+.vxchip.m-nervous,.vxchip.m-fear{background:color-mix(in srgb,var(--sell) 12%,transparent);color:var(--sell);font-weight:600}
+.vxbox{background:var(--soft);border-radius:10px;padding:8px 11px;margin-top:10px;font-size:12.5px}
 .vxbox h4{margin:0 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
 .vxbox p{margin:3px 0}`;
   document.head.appendChild(style);
