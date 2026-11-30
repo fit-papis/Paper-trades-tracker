@@ -5,6 +5,7 @@ import json
 import stat
 import sys
 import tempfile
+import time
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -62,9 +63,9 @@ class TmpSchwab(unittest.TestCase):
             p.stop()
         self.tmp.cleanup()
 
-    def sign_in(self, fake):
+    def sign_in(self, fake, now=NOW):
         schwab.save_app("key", "secret")
-        return schwab.finish_login("https://127.0.0.1/?code=C0.abc%40&session=x", http=fake, now=NOW)
+        return schwab.finish_login("https://127.0.0.1/?code=C0.abc%40&session=x", http=fake, now=now)
 
 
 class SignInTests(TmpSchwab):
@@ -184,7 +185,7 @@ class FlowSourceTests(TmpSchwab):
             yahoo.assert_called_once_with("NVDA", None, 30)
 
     def test_signed_in_reads_schwab_and_falls_back_only_when_sign_in_fails(self):
-        self.sign_in(Fake())
+        self.sign_in(Fake(), now=time.time())   # schwab.live() checks the real clock; a fixed date expires in 7 days
         with mock.patch.object(flow.optchain, "chain", return_value={"expiry": 1}) as yahoo:
             with mock.patch.object(schwab, "chain", return_value={"source": "schwab"}):
                 self.assertEqual(flow.fetch_chain("NVDA", None, 30), {"source": "schwab"})

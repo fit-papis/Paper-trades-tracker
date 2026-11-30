@@ -6,7 +6,7 @@
   const money = (v) => v == null ? "–" : "$" + Number(v).toFixed(2);
   const signed = (v, suffix = "%") => v == null ? "–" : (v > 0 ? "+" : "") + Number(v).toFixed(2) + suffix;
   const TONE = {BUY:"buy", SELL:"sell", CHASE:"chase", HOLD:"hold", WAIT:"wait", AVOID:"avoid", "NO DATA":"wait"};
-  const SOURCE = {held:"holding", plan:"plan", focus:"focus", watch:"watchlist", callout:"his levels"};
+  const SOURCE = {held:"holding", plan:"plan", focus:"focus", watch:"watchlist", callout:"their levels"};
   const tone = (s) => TONE[s.signal] || "wait";
   const sourceLabel = (s) => {
     if (s.source !== "watch") return SOURCE[s.source] || s.source || "";
@@ -122,7 +122,7 @@
     return `<span class="vxchip m-${esc(v.mood)}" title="${v.live ? "VIX live, refreshed about once a minute (Yahoo, may lag a few minutes)" : "VIX as of the " + esc(v.date) + " close"}: under 13 calm, 13-20 normal, 20-30 nervous, 30+ fear">${v.live ? "● " : ""}VIX ${esc(Number(v.value).toFixed(2))}${esc(chg)} · ${esc(v.mood)}</span>`;
   }
 
-  // his levels (an account you follow): a short line on the tile
+  // their levels (an account you follow): a short line on the tile
   function hisLine(s) {
     const c = s.callout;
     if (!c) return "";
@@ -133,7 +133,7 @@
   function hisLevels(c) {
     if (!c) return [];
     const up = [c.above].concat(c.up_targets || []), dn = [c.below].concat(c.down_targets || []);
-    return up.map((v, i) => [v, i ? "his ↑" : "his >"]).concat(dn.map((v, i) => [v, i ? "his ↓" : "his <"]), [[c.stretch, "his ⇡"]])
+    return up.map((v, i) => [v, i ? "lvl ↑" : "lvl >"]).concat(dn.map((v, i) => [v, i ? "lvl ↓" : "lvl <"]), [[c.stretch, "his ⇡"]])
       .filter((x) => x[0] != null);
   }
 
@@ -143,7 +143,7 @@
     return `<div class="hisbox"><h4>${esc(c.handle || "His")} levels today</h4>
       <p><b>${esc(c.summary)}</b></p><p class="${c.state === "OVER" && c.on !== false ? "up" : c.state === "UNDER" ? "down" : ""}">${esc(c.text)}</p>
       ${c.post ? `<p><q>${esc(c.post)}</q></p>` : ""}
-      ${(c.notes || []).map((n) => `<p class="small">His note: ${esc(n)}</p>`).join("")}
+      ${(c.notes || []).map((n) => `<p class="small">Note: ${esc(n)}</p>`).join("")}
       <p class="small">His read of the day, not a signal of yours. A BUY still needs your own breakout, stop and risk check.</p></div>`;
   }
 
@@ -280,7 +280,7 @@
       <div class="chartwrap">${chart(v, width)}<div class="ctip" hidden></div></div>
       <div class="dgrid">${stats(s)}${checks(s)}</div>${hisBox(s)}${vixBox(s)}${tfPanel(s)}
       <p class="small legend"><i class="lg lg-band"></i>opening range <i class="lg lg-vwap"></i>VWAP <i class="lg lg-buy"></i>up bar / buying
-        <i class="lg lg-sell"></i>down bar / selling ${v._neck != null ? `<i class="lg lg-vwap"></i>neckline (purple dashes)` : ""}${s.callout ? " · blue dots: his levels" : ""}. Signals are rules on delayed 5-min bars, not predictions.</p>`;
+        <i class="lg lg-sell"></i>down bar / selling ${v._neck != null ? `<i class="lg lg-vwap"></i>neckline (purple dashes)` : ""}${s.callout ? " · blue dots: their levels" : ""}. Signals are rules on delayed 5-min bars, not predictions.</p>`;
   }
 
   window.Board = {esc, tiles, vixChip, counts, detail, hover, view};

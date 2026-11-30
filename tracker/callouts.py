@@ -12,7 +12,7 @@
 The ticker has to be the first word of the line. Lines that mention a ticker later
 ("relax lets see how snkd does...") become notes on that ticker. Numbers that are far from the
 stock's price (ratios, minutes, P/E math) are dropped once a price is known, not guessed at.
-His levels are his read of the day: they never change your own BUY / SELL rules.
+These levels are their read of the day: they never change your own BUY / SELL rules.
 
 Pure functions; trader/callouts.json is read and written by track.py and monitor.py.
 """
@@ -142,9 +142,9 @@ def parse_line(line: str, universe: frozenset) -> Optional[dict]:
 
 
 def parse(text: str, universe: Iterable[str]) -> dict:
-    """{"calls": [...], "notes": [...]}. Notes that mention a ticker he called get attached to it."""
+    """{"calls": [...], "notes": [...]}. Notes that mention a ticker they called get attached to it."""
     if not text or not text.strip():
-        raise ValueError("paste his posts")
+        raise ValueError("paste their posts")
     if len(text) > MAX_TEXT:
         raise ValueError("that's over %d characters; paste less at once" % MAX_TEXT)
     uni = frozenset(universe)
@@ -168,7 +168,7 @@ def merge_call(old: dict, new: dict) -> dict:
 
 
 def finish(call: dict, price: Optional[float]) -> dict:
-    """A stored call: levels checked against the price when he posted (or when you pasted)."""
+    """A stored call: levels checked against the price when they posted (or when you pasted)."""
     lv = build_levels([tuple(t) for t in call.get("tokens", [])], price)
     if call.get("stretch") and not fits(call["stretch"], price):
         lv = {**lv, "dropped": lv["dropped"] + [call["stretch"]]}
@@ -210,35 +210,35 @@ def condition_met(cond: Optional[dict], moves: dict) -> Optional[bool]:
 
 
 def status(c: dict, price: Optional[float], cond_ok: Optional[bool] = None) -> dict:
-    """Where the price sits against his levels: OVER, UNDER, BETWEEN or NO PRICE, with a sentence."""
+    """Where the price sits against their levels: OVER, UNDER, BETWEEN or NO PRICE, with a sentence."""
     if price is None:
-        return {"state": "NO PRICE", "text": "No price yet. His levels: %s." % summary(c)}
+        return {"state": "NO PRICE", "text": "No price yet. Their levels: %s." % summary(c)}
     above, below = c.get("above"), c.get("below")
     ups, downs = c.get("up_targets") or [], c.get("down_targets") or []
     gate = ""
     if c.get("condition"):
         cd = c["condition"]
         want = "%s %s $%s" % (cd["symbol"], cd["dir"], _f(cd["dollars"]))
-        gate = {True: " %s: yes." % want, False: " Needs %s: not yet, so his call isn't on." % want, None: " Needs %s." % want}[cond_ok]
+        gate = {True: " %s: yes." % want, False: " Needs %s: not yet, so their call isn't on." % want, None: " Needs %s." % want}[cond_ok]
     if above is not None and price >= above:
         hit = [t for t in ups if price >= t]
         nxt = next((t for t in ups if price < t), None)
-        text = ("Over his %s, past his %s target." % (_f(above), _f(hit[-1])) if hit
-                else "Over his %s%s." % (_f(above), ", next %s" % _f(nxt) if nxt else ""))
+        text = ("Over their %s, past their %s target." % (_f(above), _f(hit[-1])) if hit
+                else "Over their %s%s." % (_f(above), ", next %s" % _f(nxt) if nxt else ""))
         return {"state": "OVER", "text": text + gate, "on": cond_ok is not False}
     if below is not None and price <= below:
         hit = [t for t in downs if price <= t]
-        text = ("Under his %s and through %s." % (_f(below), _f(hit[-1])) if hit
-                else "Under his %s%s." % (_f(below), ", he says %s next" % _f(downs[0]) if downs else ""))
+        text = ("Under their %s and through %s." % (_f(below), _f(hit[-1])) if hit
+                else "Under their %s%s." % (_f(below), ", they say %s next" % _f(downs[0]) if downs else ""))
         return {"state": "UNDER", "text": text + gate, "on": True}
     if above is None and below is None:
         return {"state": "NOTE", "text": summary(c) + "." + gate}
     bits = []
     if above is not None:
-        bits.append("%.1f%% below his %s" % ((above - price) / price * 100, _f(above)))
+        bits.append("%.1f%% below their %s" % ((above - price) / price * 100, _f(above)))
     if below is not None:
-        bits.append("%.1f%% above his %s" % ((price - below) / price * 100, _f(below)))
-    return {"state": "BETWEEN", "text": "Between his levels: %s." % ", ".join(bits) + gate}
+        bits.append("%.1f%% above their %s" % ((price - below) / price * 100, _f(below)))
+    return {"state": "BETWEEN", "text": "Between their levels: %s." % ", ".join(bits) + gate}
 
 
 def today_doc(doc: Optional[dict], date: str) -> dict:

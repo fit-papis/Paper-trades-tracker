@@ -1219,7 +1219,7 @@ def cmd_callouts(a: argparse.Namespace) -> int:
             print("  %-5s %s%s" % (c["symbol"], callouts.summary(c), dropped))
         for n in notes:
             print("  note%s: %s" % (" (%s)" % ", ".join(n["mentions"]) if n["mentions"] else "", n["text"]))
-        print("They show on the signal board today with his levels drawn on the chart. His levels are his read;"
+        print("They show on the signal board today with their levels drawn on the chart. These levels are their read;"
               " your own entry, stop and risk rules still decide a trade.")
         return 0
     day = callouts.today_doc(doc, today)
@@ -1718,7 +1718,7 @@ def build_parser() -> argparse.ArgumentParser:
     mo.add_argument("--dry-run", action="store_true", help="paste: show what it would add")
     mo.add_argument("--json", action="store_true")
     mo.set_defaults(fn=cmd_monitor)
-    co = sub.add_parser("callouts", help="daily levels from an account you follow (his shorthand, e.g. 'coin 143 151 under 129')")
+    co = sub.add_parser("callouts", help="daily levels from an account you follow (their shorthand, e.g. 'coin 143 151 under 129')")
     co.add_argument("ccmd", choices=("paste", "list", "check"))
     co.add_argument("--text", default="-", help="paste: his posts; - reads them from stdin")
     co.add_argument("--handle", help="the account (default: callouts_handle in trader/tracker.json)")

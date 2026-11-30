@@ -103,7 +103,7 @@ class CalloutBoardTests(unittest.TestCase):
         self.assertEqual((stx["state"], stx["on"]), ("OVER", False))  # SNDK up ~$49, not $100
         self.assertEqual(stx["post"], "stx 652 only if sndk up 100")
         self.assertEqual(stx["notes"], ["relax watch snkd"])
-        self.assertEqual(out[0]["signal"], "WAIT")  # his levels never change your signal
+        self.assertEqual(out[0]["signal"], "WAIT")  # their levels never change your signal
         self.assertNotIn("callout", out[2])
         self.assertNotIn("callout", results[0])  # inputs untouched
 

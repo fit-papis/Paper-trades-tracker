@@ -73,7 +73,7 @@ class StatusTests(unittest.TestCase):
 
     def test_states(self):
         self.assertEqual(callouts.status(self.COIN, 145)["state"], "OVER")
-        self.assertIn("past his 151", callouts.status(self.COIN, 152)["text"])
+        self.assertIn("past their 151", callouts.status(self.COIN, 152)["text"])
         self.assertEqual(callouts.status(self.COIN, 128)["state"], "UNDER")
         self.assertEqual(callouts.status(self.COIN, 138)["state"], "BETWEEN")
         self.assertEqual(callouts.status(self.COIN, None)["state"], "NO PRICE")
