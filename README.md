@@ -15,12 +15,13 @@ Needs Python 3 and macOS (alerts use macOS notifications). Free data from Yahoo;
 git clone git@github.com:vish097/trader-tracker.git && cd trader-tracker
 cp -R skills/trader-* ~/.claude/skills/          # the 11 trader skills the app runs
 mkdir -p trader && cp examples/trader/*.json trader/   # then edit trader/config.json: your budget and limits
-pip3 install websockets                           # live price stream for the Live Desk
+pip3 install -r requirements.txt                  # live price stream for the Live Desk
+git config core.hooksPath .githooks              # blocks commits with keys or your trading data
 python3 track.py app                              # opens http://127.0.0.1:8765
 ```
 
 Your own `trader/` folder (trades, journal, budget, alerts) is never uploaded: `.gitignore` keeps it local.
-Information only: nothing here places orders.
+Information only: nothing here places orders. See SECURITY.md for how the app is protected.
 
 ## The interactive app (start here)
 
