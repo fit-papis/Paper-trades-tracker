@@ -533,7 +533,8 @@ const store = {get(k, d){try{const v = localStorage.getItem(k); return v === nul
 let S = null;            // the last /api/state
 let SIG = null;          // the last /api/signals
 let lastSignal = {};     // symbol -> signal, to alert on changes
-let jobRunning = false, sigLoading = false;
+let jobRunning = false, sigLoading = false, sigAgain = false;
+let refreshSeq = 0;      // only the newest /api/state answer is drawn
 const SYM_OK = /^[A-Z]{1,5}(\.[A-Z])?$/;
 const cleanSym = (x) => { const v = String(x || "").trim().toUpperCase().replace(/^\$/, ""); return SYM_OK.test(v) ? v : ""; };
 let selected = cleanSym(store.get("selected", ""));
@@ -708,10 +709,12 @@ function renderDetail(){
 }
 
 async function loadSignals(){
-  if (sigLoading) return;
+  if (sigLoading) { sigAgain = true; return; }   // run once more after this one, for the newest time
   sigLoading = true; $("sigAt").textContent = "updating…";
   try {
-    const d = await fetch("/api/signals" + nowQuery()).then(r => r.json());
+    const q = nowQuery();
+    const d = await fetch("/api/signals" + q).then(r => r.json());
+    if (q !== nowQuery()) { sigAgain = true; return; }   // practice time changed while loading: drop it
     if (d.error) { $("sigAt").textContent = ""; toast(d.error); return; }
     alertOnChanges(SIG, d);
     SIG = d; watchItems = d.watch_items || watchItems; $("n-watch").textContent = watchItems.length || ""; renderBoard();
@@ -719,7 +722,10 @@ async function loadSignals(){
     $("sigAt").textContent = d.now.slice(11); $("sigAt").title = `Signals as of ${d.now} New York`;
   } catch (e) {
     $("sigAt").textContent = "signals unavailable";
-  } finally { sigLoading = false; }
+  } finally {
+    sigLoading = false;
+    if (sigAgain) { sigAgain = false; loadSignals(); }
+  }
 }
 
 function alertOnChanges(before, after){
@@ -865,9 +871,11 @@ $("hisSave").onclick = async (ev) => {
 
 // ---------------------------------------------------------------- server calls
 async function refresh(){
+  const seq = ++refreshSeq;
   try {
     const q = nowQuery();
     const [st, pn] = await Promise.all([fetch("/api/state" + q).then(r => r.json()), fetch("/api/panels" + q).then(r => r.text())]);
+    if (seq !== refreshSeq) return;   // a newer refresh (e.g. a practice time change) is on its way
     if (st.error) { toast(st.error); return; }
     S = st; renderSteps(); tickClock();
     $("panels").innerHTML = pn; $("panelsAt").textContent = `updated ${S.now} New York`;
