@@ -1,0 +1,18 @@
+#!/bin/sh
+# Stops a commit that would upload keys, passwords or your own trading data.
+# Turn on once per clone:  git config core.hooksPath .githooks
+fail=0
+files=$(git diff --cached --name-only --diff-filter=ACM)
+for f in $files; do
+  case "$f" in
+    trader/*|practice/*|*.pem|*.key|.env|.env.*|*schwab.json|*lse_key*)
+      echo "BLOCKED: $f is private data or a key file; it must not be uploaded."; fail=1 ;;
+  esac
+done
+pattern='(api[_-]?key|secret|token|passw(or)?d|client[_-]?secret)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"'][A-Za-z0-9_/+=-]{16,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|sk-[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----'
+if git diff --cached -U0 --diff-filter=ACM | grep '^+' | grep -v '^+++' | grep -EIiq "$pattern"; then
+  echo "BLOCKED: this commit looks like it contains a key or password:"
+  git diff --cached -U0 --diff-filter=ACM | grep '^+' | grep -v '^+++' | grep -EIi "$pattern" | cut -c1-120
+  fail=1
+fi
+[ $fail -eq 0 ] || { echo "Remove it, or keep it in ~/.config/trader-tracker/ instead."; exit 1; }

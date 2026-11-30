@@ -41,6 +41,9 @@ PRACTICE_ROOT = APP_ROOT / "practice"
 SEED_FILES = ("config.json", "tracker.json", "focus.json", "watchlist.json", "universe.txt",
               "news_latest.json", "pelosi_latest.json", "metrics.json", "accounts.json")
 MAX_BODY = 8192
+REQUEST_TIMEOUT_S = 30
+OFFSET_RE = re.compile(r"^\d{1,6}$")
+PERMISSIONS = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), clipboard-read=()"
 MAX_POST_LEN = 1000
 MAX_WATCH_TEXT = 4000
 MAX_CALLOUT_TEXT = 6000
@@ -372,12 +375,19 @@ def command(args: list[str], practice_now: Optional[str]) -> tuple[list[str], di
     return [sys.executable, str(TRACK)] + pre + args, env
 
 
+QUICK_SLOTS = threading.BoundedSemaphore(6)   # at most 6 helper commands at once, so a flood can't swamp the Mac
+
+
 def run_quick(args: list[str], practice_now: Optional[str]) -> str:
     cmd, env = command(args, practice_now)
+    if not QUICK_SLOTS.acquire(timeout=STATE_TIMEOUT_S):
+        return ""
     try:
         proc = subprocess.run(cmd, cwd=str(APP_ROOT), env=env, capture_output=True, text=True, timeout=STATE_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         return ""
+    finally:
+        QUICK_SLOTS.release()
     return proc.stdout
 
 
@@ -425,12 +435,21 @@ def start_job(action: str, params: dict, practice_now: Optional[str]) -> Job:
 class Handler(BaseHTTPRequestHandler):
     server_version = "TraderTracker"
 
+    timeout = REQUEST_TIMEOUT_S   # a client that stalls mid-request is dropped
+
     def log_message(self, fmt: str, *args: object) -> None:  # keep the terminal quiet
         return
 
     def _host_ok(self) -> bool:
         host = (self.headers.get("Host") or "").split(":")[0]
-        return host in ("127.0.0.1", "localhost")  # blocks DNS-rebinding pages from other sites
+        if host not in ("127.0.0.1", "localhost"):   # blocks DNS-rebinding pages from other sites
+            return False
+        # browsers label every request; only this app's own pages (or you typing the address) may use it
+        return self.headers.get("Sec-Fetch-Site", "none") in ("same-origin", "none")
+
+    def _origin_ok(self) -> bool:
+        origin = self.headers.get("Origin")
+        return origin is None or origin == "http://" + (self.headers.get("Host") or "")
 
     def _send(self, code: int, body: bytes, ctype: str, csp: Optional[str] = None, frame_self: bool = False) -> None:
         self.send_response(code)
@@ -441,6 +460,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Security-Policy", csp)
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("Permissions-Policy", PERMISSIONS)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -496,7 +518,8 @@ class Handler(BaseHTTPRequestHandler):
                 job = JOBS.get(m.group(1))
                 if not job:
                     return self._json(404, {"error": "no such job"})
-                start = int(q.get("from", "0") or 0)
+                start = matching(q.get("from", "0") or "0", OFFSET_RE, "job offset")
+                start = int(start)
                 return self._json(200, {"lines": job.lines[start:], "next": len(job.lines), "done": job.done, "code": job.code})
         except (BadInput, flow.FlowError) as e:
             return self._json(400, {"error": str(e)})
@@ -505,9 +528,13 @@ class Handler(BaseHTTPRequestHandler):
         self._json(404, {"error": "not found"})
 
     def do_POST(self) -> None:
-        if not self._host_ok() or self.headers.get("X-Token") != TOKEN:
+        token = self.headers.get("X-Token") or ""
+        if not self._host_ok() or not self._origin_ok() or not secrets.compare_digest(token.encode(), TOKEN.encode()):
             return self._json(403, {"error": "forbidden"})
-        length = int(self.headers.get("Content-Length") or 0)
+        raw_len = self.headers.get("Content-Length") or "0"
+        if not raw_len.isdigit():
+            return self._json(400, {"error": "bad length"})
+        length = int(raw_len)
         if length > MAX_BODY:
             return self._json(413, {"error": "too large"})
         try:
