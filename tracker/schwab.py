@@ -110,8 +110,10 @@ def live() -> bool:
 # ---------------------------------------------------------------- HTTP
 
 def _http(req: urllib.request.Request) -> tuple[int, bytes]:
+    from tracker import safeurl
+    safeurl.check(req.full_url)
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:  # nosec B310: URL passed safeurl.check (https allowlist)
             return resp.status, resp.read()
     except urllib.error.HTTPError as e:
         return e.code, e.read()

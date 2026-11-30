@@ -439,6 +439,8 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "TraderTracker"
 
     timeout = REQUEST_TIMEOUT_S   # a client that stalls mid-request is dropped
+    server_version = "trader-tracker"   # no Python or library versions in the Server header
+    sys_version = ""
 
     def log_message(self, fmt: str, *args: object) -> None:  # keep the terminal quiet
         return
@@ -477,8 +479,32 @@ class Handler(BaseHTTPRequestHandler):
         return matching(value, NOW_RE, "practice time", required=False)
 
     def do_GET(self) -> None:
+        self._safely(self._get)
+
+    def do_POST(self) -> None:
+        self._safely(self._post)
+
+    def _safely(self, handler) -> None:
+        """Any surprise error: log it here, answer a plain 500 with no details, never a traceback to the page."""
+        try:
+            handler()
+        except (BrokenPipeError, ConnectionResetError):
+            pass   # the page went away mid-answer
+        except Exception:
+            log.exception("unexpected error on %s %s", self.command, self.path.split("?")[0][:80])
+            try:
+                self._json(500, {"error": "something went wrong; details are in the Health page"})
+            except OSError:
+                pass
+
+    def _refuse(self, why: str) -> None:
+        """403, and a warning on the Health page (at most one per reason a minute, so a flood can't fill the log)."""
+        security_event(why, self.command, self.path)
+        self._json(403, {"error": "forbidden"})
+
+    def _get(self) -> None:
         if not self._host_ok():
-            return self._json(403, {"error": "bad host"})
+            return self._refuse("other host or website")
         url = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         try:
@@ -514,7 +540,7 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/held-options":
                 return self._json(200, liveapi.held_page(rules()))
             if url.path == "/api/health":
-                return self._json(200, liveapi.health_page(LIVE))
+                return self._json(200, {**liveapi.health_page(LIVE), "refused": refused_counts()})
             if url.path == "/api/events":
                 return self._json(200, liveapi.events_page())
             if url.path == "/api/today":
@@ -545,10 +571,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(500, {"error": "could not read the tracker state"})
         self._json(404, {"error": "not found"})
 
-    def do_POST(self) -> None:
+    def _post(self) -> None:
         token = self.headers.get("X-Token") or ""
-        if not self._host_ok() or not self._origin_ok() or not secrets.compare_digest(token.encode(), TOKEN.encode()):
-            return self._json(403, {"error": "forbidden"})
+        if not self._host_ok():
+            return self._refuse("other host or website")
+        if not self._origin_ok():
+            return self._refuse("other origin")
+        if not secrets.compare_digest(token.encode(), TOKEN.encode()):
+            return self._refuse("wrong or missing token")
         raw_len = self.headers.get("Content-Length") or "0"
         if not raw_len.isdigit():
             return self._json(400, {"error": "bad length"})
@@ -587,6 +617,28 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"error": str(e) or "bad request"})
         except RuntimeError as e:
             return self._json(409, {"error": str(e)})
+
+
+SECURITY_LOG_EVERY_S = 60
+REFUSED: dict = {}          # reason -> {"count", "last_logged"}
+REFUSED_LOCK = threading.Lock()
+
+
+def security_event(why: str, method: str, path: str) -> None:
+    """Count a refused request; log a warning (shown on the Health page) at most once a minute per reason."""
+    now = time.time()
+    with REFUSED_LOCK:
+        rec = REFUSED.get(why, {"count": 0, "last_logged": 0.0})
+        due = now - rec["last_logged"] >= SECURITY_LOG_EVERY_S
+        REFUSED[why] = {"count": rec["count"] + 1, "last_logged": now if due else rec["last_logged"]}
+        count = REFUSED[why]["count"]
+    if due:
+        log.warning("refused %s %s: %s (%d so far)", method, path.split("?")[0][:60], why, count)
+
+
+def refused_counts() -> dict:
+    with REFUSED_LOCK:
+        return {k: v["count"] for k, v in REFUSED.items()}
 
 
 AUDIT_SKIP = ("/api/held-option", "/api/skip")   # these write their own, more exact, change-log line

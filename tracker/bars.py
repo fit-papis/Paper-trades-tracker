@@ -19,7 +19,7 @@ import urllib.request
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from tracker import netguard
+from tracker import netguard, safeurl
 from tracker import lse
 from tracker.skills import TRADER, read_json, write_json
 
@@ -72,8 +72,8 @@ def _fetch(symbol: str, rng: str, interval: str, prepost: bool = False) -> dict:
         raise BarsError(str(e))
     for attempt in range(2):
         try:
-            req = urllib.request.Request(url, headers=HEADERS)
-            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
+            req = urllib.request.Request(safeurl.check(url), headers=HEADERS)
+            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:  # nosec B310: URL passed safeurl.check (https allowlist)
                 doc = json.load(resp)
             netguard.ok()
             return doc

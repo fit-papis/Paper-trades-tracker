@@ -16,7 +16,7 @@ import urllib.parse
 import urllib.request
 from typing import Optional
 
-from tracker import netguard
+from tracker import netguard, safeurl
 from tracker.bars import SYMBOL_RE, yahoo_symbol
 from tracker.skills import TRADER, read_json, write_json
 
@@ -38,7 +38,7 @@ class _Session:
         self.crumb = ""
 
     def get(self, url: str) -> bytes:
-        req = urllib.request.Request(url, headers=HEADERS)
+        req = urllib.request.Request(safeurl.check(url), headers=HEADERS)
         with self.opener.open(req, timeout=TIMEOUT_S) as resp:
             return resp.read()
 

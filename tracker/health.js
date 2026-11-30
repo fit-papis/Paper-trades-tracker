@@ -3,6 +3,12 @@
 (function () {
   const REFRESH_MS = 10000;
   const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+  /** Requests the app refused since it started (another website, wrong token). */
+  function blocked(r) {
+    const n = Object.values(r).reduce((a, b) => a + b, 0);
+    return card("Blocked requests", n ? "warn" : "ok", n ? n + " since the app started" : "None",
+      n ? Object.entries(r).map(([k, v]) => esc(k) + ": " + v).join(" · ") : "Other websites and pages without the token are refused");
+  }
   try { const t = JSON.parse(localStorage.getItem("tt-theme") || '"auto"'); if (t !== "auto") document.documentElement.setAttribute("data-theme", t); } catch (e) { /* default colours */ }
   const ago = (s) => s == null ? "–" : s < 90 ? s + " s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago";
 
@@ -31,6 +37,7 @@
         pa.date ? "Checked " + esc(pa.date) + " (monthly, osv.dev)" : "Run <code>python3 track.py health --audit</code>"),
       card("Commit guard", sec.commit_check_on ? "ok" : "warn", sec.commit_check_on ? "On" : "Off",
         sec.commit_check_on ? "Blocks your data and keys from GitHub" : "Run <code>git config core.hooksPath .githooks</code>"),
+      blocked(d.refused || {}),
     ];
     const errs = d.errors || [];
     parts.push(`<section class="card wide"><h2>Recent warnings (${errs.length})</h2>` + (errs.length

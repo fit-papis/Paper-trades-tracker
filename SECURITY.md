@@ -29,7 +29,25 @@ This is a private, information-only tool. It never places orders and needs no br
 - A monthly check asks osv.dev whether the one installed package has a known problem.
 - Turn on the commit check once after cloning: `git config core.hooksPath .githooks`.
   It blocks commits that contain key files, your trading data, or text that looks like a password or token.
-- Only install what's in `requirements.txt` (one package, pinned).
+- Only install what's in `requirements.txt`: one package, pinned to an exact version and its PyPI hashes (`pip3 install --require-hashes -r requirements.txt`).
+
+## OWASP Top 10 (2025) checklist
+
+Each risk on the [OWASP Top 10](https://owasp.org/Top10/) and what covers it here. `tests/test_owasp.py` checks one or
+more of each against the running server; `tests/test_security.py` adds more.
+
+| # | Risk | How this app handles it |
+|---|------|-------------------------|
+| A01 | Broken access control | Listens on 127.0.0.1 only; other host names and other websites are refused; every change needs the startup token and a matching `Origin`. Outbound requests go only to an https allowlist (`tracker/safeurl.py`), so nothing can be pointed at a local file or this Mac's own services. |
+| A02 | Security misconfiguration | Nonce-based CSP, `nosniff`, frame and referrer rules, a `Permissions-Policy` that turns off camera, microphone, location and payments, no versions in the `Server` header, no directory listing, `no-store` caching. |
+| A03 | Software supply chain failures | One outside package, pinned to an exact version and its PyPI hashes (`--require-hashes`); monthly osv.dev check; Dependabot; signed commits; the commit check blocks keys and personal data. |
+| A04 | Cryptographic failures | 32-character random token from `secrets`, compared in constant time; the key sits in the macOS Keychain; FileVault checked on the Health page; all calls out use https. |
+| A05 | Injection | Every input matches a strict pattern first; commands run as argument lists, never through a shell; pages escape every value and the CSP blocks inline scripts. |
+| A06 | Insecure design | Information only: no order can be placed. Hard limits (3 trades, $300 a day, $1,000 an option, lock after 2 losses) are checked server-side. |
+| A07 | Authentication failures | No accounts or passwords; a new token every start, only on the app's own pages; constant-time check. |
+| A08 | Software or data integrity failures | Only a fixed list of files is served (no paths from the request); request bodies must be JSON objects, at most 8 KB; data files are JSON (never pickle); daily backups. |
+| A09 | Security logging and alerting failures | Every change goes to `trader/audit.jsonl`; refused requests are counted and logged (at most once a minute per reason) and shown on the Health page; notifications when live prices stop. |
+| A10 | Mishandling of exceptional conditions | A surprise error is logged and answered with a plain 500, never a traceback; network failures back off and fall back (Yahoo, then LSE); a busy server makes requests wait instead of resetting them. |
 
 ## Found a problem?
 

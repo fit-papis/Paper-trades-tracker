@@ -11,7 +11,7 @@ from collections import deque
 from importlib import metadata
 from typing import Callable, Optional
 
-from tracker import netguard, secure
+from tracker import netguard, safeurl, secure
 from tracker.skills import ROOT, TRADER, read_json, write_json
 
 STALE_S = 30          # no live price for this long while the market is open: the dot turns red
@@ -98,7 +98,7 @@ def installed(pkg: str) -> Optional[str]:
 def osv_query(pkg: str, version: str, opener: Callable = urllib.request.urlopen) -> list[dict]:
     """Known security problems for one PyPI package version (osv.dev, free, sends only the name and version)."""
     body = json.dumps({"package": {"name": pkg, "ecosystem": "PyPI"}, "version": version}).encode()
-    req = urllib.request.Request(OSV_URL, data=body, headers={"Content-Type": "application/json"})
+    req = urllib.request.Request(safeurl.check(OSV_URL), data=body, headers={"Content-Type": "application/json"})
     with opener(req, timeout=OSV_TIMEOUT_S) as resp:
         vulns = json.load(resp).get("vulns") or []
     return [{"id": v.get("id"), "summary": (v.get("summary") or "")[:160]} for v in vulns]

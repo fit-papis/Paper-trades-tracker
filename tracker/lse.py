@@ -24,6 +24,8 @@ from pathlib import Path
 from typing import Optional
 from zoneinfo import ZoneInfo
 
+from tracker import safeurl
+
 BASE = "https://download.londonstrategicedge.com/v3"
 KEY_FILE = Path.home() / ".config" / "trader-tracker" / "lse_key"
 MARKET = "us_stocks"
@@ -96,7 +98,7 @@ def _get(call: str, params: dict) -> tuple[str, bytes]:
     if not key:
         raise LSEError("no LSE key set", code="key-missing")
     url = "%s/%s?%s" % (BASE, call, urllib.parse.urlencode(params))
-    req = urllib.request.Request(url, headers={"X-API-Key": key, "User-Agent": "trader-tracker/1.0"})
+    req = urllib.request.Request(safeurl.check(url), headers={"X-API-Key": key, "User-Agent": "trader-tracker/1.0"})
     with _lock:
         for attempt in range(BUSY_RETRIES + 1):
             try:
@@ -110,7 +112,7 @@ def _get(call: str, params: dict) -> tuple[str, bytes]:
 
 def _open(req: urllib.request.Request) -> tuple[str, bytes]:
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:  # nosec B310: URL passed safeurl.check (https allowlist)
             if resp.status == 202:
                 raise LSEError("LSE queued the file as a job instead of sending it", 202, "job")
             return resp.headers.get("Content-Type", ""), resp.read()
