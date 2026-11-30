@@ -1,14 +1,24 @@
 # Trade Track Flow
 
-**A local day-trading cockpit for options and stocks: live breakout alerts, a big-screen Live Desk, option levels, and guardrails that keep losses small.**
+**A local day-trading cockpit for options and stocks: live breakout alerts, a big-screen Live Desk, option levels, and guardrails that help keep losses small.**
 
 Trade Track Flow runs on your own Mac. It scans the market, watches your stocks tick by tick, tells you when a setup
 triggers, sizes the trade to your limits, and keeps a journal of how you actually trade. It uses free market data and
 needs no paid accounts.
 
+It was built for one kind of trader: someone who buys calls and puts on morning breakouts, wants clear levels instead of
+gut feel, and wants the app to say "no" when a rule is about to be broken.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tracker-dark.png">
+  <img src="docs/images/tracker-light.png" alt="The tracker: your trading day on the left, signal tiles and an AAPL chart with its opening range in the middle, tool output on the right">
+</picture>
+
+<sub>The tracker replaying a past morning in practice mode. Light and dark themes follow your Mac.</sub>
+
 > [!IMPORTANT]
 > **It never places an order.** Everything here is information. You decide and you place every trade yourself.
-> This is education and tooling, not financial advice. Most day traders lose money; these rules keep losses small,
+> This is education and tooling, not financial advice. Most day traders lose money; these rules help keep losses small,
 > they don't make trades win.
 
 ## Highlights
@@ -23,6 +33,7 @@ needs no paid accounts.
 ## Contents
 
 - [Requirements](#requirements)
+- [New to these terms?](#new-to-these-terms)
 - [Quick start](#quick-start)
 - [The tracker](#the-tracker)
 - [The Live Desk](#the-live-desk)
@@ -37,15 +48,31 @@ needs no paid accounts.
 - [Market data](#market-data)
 - [Privacy and security](#privacy-and-security)
 - [Development](#development)
+- [Support the project](#support-the-project)
 - [License](#license)
 
 ## Requirements
 
-- macOS (alerts use macOS notifications and the built-in voice)
-- Python 3.9 or newer
-- [Claude Code](https://claude.com/claude-code), for the 11 `trader-*` skills the app runs (scanner, entry, exit, risk, alerts and more)
+- A Mac (alerts use macOS notifications and the built-in voice)
+- Python 3.9 or newer (`python3 --version` in Terminal tells you)
+- About 5 minutes for the setup below
 
-Market data comes free from Yahoo. No account or API key is needed to start.
+Market data comes free from Yahoo. You don't need a broker account or an API key to start. The 11 `trader-*` tools the
+app runs (scanner, entry, exit, risk, alerts and more) are included in `skills/`.
+
+## New to these terms?
+
+| Term | In plain words |
+| --- | --- |
+| **Opening range** | The high and low of the first 30 minutes (9:30-10:00). A close above the high is a breakout |
+| **VWAP** | The average price paid today, weighted by volume. Price above it usually means buyers have had the upper hand today |
+| **Trigger** | The price a 5-minute candle has to close beyond before the app says BUY |
+| **Chase limit** | How far past the trigger you may still buy (1%). Beyond that you'd be buying the top |
+| **R** | What you risk on a trade. A 2R target means aiming to make twice what you could lose |
+| **Delta** | How much an option moves for each $1 the stock moves. 0.50 means about 50 cents |
+| **IV** | Implied volatility: how big a move the option price expects. High IV makes options expensive |
+| **RVOL** | Relative volume: today's volume against a normal day at the same time |
+| **Paper trading** | Practice orders with fake money at a broker. Nothing real is bought |
 
 ## Quick start
 
@@ -65,6 +92,10 @@ The app opens at **http://localhost:8765**. `localhost` means your own computer:
 your Wi-Fi, can reach it. Leave the Terminal window open while you trade; press `Ctrl+C` to stop.
 
 Your `trader/` folder (trades, journal, budget, alerts) stays on your computer. `.gitignore` keeps it out of git.
+
+**First time?** The market is closed in the evening and on weekends, so tick **Practice** at the top of the tracker,
+pick a recent weekday and 10:05, and press **+5 min & check** a few times. You'll see signals appear on real past
+prices without risking anything.
 
 ## The tracker
 
@@ -117,11 +148,15 @@ python3 track.py signals                               # the board as JSON
 
 ## The Live Desk
 
+<img src="docs/images/live-desk.png" alt="The Live Desk: one card per stock with live candles, trigger, buy limit, stop and sell lines, and the call and put to buy">
+
 Open the **Live Desk** tab (or http://localhost:8765/desk). Each stock gets its own panel with live candles (pre-market
 from 4:00, shaded), a **5m / 15m** switch, and lines for your **trigger**, **buy limit** (1% over the trigger),
 **stop loss**, **sell range**, VWAP and the pre-market high. A BUY or SELL takes over the whole screen until you click
 **Got it** (or press Esc), and a SELL always jumps ahead of a BUY. Smaller alerts pop up in the corner and are logged in
 the alert feed. Press **▶ Demo** to watch a made-up 75-second session while the market is closed.
+
+<img src="docs/images/buy-alert.png" alt="A full-screen BUY CALL alert for MU with the close, the level it broke and the most to pay" width="720">
 
 **Context on each card**
 
@@ -231,6 +266,7 @@ Starting values in `trader/config.json` (copied from `examples/trader/`). Change
 | Opening range | 30 min (9:30-10:00) | Matches the 10:00 window |
 | Chase limit | 1.0% over the trigger | Blocks "got in after it already ran" |
 | Options: max a trade | $1,000 (`max_option_order_usd`) | Caps what one option trade costs |
+| Options: max loss a trade | $150 (`max_loss_per_option_trade_usd`) | The contract count shrinks until the stop loses $150 or less |
 | Options: stop / take profit | −15% / +30% (half), then ¼ every +25% | Set on the option's own price |
 | Options: earnings | Skip contracts that expire after earnings | Avoids the IV crush |
 
@@ -408,6 +444,13 @@ with no build step.
 
 Contributions are welcome. Please open an issue first for anything large, keep the "never places an order" rule, and
 add tests for new behavior.
+
+## Support the project
+
+Trade Track Flow is free and always will be. If it saved you from a bad trade, a star on GitHub helps other people find it.
+<!-- COFFEE: replace YOUR_PAGE and remove these comment markers to show the link
+[![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?logo=buymeacoffee&logoColor=000)](https://buymeacoffee.com/YOUR_PAGE)
+-->
 
 ## License
 
