@@ -110,6 +110,27 @@ def notify(alert: livealert.Alert) -> None:
         play(loud, SOUND_REPEAT)
 
 
+SPOKEN = {"GO": "%s, buy call", "PUTGO": "%s, buy put", "SELL": "%s, sell", "CHASE": "%s, too far, don't chase"}
+SAY = "/usr/bin/say"
+
+
+def spoken(alert: livealert.Alert, hide: bool = False) -> Optional[str]:
+    """What the Mac says out loud for the alerts that need action now; None for the rest."""
+    line = SPOKEN.get(alert.kind)
+    if not line:
+        return None
+    sym = "a stock" if hide or not alert.symbol else " ".join(alert.symbol)   # letters spelled: "N V D A"
+    return line % sym
+
+
+def speak(text: str) -> None:
+    """Say it with the Mac's built-in voice. The text is an argument, never shell input."""
+    try:
+        subprocess.Popen([SAY, text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        log.warning("live: speech failed: %r", e)
+
+
 def clock_min(hhmm: str) -> int:
     h, m = str(hhmm).split(":")
     return int(h) * 60 + int(m)
@@ -329,9 +350,13 @@ class Watcher:
                 self._fire(alerts, today)
 
     def _fire(self, alerts: list, today: str) -> None:
-        hide = bool(self._cfg()[1].get("notify_privacy"))
+        tcfg = self._cfg()[1]
+        hide, talk = bool(tcfg.get("notify_privacy")), tcfg.get("speak_alerts", True)
         for a in alerts:
             self._send(private(a) if hide and a.kind != "HEALTH" else a)
+            words = spoken(a, hide) if talk else None
+            if words:
+                speak(words)
             rec = {"date": today, "at": dt.datetime.now(clock.NY).strftime("%H:%M:%S"), **a._asdict()}
             append_jsonl(ALERT_LOG, rec)
             self._alert_id += 1

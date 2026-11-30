@@ -1,4 +1,4 @@
-"""Daily level calls from an account you follow (default @example_trader), written in his shorthand.
+"""Daily level calls from an account you follow (set "callouts_handle" in trader/tracker.json), written in their shorthand.
 
     "coin 143 151 under 129"          over 143 -> 151; under 129 is the line
     "amd ... 509 532 under 452 is 391 ... if rils 581 poss"

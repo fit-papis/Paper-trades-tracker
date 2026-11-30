@@ -34,6 +34,11 @@
     return `<span class="ts-item ${cls}" title="${esc(label)}"><b>${esc(label)}</b> ${esc(fmt(used))}${max != null ? " / " + esc(fmt(max)) : ""}` +
            (max ? `<i class="ts-bar"><i style="width:${pct}%"></i></i>` : "") + `</span>`;
   }
+  /** 4:00 to 10:59 ET: the brief button stands out. now is "YYYY-MM-DD HH:MM". */
+  function morning(now) {
+    const h = Number(String(now || "").slice(11, 13));
+    return h >= 4 && h <= 10;
+  }
   function eventLine(e) {
     const when = e.in_days === 0 ? "Today" : e.in_days === 1 ? "Tomorrow" : `In ${e.in_days} days`;
     return `${when}: ${esc(e.label)}`;
@@ -54,7 +59,9 @@
       (t.losses_in_a_row >= 2 ? `<span class="ts-item warn"><b>Losses in a row</b> ${esc(t.losses_in_a_row)}</span>` : "") +
       (lock.locked ? `<span class="ts-item bad"><b>Locked</b> ${esc(lock.why)}</span>` : "") +
       (next ? `<span class="ts-item muted"><b>Next</b> ${eventLine(next)}</span>` : "") +
-      `<span class="spacer"></span><button class="ts-btn" data-insights>My results</button>` +
+      `<span class="spacer"></span><button class="ts-btn${morning(t.now) ? " ts-hot" : ""}" data-brief title="Events, your rules, gaps and yesterday's levels">Morning brief</button>` +
+      `<button class="ts-btn" data-insights>My results</button>` +
+      `<button class="ts-btn${/^\d{4}-\d{2}-\d{2}/.test(t.now || "") && new Date(t.now.slice(0, 10) + "T12:00").getDay() === 5 ? " ts-hot" : ""}" data-review title="Best and worst trades, rules broken, skips that cost you">Week review</button>` +
       `<a class="ts-btn" href="/health" target="_blank" rel="noopener" title="Live prices, Yahoo, backups, privacy">Health</a>` +
       `</div>`;
   }
@@ -73,7 +80,8 @@
     const skips = (d.skips || []).slice(0, 12);
     return `<p class="ins-sum">${esc(o.count)} trades · win ${o.win_rate == null ? "–" : esc(o.win_rate) + "%"} · total ${money(o.pnl)} · ` +
       `worst losing streak <b>${esc(d.max_losses_in_a_row)}</b> in a row · deepest drawdown <b>${money(d.max_drawdown)}</b>${d.drawdown_low_on ? " (" + esc(d.drawdown_low_on) + ")" : ""}</p>` +
-      sliceTable("Call vs put", d.by_side) + sliceTable("Time of day", d.by_time) + sliceTable("Which trade of the day", d.by_number) +
+      sliceTable("Call vs put", d.by_side) + sliceTable("Time of day", d.by_time) + sliceTable("Which trade of the day", d.by_number) + sliceTable("By grade (how well you followed your plan)", d.by_grade) +
+      (window.Results ? Results.charts(d) : "") +
       (skips.length ? `<h3>Signals you skipped</h3><ul class="skips">` + skips.map((s) => `<li><b>${esc(s.symbol)}</b> ${esc(s.side)} ${esc(s.date)} ${esc(s.time)} at $${esc(s.price)}` +
         ` · <i>${esc(s.reason)}</i> → ${s.outcome ? esc(s.outcome.verdict) + ` (best ${esc(s.outcome.best_pct)}%, close ${esc(s.outcome.close_pct)}%)` : "no bars yet"}</li>`).join("") + `</ul>` : "");
   }
@@ -94,7 +102,8 @@
     d.showModal();
     let data;
     try { data = await (await fetch("/api/insights" + nowQuery(), {cache: "no-store"})).json(); } catch (e) { data = {error: "Couldn't reach the tracker."}; }
-    d.querySelector(".ins-body").innerHTML = renderInsights(data);
+    d.querySelector(".ins-body").innerHTML = renderInsights(data) + `<section class="ins-setups"></section>`;
+    if (window.Results) Results.loadSetups(d.querySelector(".ins-setups"));
   }
 
   // ---------------------------------------------------------------- keyboard
@@ -119,7 +128,11 @@
       const nowQuery = opts.nowQuery || (() => "");
       const tb = themeButton();
       el.addEventListener("ts-drawn", () => { const r = el.querySelector(".ts-row"); if (r && !r.contains(tb)) r.appendChild(tb); });
-      el.addEventListener("click", (ev) => { if (ev.target.closest("[data-insights]")) openInsights(nowQuery); });
+      el.addEventListener("click", (ev) => {
+        if (ev.target.closest("[data-insights]")) openInsights(nowQuery);
+        if (ev.target.closest("[data-review]") && window.Results) Results.openReview(nowQuery);
+        if (ev.target.closest("[data-brief]") && window.Results) Results.openBrief();
+      });
       async function poll() {
         if (document.visibilityState !== "visible") return;
         try { render(el, await (await fetch("/api/today" + nowQuery(), {cache: "no-store"})).json()); }

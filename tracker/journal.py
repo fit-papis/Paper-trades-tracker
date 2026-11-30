@@ -196,8 +196,12 @@ def trades_from_broker(broker_state: dict, plans: list[dict]) -> list[dict]:
 def manual_trade(symbol: str, date: str, entry_time: str, entry: float, exit_: float, qty: float,
                  stop: Optional[float] = None, trigger: Optional[float] = None,
                  exit_time: Optional[str] = None, source: str = "manual", note: str = "",
-                 setup: Optional[str] = None, option: bool = False, side: Optional[str] = None) -> dict:
+                 setup: Optional[str] = None, option: bool = False, side: Optional[str] = None,
+                 why: str = "", grade: Optional[str] = None) -> dict:
     side = (side or "").strip().lower() or None
+    grade = (grade or "").strip().upper() or None
+    if grade not in (None, "A", "B", "C"):
+        raise ValueError("grade must be A, B or C")
     if side not in (None, "call", "put"):
         raise ValueError("side must be call or put")
     if not symbol or entry <= 0 or exit_ <= 0 or qty <= 0:
@@ -223,6 +227,8 @@ def manual_trade(symbol: str, date: str, entry_time: str, entry: float, exit_: f
         "setup": (setup or "").strip().lower() or None,
         "kind": "option" if option else "stock",
         "side": side,
+        "why": " ".join(str(why or "").split())[:120],
+        "grade": grade,
     }
 
 

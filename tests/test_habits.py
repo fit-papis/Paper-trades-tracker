@@ -91,6 +91,37 @@ class LockoutTests(unittest.TestCase):
         self.assertFalse(habits.lockout([], CFG, {"date": "2026-11-29"}, "2026-11-30")["locked"])
 
 
+class CooldownAndGivebackTests(unittest.TestCase):
+    def loss_at(self, exit_time):
+        t = trade("2026-11-30", "10:05", 10, 9)
+        return {**t, "exit_time": exit_time}
+
+    def test_a_loss_starts_a_15_minute_cool_down(self):
+        lock = habits.lockout([self.loss_at("10:50")], CFG, None, "2026-11-30", now_min=10 * 60 + 55)
+        self.assertTrue(lock["locked"])
+        self.assertEqual(lock["cooldown"], {"until": "11:05", "left_min": 10})
+
+    def test_cool_down_ends_on_time_and_needs_the_clock(self):
+        self.assertFalse(habits.lockout([self.loss_at("10:50")], CFG, None, "2026-11-30", now_min=11 * 60 + 5)["locked"])
+        self.assertFalse(habits.lockout([self.loss_at("10:50")], CFG, None, "2026-11-30")["locked"])
+
+    def test_cool_down_can_be_turned_off(self):
+        cfg = {**CFG, "cooldown_after_loss_min": 0}
+        self.assertFalse(habits.lockout([self.loss_at("10:50")], cfg, None, "2026-11-30", now_min=10 * 60 + 51)["locked"])
+
+    def test_giving_back_half_of_a_good_day_locks_it(self):
+        win = {**trade("2026-11-30", "10:05", 2.0, 4.0, kind="option"), "exit_time": "10:30"}       # +$200
+        loss = {**trade("2026-11-30", "11:00", 2.0, 0.9, kind="option"), "exit_time": "11:20"}      # -$110
+        lock = habits.lockout([win, loss], CFG, None, "2026-11-30", now_min=13 * 60)
+        self.assertTrue(lock["locked"])
+        self.assertEqual(lock["giveback"], {"peak": 200.0, "now": 90.0})
+
+    def test_small_days_never_trip_the_give_back_lock(self):
+        win = {**trade("2026-11-30", "10:05", 2.0, 3.0, kind="option"), "exit_time": "10:30"}       # +$100
+        loss = {**trade("2026-11-30", "11:00", 2.0, 1.4, kind="option"), "exit_time": "11:20"}      # -$60
+        self.assertIsNone(habits.lockout([win, loss], CFG, None, "2026-11-30", now_min=13 * 60).get("giveback"))
+
+
 class ScorecardTests(unittest.TestCase):
     def test_empty_journal_has_eight_rows_and_none_good(self):
         sc = habits.scorecard([], CFG)

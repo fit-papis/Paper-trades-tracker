@@ -36,7 +36,7 @@ DESK_HTML = Path(__file__).resolve().parent / "desk.html"
 HEALTH_HTML = Path(__file__).resolve().parent / "health.html"
 LIVE = None   # the live watcher (set by serve); the Live Desk reads its snapshot
 PAGES = {"/": APP_HTML, "/news": NEWS_HTML, "/flow": FLOW_HTML, "/desk": DESK_HTML, "/health": HEALTH_HTML}
-STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js")}
+STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js")}
 TRACK = APP_ROOT / "track.py"
 PRACTICE_ROOT = APP_ROOT / "practice"
 SEED_FILES = ("config.json", "tracker.json", "focus.json", "watchlist.json", "universe.txt",
@@ -311,7 +311,9 @@ def desk_options_page(q) -> tuple[int, dict]:
         hit = _desk_opts.get(raw)
     if hit and time.time() - hit[0] < DESK_OPT_TTL_S:
         return 200, hit[1]
-    out = {"symbol": raw, "at": time.time()}
+    from tracker import options
+    max_loss, max_order, _ = options.option_limits(rules())
+    out = {"symbol": raw, "at": time.time(), "limits": {"max_loss": max_loss, "max_order": max_order}}
     for kind in ("call", "put"):
         text = run_quick(["options", raw, "--kind", kind, "--style", "weekly", "--json"], None)
         try:
@@ -537,6 +539,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(*desk_options_page(q))
             if url.path == "/api/desk-context":
                 return self._json(*liveapi.context(q))
+            if url.path == "/api/strikes":
+                return self._json(*liveapi.strikes_page(q, rules()))
+            if url.path == "/api/brief":
+                return self._json(200, liveapi.brief_page(rules()))
+            if url.path == "/api/sectors":
+                return self._json(200, liveapi.sectors_page())
             if url.path == "/api/held-options":
                 return self._json(200, liveapi.held_page(rules()))
             if url.path == "/api/health":
@@ -549,6 +557,12 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/insights":
                 out = run_quick(["insights", "--json"], self._practice_now(q.get("now")))
                 return self._json(200, json.loads(out) if out.strip() else {"error": "insights unavailable"})
+            if url.path == "/api/setups":
+                out = run_quick(["setups", "--json"], self._practice_now(q.get("now")))
+                return self._json(200, json.loads(out) if out.strip() else {"error": "setup test unavailable"})
+            if url.path == "/api/review":
+                out = run_quick(["review", "--json"], self._practice_now(q.get("now")))
+                return self._json(200, json.loads(out) if out.strip() else {"error": "review unavailable"})
             if url.path == "/api/options":
                 out = run_quick(options_args(q), self._practice_now(q.get("now")))
                 return self._json(200, json.loads(out) if out.strip() else {"error": "options unavailable"})

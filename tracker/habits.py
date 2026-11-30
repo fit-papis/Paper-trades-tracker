@@ -91,9 +91,48 @@ def trail_stop(entry: float, high: float, trail_pct: float) -> float:
 
 
 # ---------------------------------------------------------------- sitting out bad days
-def lockout(trades_today: list[dict], cfg: dict, sit_out: Optional[dict] = None, today: str = "") -> dict:
+DEFAULT_COOLDOWN_MIN = 15        # no new trade this long after a losing one closes
+DEFAULT_GIVEBACK_PEAK_USD = 150  # once up this much on the day...
+DEFAULT_GIVEBACK_SHARE = 0.5     # ...giving back this share of the best locks the day
+
+
+def _closed_at(t: dict) -> Optional[int]:
+    from tracker import journal
+    return journal.parse_hhmm(t.get("exit_time") or t.get("entry_time"))
+
+
+def giveback(closed: list[dict], cfg: dict) -> Optional[dict]:
+    """{"peak", "now"} when today's running P&L peaked at the threshold or more and then gave back the set share."""
+    peak_min = float(cfg.get("giveback_lock_peak_usd") or DEFAULT_GIVEBACK_PEAK_USD)
+    share = float(cfg.get("giveback_lock_share") or DEFAULT_GIVEBACK_SHARE)
+    running = peak = 0.0
+    for t in sorted(closed, key=lambda t: _closed_at(t) or 0):
+        running += t["pnl"]
+        peak = max(peak, running)
+    if peak >= peak_min and running <= peak * (1 - share):
+        return {"peak": round(peak, 2), "now": round(running, 2)}
+    return None
+
+
+def cooldown(closed: list[dict], cfg: dict, now_min: Optional[int]) -> Optional[dict]:
+    """{"until": "HH:MM", "left_min": n} while inside the wait after the latest losing trade closed."""
+    wait = int(cfg.get("cooldown_after_loss_min", DEFAULT_COOLDOWN_MIN) or 0)
+    if now_min is None or wait <= 0:
+        return None
+    ends = [m for m in (_closed_at(t) for t in closed if t["pnl"] < 0) if m is not None]
+    if not ends:
+        return None
+    until = max(ends) + wait
+    if not max(ends) <= now_min < until:
+        return None
+    return {"until": "%d:%02d" % divmod(until, 60), "left_min": until - now_min}
+
+
+def lockout(trades_today: list[dict], cfg: dict, sit_out: Optional[dict] = None, today: str = "",
+            now_min: Optional[int] = None) -> dict:
     """{"locked": bool, "why": str, "losses": n, "loss_usd": x}. Locked after N losing trades today,
-    once today's closed losses reach the daily loss cap, or when you chose to sit the day out."""
+    once today's closed losses reach the daily loss cap, after giving back half of a good day, when you chose to
+    sit the day out, and for a short cool-down after each losing trade (now_min: minutes since midnight, NY)."""
     closed = [t for t in trades_today if t.get("pnl") is not None]
     losers = [t for t in closed if t["pnl"] < 0]
     loss_usd = round(-sum(t["pnl"] for t in losers), 2)
@@ -109,6 +148,14 @@ def lockout(trades_today: list[dict], cfg: dict, sit_out: Optional[dict] = None,
     if cap and loss_usd >= float(cap):
         return {**out, "locked": True, "why": "Today's losses $%.2f reached your $%.0f daily cap. Done for the day."
                                               % (loss_usd, float(cap))}
+    gb = giveback(closed, cfg)
+    if gb:
+        return {**out, "locked": True, "giveback": gb, "why": "You were up $%.0f today and gave back half or more (now $%.0f)."
+                " Done for the day: keep what's left." % (gb["peak"], gb["now"])}
+    cd = cooldown(closed, cfg, now_min)
+    if cd:
+        return {**out, "locked": True, "cooldown": cd, "why": "Cool-down after a loss: no new trade until %s (%d min)."
+                % (cd["until"], cd["left_min"])}
     return out
 
 

@@ -65,13 +65,24 @@ body:not(.v-tracker) .today{display:none}
 .ts-banner{margin:0 0 6px;padding:6px 10px;border-radius:9px;background:color-mix(in srgb,var(--warn) 14%,var(--card));border:1px solid var(--warn)}
 .ts-banner.closed{background:color-mix(in srgb,var(--sell) 12%,var(--card));border-color:var(--sell)}
 .ts-btn{padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:12px;cursor:pointer;text-decoration:none}
-.ts-btn:hover{border-color:var(--accent)}
+.ts-btn:hover{border-color:var(--accent)}.ts-btn.ts-hot{background:var(--accent);color:var(--accent-ink)}
 .themebtn{font-size:12px;padding:4px 10px}
-#insDlg{width:min(760px,94vw);padding:16px 20px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink)}
-#insDlg::backdrop{background:rgba(0,0,0,.45)}
+#insDlg,#rvDlg{width:min(760px,94vw);padding:16px 20px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink)}
+#insDlg::backdrop,#rvDlg::backdrop{background:rgba(0,0,0,.45)}
 .ins-body p{margin:8px 0}
-#insDlg .dlg-head{display:flex;justify-content:space-between;align-items:center}
-#insDlg h3{margin:14px 0 6px;font-size:13px}
+#insDlg .dlg-head,#rvDlg .dlg-head{display:flex;justify-content:space-between;align-items:center}
+#insDlg h3,#rvDlg h3{margin:14px 0 6px;font-size:13px}
+.neg{color:var(--sell)}.pos{color:var(--buy)}.rv-repeat{background:var(--soft);border-radius:10px;padding:10px 12px}
+.cal-wrap{display:flex;flex-wrap:wrap;gap:18px}.cal h4{margin:0 0 6px;font-size:12px;color:var(--muted);font-weight:600}
+.cal-g{display:grid;grid-template-columns:repeat(5,minmax(44px,1fr));gap:4px;font-variant-numeric:tabular-nums}
+.cal-g em{font:600 10.5px/1 inherit;font-style:normal;color:var(--muted);text-align:center;padding-bottom:2px}
+.cal-d{display:flex;flex-direction:column;gap:2px;min-height:40px;border-radius:7px;padding:4px 5px;font-size:10.5px;color:var(--muted);background:var(--soft)}
+.cal-d b{font-size:11px;color:var(--ink);font-weight:650}
+.cal-up{background:color-mix(in srgb,var(--buy) calc(var(--a)*100%),var(--card))}
+.cal-down{background:color-mix(in srgb,var(--sell) calc(var(--a)*100%),var(--card))}
+.eq{margin:0}.eq svg{width:100%;height:auto;display:block}.eq text{font-size:10.5px;fill:var(--muted)}
+.eq-zero{stroke:var(--line)}.eq-line{fill:none;stroke:var(--accent);stroke-width:2}.eq-dd{fill:var(--sell);opacity:.16;stroke:none}
+.eq-end{fill:var(--accent)}.eq figcaption{font-size:12px;color:var(--muted)}
 table.ins{width:100%;border-collapse:collapse;font-size:12.5px}
 table.ins th,table.ins td{padding:4px 8px;border-bottom:1px solid var(--line);text-align:right}
 table.ins th:first-child,table.ins td:first-child{text-align:left}
@@ -380,7 +391,7 @@ button{border-radius:9px}
           <button data-filter="wait">Wait<span class="n" id="n-wait"></span></button>
         </div>
         <span class="spacer"></span>
-        <button id="hisOpen" title="Paste the account's levels for today">📣 His levels <span class="n" id="n-his"></span></button>
+        <button id="hisOpen" title="Paste today's levels from the account you follow">📣 His levels <span class="n" id="n-his"></span></button>
         <button id="watchOpen" title="Paste or edit your watchlist">☰ Watchlist <span class="n" id="n-watch"></span></button>
         <span id="vixChip"></span>
         <span class="small" id="sigAt"></span>
@@ -495,7 +506,7 @@ button{border-radius:9px}
   <form method="dialog" class="wd" id="hisForm">
     <div class="wd-head"><h3 id="hisH">His levels for today</h3><button value="close" aria-label="Close" class="x">✕</button></div>
     <label class="small" for="hisText">Paste his posts as they are, one per line (<i>coin 143 151 under 129</i>, <i>stx 652 only if sndk up 100</i>).
-      Saved under @example_trader for today only; tomorrow's paste starts fresh. They go on the board with his levels on the chart.</label>
+      Saved under the account in your settings for today only; tomorrow's paste starts fresh. They go on the board with the levels on the chart.</label>
     <textarea id="hisText" maxlength="6000" rows="9" placeholder="smartertrader: coin 143 151 under 129&#10;smartertrader: amd 509 532 under 452 is 391&#10;smartertrader: election today"></textarea>
     <div class="wd-row"><label class="small"><input type="checkbox" id="hisReplace"> Replace what's saved today (otherwise adds to it)</label></div>
     <div class="preview hisprev" id="hisPreview" aria-live="polite"></div>
@@ -511,6 +522,7 @@ button{border-radius:9px}
 <script nonce="__NONCE__" src="/static/options.js"></script>
 <script nonce="__NONCE__" src="/static/news.js"></script>
 <script nonce="__NONCE__" src="/static/flow.js"></script>
+<script nonce="__NONCE__" src="/static/results.js"></script>
 <script nonce="__NONCE__" src="/static/today.js"></script>
 <script nonce="__NONCE__">
 "use strict";
@@ -790,7 +802,7 @@ async function openWatch(){
   renderWatchList(); $("watchDlg").showModal(); $("watchText").focus();
 }
 
-// ---------------------------------------------------------------- his levels (@example_trader)
+// ---------------------------------------------------------------- daily levels from an account you follow
 function renderHisNotes(d){
   const esc = Board.esc, box = $("hisNotes"), notes = d.callout_notes || [], n = (d.signals || []).filter(s => s.callout).length;
   $("n-his").textContent = n || "";

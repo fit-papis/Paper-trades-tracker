@@ -3,7 +3,7 @@
 // the "I bought this" / "Sold" / "Skip it" forms, and keyboard shortcuts. Information only: no orders.
 "use strict";
 (function () {
-  const CONTEXT_MS = 60000, HELD_MS = 15000;
+  const CONTEXT_MS = 60000, HELD_MS = 15000, SECTORS_MS = 120000, SPIKE_RVOL = 2;
   const TOKEN = window.TT_TOKEN || "";
   const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
   const money = (v) => v == null || !isFinite(v) ? "–" : (v < 0 ? "−$" : "$") + Math.abs(v).toFixed(2);
@@ -23,7 +23,7 @@
     ctxBusy = true;
     try {
       const r = await fetch("/api/desk-context?symbols=" + encodeURIComponent(symbols.join(",")), {cache: "no-store"});
-      if (r.ok) { ctx = (await r.json()).stocks || {}; ctxAt = Date.now(); onChange(); }
+      if (r.ok) { ctx = (await r.json()).stocks || {}; ctxAt = Date.now(); onChange(); drawStrip(); }
     } catch (e) { /* the chips just stay as they were */ } finally { ctxBusy = false; }
   }
   function chips(sym) {
@@ -37,7 +37,54 @@
     if (em) out.push(`<span class="cx${stale ? " cx-cold" : ""}" title="At-the-money straddle for the ${esc(c.expiry)} expiry: the move the options price in">±${money(em.move)} (${em.pct}%) by ${esc((c.expiry || "").slice(5).replace("-", "/"))} · ${money(em.low)}–${money(em.high)}${stale}</span>`);
     const ir = c.iv_rank;
     if (ir && ir.iv != null) out.push(`<span class="cx ${ir.rank >= 60 ? "cx-warn" : ""}" title="Where today's at-the-money IV sits in its own history">IV ${ir.iv}%${ir.rank == null ? " · rank " + esc(ir.word) : " · rank " + ir.rank + " (" + esc(ir.word) + ")"}</span>`);
+    const t = c.trend15;
+    if (t) out.push(`<span class="cx ${t.side === "up" ? "cx-up" : "cx-down"}" title="Last finished 15-minute close $${t.close} vs its 20-bar average $${t.avg}. A call wants up, a put wants down.">15m ${t.side === "up" ? "▲ up" : "▼ down"}</span>`);
+    const d = c.day_type;
+    if (d) out.push(`<span class="cx ${d.type === "trend" ? "cx-up" : d.type === "chop" ? "cx-warn" : ""}" title="First hour's range ${d.range_x}× the last ${d.days} days' · crossed VWAP ${d.crosses} times today">${d.type === "trend" ? "TREND DAY" : d.type === "chop" ? "CHOP DAY · skip or size down" : "normal day"}</span>`);
+    if (c.rvol && c.rvol.rvol >= SPIKE_RVOL) out.unshift(`<span class="cx cx-spike" title="Trading at ${c.rvol.rvol.toFixed(1)}× its usual volume for this time of day">VOLUME SPIKE ${c.rvol.rvol.toFixed(1)}×</span>`);
     return out.length ? `<div class="cxs">${out.join("")}</div>` : "";
+  }
+
+  // ---------------------------------------------------------------- focus mode while holding
+  let focusOff = false;
+  try { focusOff = localStorage.getItem("tt-focus-off") === "1"; } catch (e) { /* storage blocked: focus stays on */ }
+  /** While you hold an option, show only that stock's card (its chart, stop and next step); the rest wait. */
+  function focus(box) {
+    const syms = new Set(held.map((p) => p.symbol)), on = syms.size > 0 && !focusOff;
+    document.body.classList.toggle("focus", on);
+    box.querySelectorAll("article.ag").forEach((a) => { a.hidden = on && !syms.has(a.dataset.sym); });
+    const b = document.getElementById("focusBtn");
+    if (b) { b.hidden = !syms.size; b.textContent = on ? "Show all stocks" : "Focus on what I hold"; }
+  }
+  function toggleFocus() {
+    focusOff = !focusOff;
+    try { localStorage.setItem("tt-focus-off", focusOff ? "1" : "0"); } catch (e) { /* fine */ }
+    const box = document.getElementById("agents");
+    if (box) focus(box);
+  }
+
+  // ---------------------------------------------------------------- sectors and volume spikes (top strip)
+  let sectors = null, sectorsAt = 0;
+  async function loadSectors() {
+    if (Date.now() - sectorsAt < SECTORS_MS) return;
+    sectorsAt = Date.now();
+    try { const r = await fetch("/api/sectors", {cache: "no-store"}); if (r.ok) sectors = await r.json(); } catch (e) { /* keep the last strip */ }
+    drawStrip();
+  }
+  function spikes() {
+    return Object.values(ctx).filter((c) => c.rvol && c.rvol.rvol >= SPIKE_RVOL).sort((a, b) => b.rvol.rvol - a.rvol.rvol);
+  }
+  function drawStrip() {
+    const box = document.getElementById("sectors");
+    if (!box) return;
+    const rows = (sectors && sectors.sectors) || [], sp = spikes();
+    box.hidden = !rows.length && !sp.length;
+    const sec = rows.map((r) => {
+      const v = r.vs_spy == null ? r.change_pct : r.vs_spy;
+      return `<span class="sec ${v > 0.3 ? "up" : v < -0.3 ? "down" : ""}" title="${esc(r.symbol)} ${signed(r.change_pct, 2)}% today${r.vs_spy == null ? "" : ", " + signed(r.vs_spy, 2) + " vs SPY"}">${esc(r.name)} <b class="num">${signed(v, 1)}</b></span>`;
+    }).join("");
+    box.innerHTML = (rows.length ? `<span class="sec-h">SECTORS vs SPY${sectors.spy == null ? "" : " (SPY " + signed(sectors.spy, 2) + "%)"}</span>${sec}` : "") +
+      (sp.length ? `<span class="sec-h spike">VOLUME SPIKES</span>` + sp.map((c) => `<span class="sec spike"><b>${esc(c.symbol)}</b> ${c.rvol.rvol.toFixed(1)}×</span>`).join("") : "");
   }
 
   // ---------------------------------------------------------------- the options you hold
@@ -74,6 +121,8 @@
     if (!box) return;
     box.hidden = !held.length && !heldErr;
     box.innerHTML = heldErr ? `<div class="banner">${esc(heldErr)}</div>` : held.map(heldCard).join("");
+    const ag = document.getElementById("agents");
+    if (ag) focus(ag);
   }
 
   // ---------------------------------------------------------------- forms (in a dialog, so the 1-second redraw can't wipe them)
@@ -97,14 +146,19 @@
   function bought(o, sym, stockAt) {
     form(`I bought ${o.label}`, field("qty", "Contracts", o.qty || 1, 'type="number" min="1" max="99" step="1" required') +
       field("price", "Price paid per share", o.price, 'type="number" min="0.01" step="0.01" required') +
+      field("why", "Why this trade? (one line)", "", 'maxlength="120" required placeholder="e.g. clean break over the range high on 2× volume"') +
       `<p class="small">From your Robinhood fill. The desk then shows profit, the next sell step, the stop and time left.</p>`,
       (fd) => post("/api/held-option", {op: "add", symbol: sym, contract: o.contract, kind: o.kind, expiry: o.expiry,
-        strike: o.strike, label: o.label, qty: fd.get("qty"), price: fd.get("price"), stock_at: stockAt}));
+        strike: o.strike, label: o.label, qty: fd.get("qty"), price: fd.get("price"), stock_at: stockAt, why: fd.get("why")}));
   }
+  const grades = () => `<fieldset class="dx-grade"><legend>If this closes the trade: how well did you follow your plan?</legend>` +
+    [["A", "A · to plan"], ["B", "B · small slip"], ["C", "C · broke a rule"]].map(([v, t]) =>
+      `<label><input type="radio" name="grade" value="${v}"> ${t}</label>`).join("") + `</fieldset>`;
   function sold(id, qty, px) {
     form("I sold some", field("qty", "Contracts sold", qty, 'type="number" min="1" max="99" step="1" required') +
-      field("price", "Price per share", px, 'type="number" min="0.01" step="0.01" required'),
-      (fd) => post("/api/held-option", {op: "sell", id, qty: fd.get("qty"), price: fd.get("price")}));
+      field("price", "Price per share", px, 'type="number" min="0.01" step="0.01" required') + grades() +
+      `<p class="small">When the last contract is sold, the trade goes into your journal with your reason and grade.</p>`,
+      (fd) => post("/api/held-option", {op: "sell", id, qty: fd.get("qty"), price: fd.get("price"), grade: fd.get("grade") || ""}));
   }
   function skip(sym, side, price, level) {
     form(`Skip ${sym} ${side.toUpperCase()}`, field("reason", "Why are you skipping it?", "", 'maxlength="120" placeholder="e.g. too late, spread too wide, news"') +
@@ -112,7 +166,35 @@
       (fd) => post("/api/skip", {symbol: sym, side, price, level, reason: fd.get("reason")}));
   }
 
+  // ---------------------------------------------------------------- strike chooser
+  async function compareStrikes(sym, kind) {
+    const d = document.getElementById("dxForm");
+    d.innerHTML = `<form method="dialog"><h2>${esc(sym)} ${esc(kind)}s: which strike?</h2><div class="sx">Loading…</div>
+      <div class="dx-btns"><button class="primary" value="ok">Close</button></div></form>`;
+    d.showModal();
+    let r;
+    try { const res = await fetch(`/api/strikes?symbol=${encodeURIComponent(sym)}&kind=${encodeURIComponent(kind)}`, {cache: "no-store"}); r = await res.json(); }
+    catch (e) { r = {error: "Tracker not responding"}; }
+    d.querySelector(".sx").innerHTML = r.error ? `<p class="dx-err">${esc(r.error)}</p>` : strikeTable(r);
+  }
+  function strikeTable(r) {
+    if (!r.rows.length) return `<p class="small">No contracts near delta 0.35 / 0.50 / 0.65 with a usable price.</p>`;
+    const word = {0.35: "cheaper, further out", 0.5: "at the money", 0.65: "in the money"};
+    const cell = (x) => `<td class="num">${x}</td>`;
+    return `<p class="small">Stock ${money(r.spot)} · expires ${esc(r.expiry)} · if the stock moves ${r.move_pct}% your way (before time decay):</p>
+      <table class="sx-t"><thead><tr><th></th>${r.rows.map((x) => `<th>Δ ${Math.abs(x.delta).toFixed(2)}<i>${esc(word[x.target] || "")}</i></th>`).join("")}</tr></thead><tbody>
+      <tr><td>Strike</td>${r.rows.map((x) => cell("$" + x.strike)).join("")}</tr>
+      <tr><td>Price (mid)</td>${r.rows.map((x) => cell(money(x.mid))).join("")}</tr>
+      <tr><td>Contracts that fit</td>${r.rows.map((x) => cell(`<b>${x.qty}</b>`)).join("")}</tr>
+      <tr><td>Cost · lose at stop</td>${r.rows.map((x) => cell(`$${x.cost.toFixed(0)} · $${x.risk.toFixed(0)}`)).join("")}</tr>
+      <tr><td>Gain on a ${r.move_pct}% move</td>${r.rows.map((x) => cell(`$${x.move_total.toFixed(0)} (+${x.move_pct}%)`)).join("")}</tr>
+      <tr><td>Spread · open contracts</td>${r.rows.map((x) => cell(`${x.spread_pct == null ? "no bid/ask" : x.spread_pct + "%"} · ${x.oi}`)).join("")}</tr>
+      </tbody></table><p class="small">Lower delta = cheaper and more contracts, but it needs a bigger move and loses value faster.</p>`;
+  }
+
   document.addEventListener("click", async (ev) => {
+    const cmp = ev.target.closest("[data-strikes]");
+    if (cmp) { compareStrikes(cmp.dataset.strikes, cmp.dataset.kind); return; }
     const b = ev.target.closest("[data-bought],[data-sold],[data-remove],[data-skip]");
     if (!b) return;
     if (b.dataset.bought) bought(JSON.parse(b.dataset.bought), b.dataset.sym, b.dataset.stock ? +b.dataset.stock : null);
@@ -139,7 +221,11 @@
   }
 
   window.DeskExtra = {
-    start(redraw) { onChange = redraw; loadHeld(); setInterval(loadHeld, HELD_MS); },
+    start(redraw) {
+      onChange = redraw; loadHeld(); setInterval(loadHeld, HELD_MS);
+      loadSectors(); setInterval(loadSectors, SECTORS_MS / 4);
+    },
+    held: () => held, focus, toggleFocus,
     context: loadContext, chips, boughtButton, skipButton,
   };
 })();
