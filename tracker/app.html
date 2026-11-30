@@ -1,0 +1,1132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trader Tracker</title>
+<style>
+:root{--bg:#f3f4f7;--card:#fff;--ink:#15171c;--muted:#667085;--line:#e3e6ec;--accent:#2f5bea;--accent-ink:#fff;--soft:#eef2ff;
+  --buy:#0f9d58;--sell:#d93025;--chase:#e8710a;--hold:#1a73e8;--wait:#64748b;--avoid:#b91c1c;--vwap:#9333ea;--put:#8b5cf6;--on-solid:#fff;
+  --ok:var(--buy);--bad:var(--sell);--warn:#b26a00;--mid:#98a2b3;--console:#0f1115;--console-ink:#d7dae0;--shadow:0 1px 2px rgba(16,24,40,.06),0 1px 3px rgba(16,24,40,.08)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0c0e12;--card:#161a21;--ink:#e8eaee;--muted:#98a2b3;--line:#272c36;--accent:#7a9bff;--accent-ink:#0c0e12;--soft:#1c2333;
+  --buy:#34d399;--sell:#f87171;--chase:#fb923c;--hold:#60a5fa;--wait:#94a3b8;--avoid:#ef4444;--vwap:#c084fc;--put:#b79cff;--on-solid:#0c0e12;--warn:#f5b041;--mid:#5b6472;--console:#090a0d;--shadow:none}}
+:root[data-theme="dark"]{--bg:#0c0e12;--card:#161a21;--ink:#e8eaee;--muted:#98a2b3;--line:#272c36;--accent:#7a9bff;--accent-ink:#0c0e12;--soft:#1c2333;
+  --buy:#34d399;--sell:#f87171;--chase:#fb923c;--hold:#60a5fa;--wait:#94a3b8;--avoid:#ef4444;--vwap:#c084fc;--put:#b79cff;--on-solid:#0c0e12;--warn:#f5b041;--mid:#5b6472;--console:#090a0d;--shadow:none}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:13.5px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;display:flex;flex-direction:column}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 11px;transition:border-color .15s,background .15s}
+button:hover:not(:disabled){border-color:var(--accent)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+button:disabled{opacity:.45;cursor:not-allowed}
+input,select{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:5px 8px;min-width:0}
+textarea{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 8px;width:100%;min-height:70px;resize:vertical}
+a{color:var(--accent)}
+.small{font-size:12px;color:var(--muted)}.muted{color:var(--muted)}.up{color:var(--buy)}.down{color:var(--sell)}.ok{color:var(--ok)}.bad{color:var(--bad)}
+.chase-ink{color:var(--chase)}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.05em;margin:0;color:var(--muted)}
+
+/* ---------- top bar */
+.top{background:var(--card);border-bottom:1px solid var(--line);flex:none}
+.topin{padding:8px 16px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.brand{font-weight:750;font-size:16px;letter-spacing:-.01em}
+.clock{font-variant-numeric:tabular-nums;font-weight:600}
+.pill{padding:3px 10px;border-radius:999px;font-weight:600;font-size:12px;background:var(--soft)}
+.pill.open{color:var(--buy)}.pill.no-trade,.pill.closed,.pill.weekend{color:var(--sell)}.pill.closing,.pill.pre-open{color:var(--warn)}
+.countdown{color:var(--muted)}.spacer{flex:1}
+.mode{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.practicebar{display:none;padding:0 16px 8px;gap:6px;align-items:center;flex-wrap:wrap}
+body.practice .practicebar{display:flex}body.practice .top{background:var(--soft)}
+.tag{font-size:12px;color:var(--warn);font-weight:700}
+
+/* ---------- main views: Tracker / Live Desk / Options flow */
+.views{display:flex;gap:4px;padding:3px;background:var(--bg);border:1px solid var(--line);border-radius:11px}
+.views a{display:flex;align-items:center;gap:7px;padding:6px 14px;border-radius:8px;font-weight:650;font-size:13.5px;color:var(--muted);text-decoration:none;white-space:nowrap}
+.views a:hover{color:var(--ink)}
+.views a[aria-current="page"]{background:var(--card);color:var(--ink);box-shadow:var(--shadow);outline:1px solid var(--line)}
+.views a:focus-visible{outline:2px solid var(--accent)}
+.views .live-dot{width:8px;height:8px;border-radius:50%;background:var(--mid)}
+.views .live-dot.on{background:var(--sell);box-shadow:0 0 0 3px color-mix(in srgb,var(--sell) 25%,transparent)}
+.views .vbadge{min-width:18px;height:18px;padding:0 5px;border-radius:9px;font-size:11px;line-height:18px;text-align:center;color:var(--on-solid);background:var(--accent)}
+.views .vbadge.buy{background:var(--buy)}.views .vbadge.sell{background:var(--sell)}
+body:not(.v-tracker) .app,body:not(.v-tracker) .mode,body:not(.v-tracker) .practicebar{display:none!important}
+.view{display:none;flex:1;min-height:0}
+body.v-desk #view-desk,body.v-flow #view-flow{display:flex;flex-direction:column}
+#view-desk iframe{flex:1;width:100%;border:0;background:#07090d}
+#view-flow{overflow:auto;padding:14px 16px 28px}
+.flowwrap{width:min(1100px,100%);margin:0 auto}
+.viewhead{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:0 0 12px}
+.viewhead h1{font-size:20px;margin:0}
+.viewhead .spacer{flex:1}
+
+/* ---------- three columns, one screen */
+.app{flex:1;min-height:0;display:grid;grid-template-columns:270px minmax(0,1fr) 410px;gap:12px;padding:12px}
+.col{min-height:0;min-width:0;display:flex;flex-direction:column;gap:10px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);min-height:0}
+.scrolly{overflow:auto;overscroll-behavior:contain}
+
+/* ---------- steps rail */
+.rail{padding:12px 10px;flex:1}
+.rail h2{padding:0 4px 8px}
+.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.shead{width:100%;display:grid;grid-template-columns:24px 1fr;gap:2px 8px;align-items:center;text-align:left;border:1px solid transparent;background:none;padding:6px}
+.shead:hover{background:var(--bg)}
+.shead .title{font-weight:600}.shead .when{grid-column:2;font-size:11px;color:var(--muted)}.shead .when.warn{color:var(--warn);font-weight:600}
+.nowtag{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--accent);margin-left:4px}
+.num{grid-row:span 2;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:11px;background:var(--bg);border:1px solid var(--line)}
+.step.current .shead{border-color:var(--accent);background:var(--soft)}
+.step.current .num{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.step.done .num{background:var(--buy);color:var(--on-solid);border-color:var(--buy)}
+.step.done:not(.current) .title{color:var(--muted)}
+.sbody{padding:6px 6px 10px 38px}
+.why{color:var(--muted);margin:0 0 8px}.why b{color:var(--ink)}
+.controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin:2px 0}
+.chip{padding:3px 9px;border-radius:999px;border:1px solid var(--line);background:var(--bg);font-size:12px;cursor:pointer}
+.chip.on{border-color:var(--accent);color:var(--accent);font-weight:600}
+
+/* ---------- signal board */
+.boardhead{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line)}
+.filters{display:flex;gap:4px}
+.filters button{padding:4px 10px;border-radius:999px;font-size:12px}
+.filters button.on{background:var(--ink);color:var(--card);border-color:var(--ink);font-weight:600}
+.filters .n{opacity:.7;margin-left:3px}
+.addsym{display:flex;gap:4px}.addsym input{width:64px;text-transform:uppercase}
+.boardcard{display:flex;flex-direction:column;flex:0 1 auto;max-height:46%}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(196px,1fr));gap:8px;padding:10px 12px;align-content:start}
+.empty{grid-column:1/-1;margin:6px 0}
+.tile{display:flex;flex-direction:column;gap:5px;text-align:left;padding:9px 10px 10px;border-radius:10px;border:1px solid var(--line);border-left:4px solid var(--tc);
+  background:color-mix(in srgb,var(--tc) 6%,var(--card));transition:transform .12s,box-shadow .12s}
+.tile:hover{transform:translateY(-1px);box-shadow:0 4px 14px rgba(0,0,0,.08);border-color:var(--tc)}
+.tile.sel{box-shadow:0 0 0 2px var(--tc);border-color:var(--tc)}
+.t-buy{--tc:var(--buy)}.t-sell{--tc:var(--sell)}.t-chase{--tc:var(--chase)}.t-hold{--tc:var(--hold)}.t-wait{--tc:var(--wait)}.t-avoid{--tc:var(--avoid)}
+.tile-top{display:flex;justify-content:space-between;align-items:center}
+.sym{font-weight:800;font-size:15px;letter-spacing:.01em}
+.tile-px{display:flex;gap:6px;align-items:baseline;font-variant-numeric:tabular-nums}
+.src-tag{margin-left:auto;font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.tile-why{font-size:11.5px;color:var(--muted);line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pm{font-size:11.5px;color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums}.pm b{font-weight:600}
+.badge{font-size:11px;font-weight:800;letter-spacing:.06em;padding:2px 8px;border-radius:6px;white-space:nowrap}
+.badge.big{font-size:13px;padding:3px 10px}
+.b-buy{background:var(--buy);color:var(--on-solid)}.b-sell{background:var(--sell);color:var(--on-solid)}
+.b-chase{background:var(--chase);color:var(--on-solid)}.b-hold{background:var(--hold);color:var(--on-solid)}
+.b-wait{background:color-mix(in srgb,var(--wait) 18%,transparent);color:var(--wait)}
+.b-avoid{border:1.5px solid var(--avoid);color:var(--avoid);padding:1px 7px}
+.t-buy .badge.b-buy{animation:pulse 2.4s ease-out infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--buy) 55%,transparent)}70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
+@media (prefers-reduced-motion:reduce){.t-buy .badge.b-buy{animation:none}.tile{transition:none}}
+.spark{width:100%;height:40px;display:block}
+.sp-band{fill:color-mix(in srgb,var(--accent) 12%,transparent)}
+.sp-vwap{fill:none;stroke:var(--vwap);stroke-width:1;opacity:.7;stroke-dasharray:3 2}
+.sp-line{fill:none;stroke:var(--tc);stroke-width:1.7;stroke-linejoin:round}
+.flowbar{display:flex;height:6px;border-radius:3px;overflow:hidden;background:var(--line)}
+.flowbar i{display:block}.fb-buy{background:var(--buy)}.fb-sell{background:var(--sell)}
+.flowlbl{display:flex;justify-content:space-between;font-size:10.5px;font-weight:600;margin-top:2px}
+.str{display:grid;grid-template-columns:auto 1fr auto;gap:6px;align-items:center;font-size:11px}
+.strtrack{height:4px;border-radius:2px;background:var(--line);overflow:hidden}.strtrack i{display:block;height:100%}
+.str-hi{background:var(--buy)}.str-mid{background:var(--chase)}.str-lo{background:var(--wait)}
+
+/* ---------- detail */
+.detail{flex:1;padding:12px 14px}
+.dhead{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center}
+.dsym{font-size:22px;font-weight:800;letter-spacing:-.01em;vertical-align:middle}
+.dact{display:flex;gap:6px;flex-wrap:wrap}
+.dline{margin:6px 0 8px;font-weight:600;padding:7px 10px;border-radius:8px;background:color-mix(in srgb,var(--tc) 10%,transparent);border-left:3px solid var(--tc)}
+.chartwrap{position:relative}
+.chart{display:block;max-width:100%}
+.ctip{position:absolute;top:4px;width:230px;padding:6px 8px;border-radius:8px;background:var(--card);border:1px solid var(--line);font-size:11.5px;box-shadow:0 4px 14px rgba(0,0,0,.12);pointer-events:none;font-variant-numeric:tabular-nums}
+.c-band{fill:color-mix(in srgb,var(--accent) 9%,transparent)}
+.c-lbl{font-size:10px;fill:var(--muted)}.c-time{font-size:10px;fill:var(--muted);text-anchor:middle}
+.c-up{fill:var(--buy);stroke:var(--buy)}.c-dn{fill:var(--sell);stroke:var(--sell)}
+.c-vwap{fill:none;stroke:var(--vwap);stroke-width:1.6}
+.c-lv{stroke-width:1;stroke-dasharray:4 3}.c-tag{font-size:10px;font-weight:700;fill:var(--on-solid)}
+.lv-hi,.lv-lo{stroke:var(--wait);fill:var(--wait)}.lv-chase{stroke:var(--chase);fill:var(--chase)}.lv-stop{stroke:var(--sell);fill:var(--sell)}
+.lv-target{stroke:var(--buy);fill:var(--buy)}.lv-entry{stroke:var(--hold);fill:var(--hold)}
+.c-tagbg{stroke:none}line.c-lv{fill:none}
+.m-buy{fill:var(--buy)}.m-sell{fill:var(--sell)}.m-txt{font-size:9px;font-weight:800;text-anchor:middle}.m-buy-t{fill:var(--buy)}.m-sell-t{fill:var(--sell)}
+.v-up{fill:color-mix(in srgb,var(--buy) 60%,transparent)}.v-dn{fill:color-mix(in srgb,var(--sell) 60%,transparent)}
+.c-zero{stroke:var(--line)}.f-pos{fill:color-mix(in srgb,var(--buy) 22%,transparent);stroke:var(--buy)}.f-neg{fill:color-mix(in srgb,var(--sell) 22%,transparent);stroke:var(--sell)}
+.c-cross{stroke:var(--muted);stroke-dasharray:2 2}
+.nochart{padding:30px 0;text-align:center}
+.dgrid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:12px;margin-top:10px}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-content:start}
+.stats div{background:var(--bg);border-radius:8px;padding:6px 9px}
+.stats span{display:block;font-size:11px;color:var(--muted)}.stats b{font-size:14px;font-variant-numeric:tabular-nums}
+.checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.checks li{display:flex;gap:8px;align-items:flex-start;padding:5px 8px;border-radius:8px;background:var(--bg)}
+.checks i{font-style:normal;font-weight:800;width:16px;flex:none;text-align:center}
+.ck-ok i{color:var(--buy)}.ck-no i{color:var(--sell)}.ck-no{color:var(--muted)}
+.legend{margin:10px 0 0}.lg{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 10px;vertical-align:-1px}
+.lg-band{background:color-mix(in srgb,var(--accent) 25%,transparent)}.lg-vwap{background:var(--vwap);height:3px;vertical-align:2px}
+.lg-buy{background:var(--buy)}.lg-sell{background:var(--sell)}
+
+/* ---------- side: tabs */
+.side{flex:1;display:flex;flex-direction:column;overflow:hidden}
+.sidetabs{display:flex;gap:0;padding:6px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.sidetabs button{border:none;background:none;padding:6px 8px;white-space:nowrap;border-radius:7px;font-size:12.5px;color:var(--muted)}
+.sidetabs button.on{background:var(--soft);color:var(--accent);font-weight:650}
+.pane{display:none;flex:1;min-height:0;padding:12px}
+.pane.on{display:flex;flex-direction:column;gap:10px}
+.consolecard{background:var(--console);color:var(--console-ink);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;flex:1;min-height:200px}
+.consolehead{display:flex;justify-content:space-between;align-items:center;padding:7px 12px;border-bottom:1px solid #222731;font-size:12px}
+.consolehead b{color:#fff}.running{color:#f5b041}
+#console{margin:0;padding:10px 12px;flex:1;overflow:auto;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-word}
+#console .h{color:#7a9bff;font-weight:700}#console .g{color:#3ccf91}#console .r{color:#ff6b57}#console .y{color:#f5b041}#console .d{color:#8b93a1}
+.explain{background:var(--bg);border-radius:10px;padding:8px 12px;flex:none;max-height:38%;overflow:auto}
+.explain ul{margin:4px 0;padding-left:18px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin:8px 0}
+.grid2 label{display:flex;flex-direction:column;font-size:12px;color:var(--muted);gap:3px}
+
+/* ---------- live board panels (HTML from track.py panels) */
+.panelgrid{display:grid;grid-template-columns:1fr;gap:10px}
+.card{background:var(--bg);border-radius:10px;padding:10px 12px;min-width:0}
+.card h2{display:flex;justify-content:space-between;gap:8px;margin-bottom:6px}
+.src{font-weight:400;text-transform:none;color:var(--muted);font-size:11px}
+.big{font-size:20px;font-weight:650;margin:0 0 8px}code{background:var(--card);padding:1px 5px;border-radius:4px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:4px 8px 4px 0;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:11px;color:var(--muted);font-weight:500}td:last-child{white-space:normal}
+.window{font-weight:600;padding:6px 10px;border-radius:8px;background:var(--card)}.window.no-trade{color:var(--bad)}.window.open{color:var(--ok)}.window.closing{color:var(--warn)}
+.meter{margin:8px 0}.mlabel{display:flex;justify-content:space-between;font-size:12px}.track,.btrack{height:8px;background:var(--card);border-radius:4px;overflow:hidden;flex:1}
+.fill,.bar{height:100%;border-radius:4px}.fill.ok,.bar.ok{background:var(--ok)}.fill.warn{background:var(--warn)}.fill.bad,.bar.bad{background:var(--bad)}
+.rules{padding-left:18px;margin:8px 0}.odds{display:flex;height:14px;border-radius:6px;overflow:hidden;margin-top:10px}
+.seg.ok{background:var(--ok)}.seg.bad{background:var(--bad)}.seg.mid{background:var(--mid)}.verdict{font-weight:600}
+.brow{display:grid;grid-template-columns:120px 1fr 54px;gap:8px;align-items:center;margin:4px 0;font-size:12px}.brow small{display:none}
+.chip.warn{color:var(--warn);font-weight:600}
+.news{padding-left:16px;margin:0}.news li{margin:4px 0}
+.st-chasing,.st-expired{color:var(--bad)}.st-triggered{color:var(--ok)}.st-waiting{color:var(--warn)}
+.acct{font-size:15px;margin:6px 0}.actions{padding-left:18px;margin:4px 0 8px}.actions li{margin:4px 0}.acct.sell{color:var(--bad)}.acct.buy{color:var(--ok)}
+.alerts{list-style:none;padding:0;margin:0 0 6px}.alerts li{padding:6px 0;border-bottom:1px solid var(--line)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin:8px 0}
+.kpis div{background:var(--card);border-radius:8px;padding:8px 10px}.kpis b{display:block;font-size:17px}.kpis span{font-size:12px;color:var(--muted)}
+
+.toast{position:fixed;right:16px;bottom:16px;max-width:380px;background:var(--card);border:1px solid var(--accent);border-left:5px solid var(--accent);border-radius:12px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.25);display:none;z-index:10;white-space:pre-line}
+.toast.on{display:block}.toast.t-buy{border-color:var(--buy)}.toast.t-sell{border-color:var(--sell)}
+.foot{flex:none;padding:0 16px 8px;color:var(--muted);font-size:11px}
+
+/* ---------- watchlist dialog */
+dialog{border:1px solid var(--line);border-radius:14px;padding:0;background:var(--card);color:var(--ink);width:min(560px,calc(100vw - 32px));box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.preview.hisprev{display:block}
+.hisnotes{font-size:12.5px;background:var(--bg);border-radius:10px;padding:6px 10px;margin:0 0 8px;color:var(--muted)}
+.hisnotes b{color:var(--ink)}.hisprev .hrow{display:grid;grid-template-columns:52px 1fr;gap:8px;font-size:12.5px;padding:2px 0}
+.hisprev .hrow b{font-variant-numeric:tabular-nums}.hisprev .hdrop{color:var(--muted)}
+dialog::backdrop{background:rgba(10,12,16,.45)}
+.wd{display:flex;flex-direction:column;gap:10px;padding:16px 18px;max-height:calc(100vh - 64px);overflow:auto}
+.wd-head{display:flex;justify-content:space-between;align-items:center}.wd h3{margin:0;font-size:16px}
+.wd-sub{font-size:13px!important;margin-top:6px!important}
+.x{border:none;background:none;font-size:16px;padding:2px 6px}
+.wd-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg span{display:block;padding:6px 12px;cursor:pointer;font-size:12.5px}
+.seg label+label span{border-left:1px solid var(--line)}
+.seg input:checked+span{background:var(--accent);color:var(--accent-ink);font-weight:650}
+.seg input:focus-visible+span{outline:2px solid var(--accent);outline-offset:-2px}
+.preview{min-height:24px;display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:12px}
+.pchip{padding:2px 8px;border-radius:999px;font-weight:700;font-size:12px}
+.pchip.new{background:color-mix(in srgb,var(--buy) 16%,transparent);color:var(--buy)}
+.pchip.have{background:var(--soft);color:var(--accent)}
+.pchip.skip{background:var(--bg);color:var(--muted);text-decoration:line-through}
+.wl{display:flex;flex-direction:column;gap:4px}
+.wl-row{display:grid;grid-template-columns:64px 76px 1fr auto;gap:8px;align-items:center;padding:5px 8px;border-radius:8px;background:var(--bg);font-size:12.5px}
+.wl-row b{font-size:13px}.wl-row .note{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wl-row button{padding:2px 8px;font-size:12px}
+.until{font-size:11px;font-weight:650;color:var(--muted)}.until.today{color:var(--chase)}
+button.danger{color:var(--sell)}
+.dnote{margin:-2px 0 8px;font-size:12.5px;color:var(--muted)}
+
+/* ---------- smaller screens: stack and let the page scroll */
+@media (max-width:1180px){.app{grid-template-columns:250px minmax(0,1fr)}.side-col{grid-column:1/-1;min-height:520px}}
+@media (max-width:820px){html,body{height:auto}body{display:block}
+  .views{order:-1;width:100%}.views a{flex:1;justify-content:center;padding:6px 8px}
+  #view-desk iframe{height:calc(100dvh - 150px);min-height:560px;flex:none}.app{display:flex;flex-direction:column}
+  .board-col{order:-1}.boardcard{max-height:none}.side-col{min-height:480px}.dgrid{grid-template-columns:1fr}.topin{gap:6px 12px}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="topin">
+    <span class="brand">Trader Tracker</span>
+    <nav class="views" aria-label="Views">
+      <a href="#tracker" data-view="tracker">Tracker</a>
+      <a href="#desk" data-view="desk"><span class="live-dot" id="liveDot"></span>Live Desk<span class="vbadge" id="deskBadge" hidden></span></a>
+      <a href="#flow" data-view="flow">Options flow</a>
+    </nav>
+    <span class="clock" id="clock">--:--:--</span>
+    <span class="pill" id="pill">loading</span>
+    <span class="countdown" id="countdown"></span>
+    <span class="spacer"></span>
+    <span class="small" id="usage"></span>
+    <div class="mode">
+      <label class="small"><input type="checkbox" id="practiceToggle"> Practice</label>
+      <label class="small" title="Pop-up and desktop notification when a stock turns BUY or SELL"><input type="checkbox" id="sigAlerts"> Signal alerts</label>
+      <label class="small"><input type="checkbox" id="autoWatch"> Auto-watch 5 min</label>
+    </div>
+  </div>
+  <div class="practicebar">
+    <span class="tag">PRACTICE</span>
+    <span class="small">Replays a past day on real bars, in a separate copy of your files.</span>
+    <input type="date" id="pDate"> <input type="time" id="pTime" step="300">
+    <button data-jump="09:25">9:25</button><button data-jump="09:45">9:45</button><button data-jump="10:05">10:05</button>
+    <button data-jump="10:35">10:35</button><button data-jump="12:00">12:00</button><button data-jump="15:55">15:55</button>
+    <button id="pBack">−5 min</button><button class="primary" id="pNext">+5 min &amp; check</button>
+    <button id="pReset" title="Start practice over from your real rules and today's scan">Reset practice</button>
+  </div>
+</header>
+
+<main class="app">
+  <section class="col rail-col" aria-labelledby="dayH">
+    <div class="panel rail scrolly">
+      <h2 id="dayH">Your trading day</h2>
+      <ol class="steps" id="steps"></ol>
+    </div>
+  </section>
+
+  <section class="col board-col" aria-labelledby="sigH">
+    <div class="panel boardcard">
+      <div class="boardhead">
+        <h2 id="sigH">Signals</h2>
+        <div class="filters" id="filters" role="group" aria-label="Filter signals">
+          <button data-filter="all">All<span class="n" id="n-all"></span></button>
+          <button data-filter="buy">Buy / hold<span class="n" id="n-buy"></span></button>
+          <button data-filter="sell">Sell / skip<span class="n" id="n-sell"></span></button>
+          <button data-filter="wait">Wait<span class="n" id="n-wait"></span></button>
+        </div>
+        <span class="spacer"></span>
+        <button id="hisOpen" title="Paste the account's levels for today">📣 His levels <span class="n" id="n-his"></span></button>
+        <button id="watchOpen" title="Paste or edit your watchlist">☰ Watchlist <span class="n" id="n-watch"></span></button>
+        <span id="vixChip"></span>
+        <span class="small" id="sigAt"></span>
+        <button id="sigRefresh" title="Refresh signals" aria-label="Refresh signals">↻</button>
+      </div>
+      <div class="hisnotes" id="hisNotes" hidden></div>
+      <div class="tiles scrolly" id="tiles"><p class="muted empty">Loading signals…</p></div>
+    </div>
+    <div class="panel detail scrolly" id="detail"><p class="muted">Pick a stock above to see its chart, flow and why it has that signal.</p></div>
+  </section>
+
+  <section class="col side-col" aria-label="Output and tools">
+    <div class="panel side">
+      <div class="sidetabs" role="tablist">
+        <button data-side="output" class="on">Output</button>
+        <button data-side="trade">Trade card</button>
+        <button data-side="board">Live board</button>
+        <button data-side="accts">Accounts</button>
+        <button data-side="follow">Log idea</button>
+        <button data-side="journal">Log trade</button>
+        <button data-side="earn">Earnings</button>
+        <button data-side="news">News</button>
+      </div>
+      <div class="pane on" id="pane-output">
+        <div class="consolecard">
+          <div class="consolehead"><span><b id="consoleTitle">Output</b> <span id="consoleStatus" class="small"></span></span><button id="clearBtn" style="padding:2px 8px;font-size:12px">Clear</button></div>
+          <pre id="console"><span class="d">Press a step's button. Each tool's output appears here as it runs.</span></pre>
+        </div>
+        <div class="explain" id="explain"><b>What you're looking at</b><ul><li>Steps on the left follow the clock; the blue one is now.</li>
+          <li>Signal tiles in the middle are sorted with SELL and BUY first. Click one for its chart.</li></ul></div>
+      </div>
+      <div class="pane scrolly" id="pane-trade"><div id="tradeMode"></div><div id="tradeCard"><p class="muted">Loading…</p></div></div>
+      <div class="pane scrolly" id="pane-board"><div class="small" id="panelsAt"></div><div class="panelgrid" id="panels"><p class="muted">Loading…</p></div></div>
+      <div class="pane scrolly" id="pane-accts">
+        <div class="small">Copy a post's text from X and paste it here. The tracker reads the $TICKERs, buy/sell/watch, and their entry, stop and target, and records the price when they posted. <b>Score</b> shows how their calls did.</div>
+        <div class="grid2">
+          <label>Account<select id="aHandle"></select></label>
+          <label>Posted at (NY time)<input id="aPosted" type="datetime-local" step="60"></label>
+          <label style="grid-column:1/-1">Post text<textarea id="aText" maxlength="1000" placeholder="Starter in $NVDA @ 218.50, stop 214, pt 228"></textarea></label>
+        </div>
+        <div class="controls"><button class="primary" id="aPaste">Log this post</button> <button id="aScore">Score this account</button>
+          <a id="aOpen" href="#" target="_blank" rel="noopener">Open their profile on X ↗</a></div>
+        <details class="small"><summary>Track another account</summary>
+          <input id="aNew" placeholder="@handle or x.com link" maxlength="60"> <button id="aAdd">Add</button></details>
+      </div>
+      <div class="pane scrolly" id="pane-follow">
+        <div class="small">Saw a trade on X? Log it with the price right now. It goes through the same rules as everything else, and shows if you'd be chasing.</div>
+        <div class="grid2">
+          <label>Account<input id="fHandle" placeholder="@handle" maxlength="16"></label>
+          <label>Ticker<input id="fSymbol" placeholder="NVDA" maxlength="7"></label>
+          <label style="grid-column:1/-1">What they said<input id="fNote" placeholder="breakout over 220" maxlength="200"></label>
+        </div>
+        <div class="controls"><button class="primary" id="fAdd">Log idea</button> <button id="fCheck">Check my ideas</button> <button id="fList">Per-account record</button></div>
+      </div>
+      <div class="pane scrolly" id="pane-journal">
+        <div class="small">Log trades from any app, including old ones. The journal shows which time of day loses you money and how far over the signal you buy.</div>
+        <div class="grid2">
+          <label>Ticker<input id="jSymbol" placeholder="TSLA" maxlength="7"></label>
+          <label>Date<input id="jDate" type="date"></label>
+          <label>Bought at (NY time)<input id="jTime" placeholder="9:34" maxlength="8"></label>
+          <label>Shares<input id="jQty" inputmode="decimal"></label>
+          <label>Buy price<input id="jEntry" inputmode="decimal"></label>
+          <label>Sell price<input id="jExit" inputmode="decimal"></label>
+          <label>Stop (optional)<input id="jStop" inputmode="decimal"></label>
+          <label>Signal price (optional)<input id="jTrigger" inputmode="decimal" title="Where the breakout actually happened, to measure chasing"></label>
+          <label>Setup<input id="jSetup" placeholder="orb" maxlength="20" value="orb"></label>
+          <label class="inline"><input id="jOption" type="checkbox" checked> Option (prices per share, qty = contracts)</label>
+        </div>
+        <div class="controls"><button class="primary" id="jAdd">Add trade</button> <button id="jStats">Show my timing report</button>
+          <button id="jHabits">Habits scorecard</button> <button id="jSitout" title="Locks new trade cards until tomorrow">Sit out today</button></div>
+      </div>
+      <div class="pane scrolly" id="pane-news"><a class="small" href="/news" target="_blank" rel="noopener">Open full page ↗</a><div id="newsPane"></div></div>
+      <div class="pane scrolly" id="pane-earn">
+        <div class="small">Last reported quarter from SEC filings, up to 5 tickers.</div>
+        <div class="grid2"><label style="grid-column:1/-1">Tickers<input id="eSyms" placeholder="AAPL, KO"></label></div>
+        <div class="controls"><button class="primary" id="eRun">Read the filings</button></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<section class="view" id="view-desk" aria-label="Live Desk"></section>
+<section class="view" id="view-flow" aria-label="Options flow">
+  <div class="flowwrap">
+    <div class="viewhead"><h1>Options flow</h1><span class="small">Premium going into calls and puts by strike, for the tickers you track.</span>
+      <span class="spacer"></span><a class="small" href="/flow" target="_blank" rel="noopener">Open in its own window ↗</a></div>
+    <div id="flowMount"></div>
+  </div>
+</section>
+<footer class="foot">Education and tooling, not financial advice. Free Yahoo bars are delayed; signals are rules, not predictions. This app never places orders.</footer>
+<dialog id="watchDlg" aria-labelledby="watchH">
+  <form method="dialog" class="wd" id="watchForm">
+    <div class="wd-head"><h3 id="watchH">Watchlist</h3><button value="close" aria-label="Close" class="x">✕</button></div>
+    <label class="small" for="watchText">Paste anything: a list, a tweet, your notes. Tickers in CAPS or with $ are picked up;
+      lowercase only on a line of just tickers. Words like IT or ON need a $.</label>
+    <textarea id="watchText" maxlength="4000" rows="6" placeholder="$NVDA breakout over 220&#10;TSLA, AMD, PLTR&#10;sofi hood"></textarea>
+    <div class="wd-row">
+      <div class="seg" role="radiogroup" aria-label="How long to watch">
+        <label><input type="radio" name="span" value="day" checked><span>Today</span></label>
+        <label><input type="radio" name="span" value="week"><span>This week</span></label>
+        <label><input type="radio" name="span" value="keep"><span>Keep</span></label>
+      </div>
+      <span class="small" id="spanHint"></span>
+    </div>
+    <div class="preview" id="watchPreview" aria-live="polite"></div>
+    <div class="wd-row"><button class="primary" id="watchAdd" value="" disabled>Add</button><span class="spacer"></span><button id="watchClear" value="" class="danger">Clear all</button></div>
+    <h3 class="wd-sub">On your list <span class="small" id="watchCount"></span></h3>
+    <div class="wl" id="watchList"></div>
+  </form>
+</dialog>
+<dialog id="hisDlg" aria-labelledby="hisH">
+  <form method="dialog" class="wd" id="hisForm">
+    <div class="wd-head"><h3 id="hisH">His levels for today</h3><button value="close" aria-label="Close" class="x">✕</button></div>
+    <label class="small" for="hisText">Paste his posts as they are, one per line (<i>coin 143 151 under 129</i>, <i>stx 652 only if sndk up 100</i>).
+      Saved under @example_trader for today only; tomorrow's paste starts fresh. They go on the board with his levels on the chart.</label>
+    <textarea id="hisText" maxlength="6000" rows="9" placeholder="smartertrader: coin 143 151 under 129&#10;smartertrader: amd 509 532 under 452 is 391&#10;smartertrader: election today"></textarea>
+    <div class="wd-row"><label class="small"><input type="checkbox" id="hisReplace"> Replace what's saved today (otherwise adds to it)</label></div>
+    <div class="preview hisprev" id="hisPreview" aria-live="polite"></div>
+    <div class="wd-row"><button class="primary" id="hisSave" value="" disabled>Save for today</button></div>
+    <p class="small">His levels are his read of the day. They never turn a tile BUY: your breakout, stop and risk rules still decide.</p>
+  </form>
+</dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script nonce="__NONCE__" src="/static/board.js"></script>
+<script nonce="__NONCE__" src="/static/habits.js"></script>
+<script nonce="__NONCE__" src="/static/ticket.js"></script>
+<script nonce="__NONCE__" src="/static/options.js"></script>
+<script nonce="__NONCE__" src="/static/news.js"></script>
+<script nonce="__NONCE__" src="/static/flow.js"></script>
+<script nonce="__NONCE__">
+"use strict";
+const TOKEN = "__TOKEN__";
+const $ = (id) => document.getElementById(id);
+const store = {get(k, d){try{const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v);}catch(e){return d;}},
+               set(k, v){try{localStorage.setItem(k, JSON.stringify(v));}catch(e){}}};
+let S = null;            // the last /api/state
+let SIG = null;          // the last /api/signals
+let lastSignal = {};     // symbol -> signal, to alert on changes
+let jobRunning = false, sigLoading = false;
+const SYM_OK = /^[A-Z]{1,5}(\.[A-Z])?$/;
+const cleanSym = (x) => { const v = String(x || "").trim().toUpperCase().replace(/^\$/, ""); return SYM_OK.test(v) ? v : ""; };
+let selected = cleanSym(store.get("selected", ""));
+let filter = store.get("filter", "all");
+let chartTf = store.get("chartTf", "5m");
+let openStep = null;     // the step the user expanded; null follows the clock
+let autoTimer = null;
+const SIGNAL_REFRESH_MS = 60 * 1000;
+
+// ---------------------------------------------------------------- time
+function nyParts(d){
+  const f = new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",hour12:false,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",weekday:"short"});
+  const o = {}; f.formatToParts(d).forEach(p => o[p.type] = p.value);
+  return {date:`${o.year}-${o.month}-${o.day}`, hh:+o.hour % 24, mm:+o.minute, ss:+o.second, wd:o.weekday};
+}
+const toMin = (hhmm) => { const [h,m] = String(hhmm).split(":").map(Number); return h*60+m; };
+const fmtDur = (mins) => mins >= 60 ? `${Math.floor(mins/60)}h ${mins%60}m` : `${mins}m`;
+function practiceNow(){ return $("practiceToggle").checked ? `${$("pDate").value} ${$("pTime").value}` : null; }
+function currentMinute(){
+  const p = practiceNow();
+  if (p) return {date:p.slice(0,10), min:toMin(p.slice(11)), sec:0};
+  const n = nyParts(new Date()); return {date:n.date, min:n.hh*60+n.mm, sec:n.ss};
+}
+const nowQuery = () => { const p = practiceNow(); return p ? `?now=${encodeURIComponent(p)}` : ""; };
+
+function tickClock(){
+  const p = practiceNow();
+  const n = nyParts(new Date());
+  $("clock").textContent = p ? `${p} NY (practice)` : `${n.wd} ${String(n.hh).padStart(2,"0")}:${String(n.mm).padStart(2,"0")}:${String(n.ss).padStart(2,"0")} New York`;
+  if (!S) return;
+  const r = S.rules, t = currentMinute().min;
+  const marks = [["09:30","market opens"],[r.no_entries_before,"entries allowed"],[r.no_entries_after,"last new entry"],[r.flat_by,"be flat"],["16:00","market closes"]];
+  const next = marks.find(([hm]) => toMin(hm) > t);
+  $("countdown").textContent = next && S.window.state !== "weekend" ? `${fmtDur(toMin(next[0]) - t)} until ${next[1]} (${next[0]})` : "";
+}
+
+// ---------------------------------------------------------------- steps
+function steps(){
+  const s = S, r = s.rules, w = s.window.state, o = s.options || {};
+  const plan = s.plan, pass = (s.ticket || []).some(t => t.verdict === "PASS"), placed = s.usage.entries > 0;
+  const t = currentMinute().min, prepDone = s.focus_date === s.today;
+  return [
+    {id:"prep", when:"Before 9:30", title:"Morning prep",
+     why:`Scans ~5,900 US stocks, keeps <b>${s.focus.length || 8} charts</b> your $${r.budget} budget fits, reads their news, Congress filings and last earnings. About 3 minutes.`,
+     done: prepDone, controls:`<button class="primary" data-run="morning">Run morning prep</button><label class="small"><input type="checkbox" id="skipScan"> reuse last scan</label>`},
+    {id:"news", when: newsWhen(), warn: NEWS && NEWS.soon.length > 0, title:"News & earnings",
+     why:`${newsWhy()} Headlines are leads, not facts: open the story before acting on it.`,
+     done: store.get("newsSeen") === s.today, controls:`<button class="primary" data-opennews="1">Open news</button>`},
+    {id:"openhr", when:"9:30 – 10:30", title:"Opening hour",
+     why:`The <b>first 5-min bar</b> is the range. BUY = a 5-min close above its high, above VWAP. Calls on a BUY, puts on a close below the range. Gaps and fake breakouts are common: use limits.
+          ${toMin(r.no_entries_before) > 575 ? `<b>Your rules allow entries from ${r.no_entries_before}</b>; earlier plans are analysis only.` : ""}`,
+     done: t >= 630 && w !== "weekend", controls: chipsHtml() + `<button class="primary" data-run="orb">Which broke out?</button><button data-run="watch">Check each one</button>`},
+    {id:"find", when:"10:30 – 15:00", title:"Midday breakouts",
+     why:`Watch for a green <b>BUY</b> tile: a 5-min bar <b>closed</b> above the first 30 minutes' high, above VWAP, within the chase limit: that's a <b>call</b>. A close below the range is a <b>put</b>. Orange <b>CHASE</b> means it already ran: skip it.`,
+     done: t >= 900 && w !== "weekend", controls: chipsHtml() + `<button class="primary" data-run="orb">Which broke out?</button><button data-run="watch">Check each one</button>`},
+    {id:"power", when:`15:00 – ${r.no_entries_after}`, title:"Power hour",
+     why:`BUY = a 5-min close above the <b>day's high set before 15:00</b>, above VWAP. Stop: VWAP or the 14:30 low. Only until ${r.flat_by} to work, so check the replay odds.`,
+     done: t >= toMin(r.no_entries_after) && w !== "weekend", controls: chipsHtml() + `<button class="primary" data-run="watch">Check each one</button>`},
+    {id:"plan", when:"When one triggers", title:"Plan the trade",
+     why: o.stop_pct ? `Checks the setup, then the <b>trade card</b> picks the contract: stop <b>−${o.stop_pct}%</b>, take profit <b>+${o.take_profit_pct}%</b> on the option's price, at most <b>$${Number(o.max_order).toLocaleString()}</b> a trade${o.block_earnings ? ", and no contract that expires after earnings" : ""}.`
+        : `Uses the setup for the time of day, sets the <b>stop</b> and <b>target</b>, replays the day 10,000 times, sizes shares to your <b>$${r.max_loss_per_trade_usd} max loss</b>, then runs the risk check.`,
+     done: !!plan, controls:`<input id="planSym" placeholder="TSLA" size="6" value="${selected}"><select id="planTarget"><option>2R</option><option>1.5R</option><option>3R</option></select><button class="primary" data-run="plan">Plan it</button>`},
+    {id:"place", when:"If risk says PASS", title:"Place it",
+     why:`${pass ? "The ticket passed your rules." : plan ? "<b>No passing ticket</b>: see the output, and don't place it." : "Plan a trade first."}
+          Open the trade card, tap the steps into <b>Robinhood</b> (buy limit, then the stop-limit sell), and record the fill in Log trade.`,
+     done: placed, controls:`<button class="primary" data-side="trade" ${plan ? "" : "disabled"}>Open trade card</button>
+          <input id="rhPrice" placeholder="fill $" size="6" inputmode="decimal"><input id="rhQty" placeholder="shares" size="5" inputmode="decimal">
+          <button id="rhBought" ${pass ? "" : "disabled"}>I bought it</button>
+          <button id="copyPlace" ${pass ? "" : "disabled"}>Copy “place order 1”</button>`},
+    {id:"manage", when:`Until ${r.flat_by}`, title:"Let it work, then get out",
+     why:`Your stop-limit sits at <b>−${o.stop_pct || 15}%</b>; set an alert at the take-profit and swap to the limit sell when it's close. Weeklies lose value every hour: out by <b>${r.flat_by}</b>. <b>Never move the stop further away.</b>`,
+     done: t >= toMin(r.flat_by), controls:`<button data-run="watch">Check now</button><button data-run="status">Today's limits</button>
+          <input id="rhSellPrice" placeholder="sell $" size="6" inputmode="decimal"><button id="rhSold">I sold it</button>`},
+    {id:"review", when:"After 4:00", title:"Journal: learn your timing",
+     why:`Pulls in today's fills and shows your <b>average result by time of day</b>. ${s.journal_trades} trade(s) logged so far.`,
+     done: false, controls:`<button data-run="journal_sync">Add today's fills</button><button class="primary" data-run="journal_stats">Timing report</button>`},
+  ];
+}
+
+// ---------------------------------------------------------------- news summary for the step
+let NEWS = null;
+async function loadNewsSummary(){
+  try {
+    const d = await fetch("/api/news").then(r => r.json());
+    if (d.error) return;
+    NEWS = {soon: (d.earnings || []).filter(e => e.soon), moving: (d.moves || []).filter(m => m.moving), items: (d.items || []).filter(i => i.relevant !== false).length};
+    if (S) renderSteps();
+  } catch (e) { /* the News tab shows its own error */ }
+}
+const dayWord = (n) => n === 0 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`;
+function newsWhen(){
+  if (!NEWS) return "Before you trade";
+  if (NEWS.soon.length) return NEWS.soon.slice(0, 2).map(e => `${e.symbol} earnings ${dayWord(e.days)}`).join(" · ");
+  return `${NEWS.items} stories · ${NEWS.moving.length} moving 3%+`;
+}
+function newsWhy(){
+  if (!NEWS) return "Earnings dates, big moves and headlines for your stocks.";
+  const soon = NEWS.soon.map(e => `<b>${e.symbol}</b> ${dayWord(e.days)}`).join(", ");
+  const mv = NEWS.moving.map(m => `<b>${m.ticker}</b> ${m.pct > 0 ? "+" : ""}${Number(m.pct).toFixed(1)}%`).join(", ");
+  return (soon ? `Earnings soon: ${soon}. Their options are blocked through the report (IV crush). ` : "No earnings in the next 2 weeks. ")
+    + (mv ? `Moving 3%+ from yesterday: ${mv}: check why before trading them. ` : "");
+}
+
+function currentStep(){
+  const w = S.window.state, plan = S.plan, pass = (S.ticket || []).some(t => t.verdict === "PASS");
+  if (w === "pre-open") return S.focus_date === S.today && store.get("newsSeen") !== S.today ? "news" : "prep";
+  const m = currentMinute().min;
+  if (w === "no-trade") return "openhr";
+  if (w === "open") return S.usage.entries > 0 ? "manage" : pass ? "place" : plan ? "plan" : m < 630 ? "openhr" : m >= 900 ? "power" : "find";
+  if (w === "closing") return "manage";
+  return w === "weekend" ? "prep" : "review";
+}
+
+function chipsHtml(){
+  if (S.focus_date !== S.today) return `<div class="small">No focus list for today yet: run morning prep.</div>`;
+  if (!S.focus.length) return `<div class="small">No focus list yet: run morning prep.</div>`;
+  return `<div class="chips">` + S.focus.map(cleanSym).filter(Boolean).map(x => `<span class="chip ${x === selected ? "on" : ""}" data-sym="${x}">${x}</span>`).join("") + `</div>`;
+}
+
+function renderSteps(){
+  // keep anything typed into a step's inputs across the once-a-minute re-render
+  const typed = {}; document.querySelectorAll("#steps input").forEach(i => { if (i.id) typed[i.id] = i.type === "checkbox" ? i.checked : i.value; });
+  const list = steps(), cur = currentStep(), open = openStep || cur;
+  $("steps").innerHTML = list.map((st, i) => `
+    <li class="step ${st.id === cur ? "current" : ""} ${st.done ? "done" : ""}">
+      <button class="shead" data-step="${st.id}" aria-expanded="${st.id === open}">
+        <span class="num">${st.done && st.id !== cur ? "✓" : i + 1}</span><span class="title">${st.title}${st.id === cur ? ' <span class="nowtag">now</span>' : ""}</span><span class="when ${st.warn ? "warn" : ""}">${st.when}</span></button>
+      ${st.id === open ? `<div class="sbody"><div class="why">${st.why}</div><div class="controls">${st.controls}</div></div>` : ""}
+    </li>`).join("");
+  Object.entries(typed).forEach(([id, v]) => { const el = $(id); if (!el) return; if (el.type === "checkbox") el.checked = v; else if (id !== "planSym") el.value = v; });
+  document.querySelectorAll("[data-run]").forEach(b => b.disabled = b.disabled || jobRunning);
+  const pill = $("pill"); pill.className = "pill " + S.window.state; pill.textContent = S.window.sentence;
+  renderAccounts();
+  $("usage").textContent = `${S.usage.entries}/${S.rules.max_trades_per_day} trades · $${S.usage.loss_at_risk}/$${S.rules.max_daily_loss_usd} at risk · ${S.rules.paper ? "paper" : "LIVE"}`;
+}
+
+const HANDLE_OK = /^@[A-Za-z0-9_]{1,15}$/;
+function renderAccounts(){
+  const sel = $("aHandle"), keep = sel.value || store.get("acct", "");
+  const list = (S.accounts || []).filter(h => HANDLE_OK.test(h));
+  sel.innerHTML = list.map(h => `<option value="${h}">${h}</option>`).join("") || `<option value="">add an account below</option>`;
+  if (list.includes(keep)) sel.value = keep;
+  $("aOpen").href = sel.value ? `https://x.com/${sel.value.slice(1)}` : "#";
+}
+
+// ---------------------------------------------------------------- signal board
+function selectedSignal(){
+  const list = (SIG && SIG.signals) || [];
+  return list.find(s => s.symbol === selected) || list[0] || null;
+}
+
+function renderBoard(){
+  if (!SIG) return;
+  const list = SIG.signals || [], c = Board.counts(list);
+  ["all","buy","sell","wait"].forEach(k => { $("n-" + k).textContent = c[k]; });
+  document.querySelectorAll("[data-filter]").forEach(b => b.classList.toggle("on", b.dataset.filter === filter));
+  const cur = selectedSignal();
+  $("tiles").innerHTML = Board.tiles(list, cur && cur.symbol, filter);
+  $("vixChip").innerHTML = Board.vixChip(SIG.vix);
+  renderDetail();
+}
+
+function renderDetail(){
+  const s = selectedSignal(), box = $("detail");
+  if (!s) { box.innerHTML = `<p class="muted">No signals yet. Run morning prep, or add a ticker to monitor.</p>`; return; }
+  box.innerHTML = Board.detail(s, box.clientWidth - 30, (SIG.watchlist || []).includes(s.symbol), chartTf);
+  const svg = box.querySelector("svg.chart"), tip = box.querySelector(".ctip"), shown = Board.view(s, chartTf);
+  if (svg) {
+    svg.addEventListener("mousemove", (ev) => Board.hover(svg, shown, ev, tip));
+    svg.addEventListener("mouseleave", () => { tip.hidden = true; const x = svg.querySelector(".c-cross"); if (x) x.style.display = "none"; });
+  }
+}
+
+async function loadSignals(){
+  if (sigLoading) return;
+  sigLoading = true; $("sigAt").textContent = "updating…";
+  try {
+    const d = await fetch("/api/signals" + nowQuery()).then(r => r.json());
+    if (d.error) { $("sigAt").textContent = ""; toast(d.error); return; }
+    alertOnChanges(SIG, d);
+    SIG = d; watchItems = d.watch_items || watchItems; $("n-watch").textContent = watchItems.length || ""; renderBoard();
+    renderHisNotes(d);
+    $("sigAt").textContent = d.now.slice(11); $("sigAt").title = `Signals as of ${d.now} New York`;
+  } catch (e) {
+    $("sigAt").textContent = "signals unavailable";
+  } finally { sigLoading = false; }
+}
+
+function alertOnChanges(before, after){
+  const prev = {}; ((before && before.signals) || []).forEach(s => prev[s.symbol] = s.signal);
+  if (!before || before.now.slice(0,10) !== after.now.slice(0,10) || !$("sigAlerts").checked) return;
+  hisCrossAlerts(before, after);
+  const turned = after.signals.filter(s => ["BUY","SELL"].includes(s.signal) && prev[s.symbol] && prev[s.symbol] !== s.signal);
+  if (!turned.length) return;
+  const msg = turned.map(s => `${s.symbol} → ${s.signal}: ${s.headline}`).join("\n");
+  toast(msg, 20000, turned[0].signal === "BUY" ? "t-buy" : "t-sell");
+  try { if (window.Notification && Notification.permission === "granted") new Notification("Trader Tracker", {body: msg}); } catch (e) {}
+}
+
+function pick(sym){
+  const s = cleanSym(sym); if (!s) return;
+  selected = s; store.set("selected", s);
+  renderBoard(); if (S) renderSteps();
+  if (tradeMode !== "stock") loadTicket();
+}
+
+async function watchCall(body){
+  const r = await fetch("/api/monitor", {method:"POST", headers:{"Content-Type":"application/json","X-Token":TOKEN},
+                                          body: JSON.stringify({...body, now: practiceNow()})});
+  const d = await r.json().catch(() => ({error: "Couldn't reach the tracker."}));
+  if (!r.ok || d.error) { toast(d.error || "Couldn't change the watchlist."); return null; }
+  return d;
+}
+
+async function changeWatch(op, symbol, span = "day"){
+  const sym = cleanSym(symbol);
+  if (!sym) { toast("Type a ticker like AAPL or BRK.B."); return; }
+  const d = await watchCall({op, symbol: sym, for: span});
+  if (!d) return;
+  toast(op === "add" ? `${sym} added ${untilText(d.until, true)}.` : `${sym} removed.`);
+  if (op === "add") { selected = sym; store.set("selected", sym); }
+  watchItems = d.items || watchItems; renderWatchList();
+  await loadSignals();
+}
+
+// ---------------------------------------------------------------- watchlist dialog
+let watchItems = [], previewTimer = null;
+const span = () => (document.querySelector('input[name="span"]:checked') || {}).value || "day";
+const todayStr = () => (SIG && SIG.now.slice(0, 10)) || currentMinute().date;
+function untilText(until, sentence = false){
+  if (!until) return sentence ? "until you remove it" : "kept";
+  if (until === todayStr()) return sentence ? "for today" : "today";
+  const wd = new Date(until + "T12:00:00").toLocaleDateString("en-US", {weekday: "short"});
+  return sentence ? `through ${wd} ${until.slice(5)}` : `thru ${wd}`;
+}
+
+function renderWatchList(){
+  const esc = Board.esc;
+  $("n-watch").textContent = watchItems.length || "";
+  $("watchCount").textContent = `${watchItems.length}/25`;
+  $("watchList").innerHTML = watchItems.length ? watchItems.map(i => `<div class="wl-row"><b>${esc(i.symbol)}</b>
+      <span class="until ${i.until === todayStr() ? "today" : ""}">${esc(untilText(i.until))}</span>
+      <span class="note" title="${esc(i.note)}">${esc(i.note || "")}</span>
+      <button type="button" data-unwatch="${esc(i.symbol)}" aria-label="Remove ${esc(i.symbol)}">Remove</button></div>`).join("")
+    : `<p class="small">Nothing yet. Paste a list above.</p>`;
+}
+
+async function previewWatch(){
+  const text = $("watchText").value.trim(), esc = Board.esc;
+  if (!text) { $("watchPreview").innerHTML = ""; $("watchAdd").disabled = true; $("watchAdd").textContent = "Add"; return; }
+  const d = await watchCall({op: "preview", text, for: span()});
+  if (!d) return;
+  const have = new Set(watchItems.map(i => i.symbol));
+  const fresh = d.found.filter(f => !have.has(f.symbol));
+  $("watchPreview").innerHTML = (d.found.length ? `<span class="small">Found:</span>` : `<span class="small">No tickers found yet.</span>`)
+    + d.found.map(f => `<span class="pchip ${have.has(f.symbol) ? "have" : "new"}" title="${esc(f.note || (have.has(f.symbol) ? "already on your list: its date is extended" : ""))}">${esc(f.symbol)}</span>`).join("")
+    + (d.skipped.length ? `<span class="small">· not tickers:</span>` + d.skipped.map(x => `<span class="pchip skip" title="Not a known ticker. Write $${esc(x)} to add it anyway.">${esc(x)}</span>`).join("") : "");
+  $("watchAdd").disabled = !d.found.length;
+  $("watchAdd").textContent = d.found.length ? `Add ${d.found.length} ${untilText(d.until, true)}` : "Add";
+  $("spanHint").textContent = fresh.length < d.found.length ? `${d.found.length - fresh.length} already on the list` : "";
+}
+
+async function openWatch(){
+  const d = await watchCall({op: "list"});
+  if (d) watchItems = d.items || [];
+  renderWatchList(); $("watchDlg").showModal(); $("watchText").focus();
+}
+
+// ---------------------------------------------------------------- his levels (@example_trader)
+function renderHisNotes(d){
+  const esc = Board.esc, box = $("hisNotes"), notes = d.callout_notes || [], n = (d.signals || []).filter(s => s.callout).length;
+  $("n-his").textContent = n || "";
+  box.hidden = !notes.length;
+  box.innerHTML = notes.length ? `<b>${esc(d.callout_handle || "His")} today:</b> ` + notes.map(x => esc(x.text)).join(" · ") : "";
+}
+
+function hisCrossAlerts(before, after){
+  const prev = {}; (before.signals || []).forEach(s => { if (s.callout) prev[s.symbol] = s.callout.state; });
+  const crossed = (after.signals || []).filter(s => s.callout && ["OVER","UNDER"].includes(s.callout.state)
+    && prev[s.symbol] && prev[s.symbol] !== s.callout.state && s.callout.on !== false);
+  if (!crossed.length) return;
+  const msg = crossed.map(s => `${s.symbol}: ${s.callout.text}`).join("\n");
+  toast(msg, 20000, crossed[0].callout.state === "OVER" ? "t-buy" : "t-sell");
+  try { if (window.Notification && Notification.permission === "granted") new Notification("His levels", {body: msg}); } catch (e) {}
+}
+
+let hisTimer = null;
+async function hisCall(body){
+  const r = await fetch("/api/callouts", {method:"POST", headers:{"Content-Type":"application/json","X-Token":TOKEN},
+                                          body: JSON.stringify({...body, now: practiceNow()})});
+  const d = await r.json().catch(() => ({error: "Couldn't reach the tracker."}));
+  if (!r.ok || d.error) { toast(d.error || "Couldn't read his levels."); return null; }
+  return d;
+}
+
+function hisSummary(c){
+  const f = v => String(+Number(v).toFixed(2)), p = [];
+  if (c.above != null) p.push("over " + [c.above].concat(c.up_targets || []).map(f).join(" → "));
+  if (c.below != null) p.push("under " + [c.below].concat(c.down_targets || []).map(f).join(" → "));
+  if (c.stretch) p.push("stretch " + f(c.stretch));
+  if (c.option) p.push(`likes the ${f(c.option.strike)} strike at ≤ $${f(c.option.max_premium)}`);
+  if (c.condition) p.push(`only if ${c.condition.symbol} is ${c.condition.dir} $${f(c.condition.dollars)}`);
+  return p.join(" · ") || "note only";
+}
+
+async function previewHis(){
+  const esc = Board.esc, text = $("hisText").value.trim(), box = $("hisPreview");
+  if (!text) { box.innerHTML = ""; $("hisSave").disabled = true; return; }
+  box.innerHTML = `<span class="small">reading…</span>`;
+  const d = await hisCall({op: "preview", text});
+  if (!d) { box.innerHTML = ""; return; }
+  box.innerHTML = d.calls.map(c => `<div class="hrow"><b>${esc(c.symbol)}</b><span>${esc(hisSummary(c))}${(c.dropped || []).length
+      ? ` <span class="hdrop">(ignored ${esc(c.dropped.join(", "))}: far from $${Number(c.price_at_paste).toFixed(2)})</span>` : ""}</span></div>`).join("")
+    + d.notes.map(n => `<div class="hrow"><b>note</b><span class="hdrop">${esc(n.text)}</span></div>`).join("");
+  $("hisSave").disabled = !d.calls.length && !d.notes.length;
+  $("hisSave").textContent = d.calls.length ? `Save ${d.calls.length} for today` : "Save notes for today";
+}
+
+$("hisOpen").onclick = () => { $("hisDlg").showModal(); $("hisText").focus(); };
+$("hisText").oninput = () => { clearTimeout(hisTimer); hisTimer = setTimeout(previewHis, 500); };
+$("hisSave").onclick = async (ev) => {
+  ev.preventDefault();
+  const d = await hisCall({op: "paste", text: $("hisText").value, replace: $("hisReplace").checked});
+  if (!d) return;
+  toast(`Saved ${d.calls.length} of his levels for today.`);
+  $("hisText").value = ""; $("hisPreview").innerHTML = ""; $("hisSave").disabled = true; $("hisDlg").close();
+  await loadSignals();
+};
+
+// ---------------------------------------------------------------- server calls
+async function refresh(){
+  try {
+    const q = nowQuery();
+    const [st, pn] = await Promise.all([fetch("/api/state" + q).then(r => r.json()), fetch("/api/panels" + q).then(r => r.text())]);
+    if (st.error) { toast(st.error); return; }
+    S = st; renderSteps(); tickClock();
+    $("panels").innerHTML = pn; $("panelsAt").textContent = `updated ${S.now} New York`;
+  } catch (e) { toast("Can't reach the tracker. Is `python3 track.py app` still running?"); }
+  loadSignals();
+  loadTicket();
+}
+
+// ---------------------------------------------------------------- trade card
+let CARD = null, OPT = null, optSel = null, optReq = 0;
+let tradeMode = store.get("tradeMode", "call"), optStyle = store.get("optStyle", "weekly");
+const tickKey = () => CARD && `ticks:${CARD.symbol}:${S ? S.today : ""}`;
+const optSymbol = () => selected || (CARD && CARD.symbol) || "";
+async function loadTicket(){
+  const req = ++optReq;  // a slower, older load must not overwrite a newer one
+  let card;
+  try { card = await fetch("/api/ticket" + nowQuery()).then(r => r.json()); }
+  catch (e) { $("tradeCard").innerHTML = `<p class="bad">Couldn't load the trade card.</p>`; return; }
+  if (req !== optReq) return;
+  CARD = card;
+  $("tradeMode").innerHTML = Options.modeBar(tradeMode, optStyle, optSymbol());
+  if (CARD.error) { $("tradeCard").innerHTML = `<p class="bad">${Board.esc(CARD.error)}</p>`; return; }
+  if (tradeMode === "stock") {
+    $("tradeCard").innerHTML = Ticket.render(CARD, {practice: !!practiceNow(), done: store.get(tickKey(), {})});
+    return;
+  }
+  if (!optSymbol()) { $("tradeCard").innerHTML = `<p class="muted">Pick a stock tile first.</p>`; return; }
+  const q = new URLSearchParams({symbol: optSymbol(), kind: tradeMode, style: optStyle}), p = practiceNow();
+  if (p) q.set("now", p);
+  const want = q.toString();
+  if (!OPT || OPT.q !== want) $("tradeCard").innerHTML = `<p class="muted">Loading ${Board.esc(optSymbol())} ${tradeMode}s…</p>`;
+  try {
+    const d = await fetch("/api/options?" + want).then(r => r.json());
+    if (req !== optReq) return;
+    if (OPT && OPT.q !== want) optSel = null;
+    OPT = {q: want, d};
+  } catch (e) { $("tradeCard").innerHTML = `<p class="bad">Couldn't load options.</p>`; return; }
+  $("tradeCard").innerHTML = OPT.d.error ? `<p class="bad">${Board.esc(OPT.d.error)}</p>` : Options.render(OPT.d, optSel);
+}
+
+const LABELS = {option_order:"Paper option order", robinhood_ticket:"Robinhood steps", robinhood_bought:"Recorded buy", robinhood_sold:"Recorded sale", morning:"Morning prep", orb:"Breakout scan", watch:"Watch", plan:"Plan the trade", status:"Status",
+  journal_sync:"Journal sync", journal_stats:"Timing report", journal_add:"Add trade", habits:"Habits scorecard", sitout_on:"Sit out today", sitout_off:"Back in", follow_add:"Log idea",
+  follow_check:"Check ideas", account_paste:"Log post", account_score:"Scorecard", account_add:"Add account", follow_list:"Ideas by account", earnings:"Earnings"};
+
+async function runAction(action, params = {}, quiet = false){
+  if (jobRunning) { toast("A step is still running."); return; }
+  const res = await fetch("/api/run", {method:"POST", headers:{"Content-Type":"application/json","X-Token":TOKEN},
+                                       body: JSON.stringify({action, params, now: practiceNow()})});
+  const data = await res.json();
+  if (!res.ok) { toast(data.error || "Couldn't run that."); return; }
+  jobRunning = true; renderSteps(); showSide("output");
+  $("consoleTitle").textContent = LABELS[action] || action;
+  $("consoleStatus").innerHTML = `<span class="running">running…</span>`;
+  if (!quiet) $("console").innerHTML = "";
+  explain(action);
+  let from = 0, all = [];
+  while (true) {
+    await new Promise(r => setTimeout(r, 700));
+    let j; try { j = await fetch(`/api/job/${data.job}?from=${from}`).then(r => r.json()); } catch (e) { break; }
+    j.lines.forEach(appendLine); all = all.concat(j.lines); from = j.next;
+    if (j.done) { $("consoleStatus").textContent = j.code === 0 ? "done" : `finished (exit ${j.code})`; break; }
+  }
+  jobRunning = false;
+  notifyFrom(action, all);
+  await refresh();
+  if (action === "plan" && CARD) {
+    if (tradeMode === "stock") { tradeMode = "call"; store.set("tradeMode", "call"); await loadTicket(); }  // you trade options
+    showSide("trade");
+    if (CARD.last_try) toast(`${CARD.last_try.symbol}: ${CARD.last_try.why}`, 9000);
+  }
+}
+
+function appendLine(line){
+  const span = document.createElement("span");
+  span.className = /^== /.test(line) ? "h" : /\b(PASS|TRIGGERED|Recorded|Added|Logged)\b/.test(line) ? "g"
+    : /\b(BLOCK|CHASE|REFUSED|refuse|Not added|EXPIRED|ALERT)\b/i.test(line) ? "r"
+    : /\b(WAITING|MOVING|warning|NOTE)\b/.test(line) ? "y" : /^\s*(Education|Free Yahoo|Quotes are free)/.test(line) ? "d" : "";
+  span.textContent = line + "\n";
+  const c = $("console"); const atBottom = c.scrollHeight - c.scrollTop - c.clientHeight < 40;
+  c.appendChild(span); if (atBottom) c.scrollTop = c.scrollHeight;
+}
+
+function showSide(name){
+  document.querySelectorAll("[data-side]").forEach(b => { b.classList.toggle("on", b.dataset.side === name); b.setAttribute("aria-selected", b.dataset.side === name); });
+  document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === "pane-" + name));
+  store.set("side", name);
+  if (name === "news" && !newsView) newsView = News.mount($("newsPane"));  // load on first open
+  if (name === "news" && S) { store.set("newsSeen", S.today); renderSteps(); }
+}
+let newsView = null;
+
+// ---------------------------------------------------------------- main views (Tracker / Live Desk / Options flow)
+const VIEWS = ["tracker", "desk", "flow"];
+const LIVE_POLL_MS = 3000;
+let view = "tracker", flowView = null, liveSeen = null, deskMissed = [];
+function viewFromHash(){ const h = location.hash.slice(1); return VIEWS.includes(h) ? h : "tracker"; }
+function showView(name){
+  view = name;
+  VIEWS.forEach(v => document.body.classList.toggle("v-" + v, v === name));
+  document.querySelectorAll("[data-view]").forEach(a => a.dataset.view === name ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  if (name === "desk" && !$("view-desk").firstChild) {   // load the desk the first time it is opened, then keep it running
+    const f = document.createElement("iframe"); f.src = "/desk"; f.title = "Live Desk"; $("view-desk").appendChild(f);
+  }
+  if (name === "flow" && !flowView) flowView = Flow.mount($("flowMount"), TOKEN);
+  if (name === "desk") { deskMissed = []; drawDeskBadge(); }
+  if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
+  if (name === "tracker") renderDetail();
+}
+function drawDeskBadge(){
+  const b = $("deskBadge"), n = deskMissed.length;
+  b.hidden = !n; b.textContent = n;
+  b.className = "vbadge " + (deskMissed.some(a => a.kind === "SELL") ? "sell" : deskMissed.some(a => a.kind === "GO" || a.kind === "PUTGO") ? "buy" : "");
+  b.title = deskMissed.map(a => a.title).join("\n");
+}
+async function pollLive(){   // stream dot + a badge for BUY/SELL alerts you haven't seen on the desk
+  if (document.visibilityState !== "visible") return;
+  let s;
+  try { s = await (await fetch("/api/live", {cache:"no-store"})).json(); } catch (e) { return; }
+  const st = (s.stream || {}).state;
+  $("liveDot").classList.toggle("on", st === "live");
+  $("liveDot").title = st === "live" ? "Live stream on" : "Live stream " + (st || "off");
+  const alerts = s.alerts || [];
+  if (liveSeen === null) { liveSeen = new Set(alerts.map(a => a.id)); return; }
+  alerts.forEach(a => {
+    if (liveSeen.has(a.id)) return;
+    liveSeen.add(a.id);
+    if (view !== "desk" && (a.kind === "GO" || a.kind === "PUTGO" || a.kind === "SELL")) { deskMissed.push(a); toast(a.title + " (see Live Desk)"); }
+  });
+  drawDeskBadge();
+}
+
+// ---------------------------------------------------------------- plain-language help per step
+const HELP = {
+  morning:["<b>Scan</b>: the scanner checks every US stock's daily closes for setups (20-day breakout, bull flag, back above the 20-day average).",
+           "<b>Focus list</b>: long setups priced so your budget buys 3+ shares, most traded first. They appear as signal tiles.",
+           "<b>News</b>: MOVING = 3%+ from yesterday. Tags like <i>earnings</i> mean a gap risk. Headlines are leads, not facts.",
+           "<b>Congress</b>: public filings, up to 45 days late. Never a reason to buy today."],
+  orb:["Each hit closed a 5-minute bar above its opening-range high. Earlier hits are further from the price now.",
+       "Pick one and press <b>Plan it</b>. A hit is a chart that matched a rule, not a buy."],
+  watch:["<b>waiting</b> = no close above the range high yet. <b>triggered</b> = it closed above at the time shown. <b>expired</b> = no entry today.",
+         "A trigger more than a bar old is a late entry: price and odds have moved."],
+  plan:["<b>Session</b>: opening hour (9:30–10:30) uses the first 5-min bar's range; midday the first 30 minutes'; power hour (from 15:00) the day's high before 15:00.",
+        "<b>1 Entry</b>: did a bar close above that level?  <b>Chase check</b>: is the live price more than 1% past that?",
+        "<b>2 Exit plan</b>: stop at the range midpoint (power hour: VWAP or the 14:30 low), target at 2× the risk (2R).",
+        "<b>3 Time machine</b>: 10,000 replays from the last 60 days. ‘Close to a coin flip’ is an honest answer, not a failure.",
+        "<b>4 Size</b>: shares = your max loss ÷ (entry − stop), capped by budget.  <b>5 Risk</b>: PASS or BLOCK with the reason.",
+        "<b>6 Alerts</b>: stop, target, flat-by.  <b>7 Ticket</b>: what Claude would send. Nothing is placed here."],
+  journal_stats:["<b>R</b> = result ÷ risk. +2R hit the target, −1R hit the stop.",
+                 "Compare the 9:30–9:45 row with the rest. If it's much worse, your 10:00 rule is doing its job."],
+  account_paste:["Each $TICKER becomes one call. <b>LONG</b> = a buy, <b>EXIT</b> closes their earlier buy, <b>WATCH</b> is only an idea and is never scored.",
+                 "<b>price when posted</b> is the market at their post time. <b>since their price</b> is how far it has moved since: over 1% and you'd be chasing.",
+                 "<b>CHECK</b> means their stated entry is far from the real price then: wrong time, or a typo."],
+  robinhood_ticket:["Use a <b>limit</b> buy at the plan's price, not market: it can't fill higher than the plan.",
+                    "Put the <b>stop-loss</b> in right after the buy fills. The take-profit is an alert here, because Robinhood holds your shares for the stop order.",
+                    "Then click <b>I bought it</b> with your fill price, so today's trade count and loss limit include it."],
+  account_score:["Moves are measured from the price when they posted, not from when you could have bought.",
+                 "<b>Their target / stop first</b> uses the levels they posted. A good record over a handful of calls can be luck: look for 20+."],
+  follow_check:["<b>chasing</b> = it moved more than 1% since you logged it, so the move already happened.",
+                "<b>triggered</b> = the chart gave its own entry; plan it like any other."],
+};
+function explain(action){
+  const lines = HELP[action]; if (!lines) return;
+  $("explain").innerHTML = `<b>Reading this output</b><ul>${lines.map(l => `<li>${l}</li>`).join("")}</ul>`;
+}
+
+// ---------------------------------------------------------------- alerts
+function notifyFrom(action, lines){
+  const hit = lines.filter(l => /^ALERT|TRIGGERED|\btriggered\b|CHASE/.test(l.trim()));
+  if (!hit.length || !["watch","orb","plan","follow_check"].includes(action)) return;
+  const msg = hit.slice(0, 3).map(l => l.trim()).join("\n");
+  toast(msg, 15000);
+  try { if (window.Notification && Notification.permission === "granted") new Notification("Trader Tracker", {body: msg}); } catch (e) {}
+}
+let toastTimer = null;
+function toast(msg, ms = 6000, cls = ""){
+  const t = $("toast"); t.textContent = msg; t.className = "toast on " + cls;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), ms);
+}
+function askNotify(){ try { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); } catch (e) {} }
+
+function setAutoWatch(on){
+  clearInterval(autoTimer); autoTimer = null; store.set("autoWatch", on);
+  if (!on) return;
+  askNotify();
+  autoTimer = setInterval(() => {
+    if (jobRunning || practiceNow() || !S) return;
+    if (["open","closing"].includes(S.window.state)) runAction("watch");
+  }, 5 * 60 * 1000);
+}
+
+// ---------------------------------------------------------------- practice clock
+function setPractice(dateStr, timeStr){ $("pDate").value = dateStr; $("pTime").value = timeStr; store.set("pDate", dateStr); store.set("pTime", timeStr); }
+function shiftPractice(mins){
+  const m = Math.max(0, Math.min(23*60+55, toMin($("pTime").value) + mins));
+  setPractice($("pDate").value, `${String(Math.floor(m/60)).padStart(2,"0")}:${String(m%60).padStart(2,"0")}`);
+}
+function lastWeekday(){
+  const d = new Date(nyParts(new Date()).date + "T12:00:00");
+  const n = nyParts(new Date());
+  if (n.hh*60+n.mm < 16*60) d.setDate(d.getDate() - 1);
+  while ([0,6].includes(d.getDay())) d.setDate(d.getDate() - 1);
+  return d.toISOString().slice(0,10);
+}
+
+// ---------------------------------------------------------------- wiring
+function planSymbol(sym, target = "2R"){
+  selected = sym; store.set("selected", sym);
+  return runAction("plan", {symbol: sym, target});
+}
+
+document.addEventListener("click", (ev) => {
+  const el = ev.target.closest("[data-run],[data-sym],[data-side],[data-jump],[data-step],[data-pick],[data-filter],[data-detail],[data-copy],[data-tf],[data-tmode],[data-tstyle],[data-ocpick],[data-oporder],[data-opennews],#copyPlace,#rhBought,#rhSold,#tcBought");
+  if (!el) return;
+  if (el.dataset.tf) { chartTf = el.dataset.tf; store.set("chartTf", chartTf); renderDetail(); return; }
+  if (el.dataset.tmode) { tradeMode = el.dataset.tmode; store.set("tradeMode", tradeMode); return loadTicket(); }
+  if (el.dataset.tstyle) { optStyle = el.dataset.tstyle; store.set("optStyle", optStyle); return loadTicket(); }
+  if (el.dataset.oporder) {
+    const d = OPT && OPT.d, c = d && d.contracts[Number(el.dataset.oporder)];
+    if (!c) return;
+    return runAction("option_order", {symbol: d.symbol, kind: d.kind, style: d.style, contract: c.contract, qty: c.qty});
+  }
+  if (el.dataset.ocpick) { optSel = Number(el.dataset.ocpick); $("tradeCard").innerHTML = Options.render(OPT.d, optSel); return; }
+  if (el.dataset.copy) {
+    navigator.clipboard.writeText(el.dataset.copy).then(() => { el.textContent = "Copied"; setTimeout(() => el.textContent = "Copy", 1200); },
+                                                          () => toast("Couldn't copy. Type " + el.dataset.copy));
+    return;
+  }
+  if (el.id === "tcBought") {
+    if (!$("tcPrice").value) { toast("Enter the price Robinhood filled you at."); return; }
+    return runAction("robinhood_bought", {price: $("tcPrice").value, qty: $("tcQty").value});
+  }
+  if (el.dataset.pick) return pick(el.dataset.pick);
+  if (el.dataset.sym) return pick(el.dataset.sym);
+  if (el.dataset.filter) { filter = el.dataset.filter; store.set("filter", filter); renderBoard(); return; }
+  if (el.dataset.opennews) { showSide("news"); renderSteps(); return; }
+  if (el.dataset.step) { openStep = (openStep || currentStep()) === el.dataset.step ? "__none" : el.dataset.step; renderSteps(); return; }
+  if (el.dataset.side) return showSide(el.dataset.side);
+  if (el.dataset.jump) { setPractice($("pDate").value, el.dataset.jump); refresh(); return; }
+  if (el.dataset.detail) {
+    const s = selectedSignal(); if (!s) return;
+    if (el.dataset.detail === "plan") return planSymbol(s.symbol);
+    if (el.dataset.detail === "watch") return changeWatch("add", s.symbol, store.get("span", "day"));
+    if (el.dataset.detail === "unwatch") return changeWatch("remove", s.symbol);
+    if (el.dataset.detail === "sold") { openStep = "manage"; renderSteps(); const i = $("rhSellPrice"); if (i) i.focus(); return; }
+  }
+  if (el.id === "rhBought") {
+    if (!$("rhPrice").value) { toast("Enter the price Robinhood filled you at."); return; }
+    return runAction("robinhood_bought", {price: $("rhPrice").value, qty: $("rhQty").value});
+  }
+  if (el.id === "rhSold") {
+    if (!$("rhSellPrice").value) { toast("Enter the price you sold at."); return; }
+    return runAction("robinhood_sold", {price: $("rhSellPrice").value});
+  }
+  if (el.id === "copyPlace") {
+    navigator.clipboard.writeText("place order 1").then(() => toast("Copied. Paste it into Claude; you'll be asked to confirm twice."), () => toast("Type: place order 1"));
+    return;
+  }
+  const a = el.dataset.run;
+  if (!a) return;
+  if (a === "morning") return runAction("morning", {skip_scan: $("skipScan") && $("skipScan").checked});
+  if (a === "plan") {
+    const sym = cleanSym($("planSym").value || selected);
+    if (!sym) { toast("Pick a ticker from the signal board or type one like TSLA."); return; }
+    return planSymbol(sym, $("planTarget").value);
+  }
+  runAction(a);
+});
+
+document.addEventListener("change", (ev) => {
+  const t = ev.target.dataset && ev.target.dataset.tick; if (!t || !CARD) return;
+  store.set(tickKey(), {...store.get(tickKey(), {}), [t]: ev.target.checked});
+  ev.target.closest(".tc-step").classList.toggle("done", ev.target.checked);
+});
+
+// arrow keys move between signal tiles when focus isn't in a text field
+document.addEventListener("keydown", (ev) => {
+  if (!["ArrowLeft","ArrowRight"].includes(ev.key) || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || !SIG) return;
+  const shown = [...document.querySelectorAll("#tiles [data-pick]")].map(b => b.dataset.pick);
+  if (!shown.length) return;
+  const i = shown.indexOf(selected), next = shown[(Math.max(i, 0) + (ev.key === "ArrowRight" ? 1 : shown.length - 1)) % shown.length];
+  pick(next); ev.preventDefault();
+});
+
+$("watchOpen").onclick = openWatch;
+$("watchText").oninput = () => { clearTimeout(previewTimer); previewTimer = setTimeout(previewWatch, 350); };
+document.querySelectorAll('input[name="span"]').forEach(r => r.onchange = () => { store.set("span", span()); previewWatch(); });
+$("watchAdd").onclick = async (ev) => {
+  ev.preventDefault();
+  const d = await watchCall({op: "paste", text: $("watchText").value, for: span()});
+  if (!d) return;
+  const parts = [d.added.length ? `Added ${d.added.join(", ")} ${untilText(d.until, true)}` : "",
+                 d.extended.length ? `kept ${d.extended.join(", ")} (already on it)` : "",
+                 d.full.length ? `no room for ${d.full.join(", ")}` : ""].filter(Boolean);
+  toast(parts.join("; ") + ".");
+  watchItems = d.items; renderWatchList(); $("watchText").value = ""; previewWatch();
+  loadSignals();
+};
+$("watchClear").onclick = async (ev) => {
+  ev.preventDefault();
+  if (!watchItems.length || !confirm(`Remove all ${watchItems.length} tickers from your watchlist?`)) return;
+  const d = await watchCall({op: "clear"});
+  if (d) { watchItems = d.items; renderWatchList(); loadSignals(); }
+};
+$("watchList").onclick = (ev) => { const b = ev.target.closest("[data-unwatch]"); if (b) changeWatch("remove", b.dataset.unwatch); };
+$("sigRefresh").onclick = loadSignals;
+$("aHandle").onchange = () => { store.set("acct", $("aHandle").value); renderAccounts(); };
+$("aPaste").onclick = () => {
+  const posted = $("aPosted").value ? $("aPosted").value.replace("T", " ").slice(0, 16) : "";
+  if (!$("aText").value.trim()) { toast("Paste the post's text first."); return; }
+  if (!posted) toast("Tip: add the time they posted, so the scorecard knows the price they called it at.");
+  runAction("account_paste", {handle: $("aHandle").value, text: $("aText").value, posted}).then(() => { $("aText").value = ""; });
+};
+$("aScore").onclick = () => runAction("account_score", {handle: $("aHandle").value});
+$("aAdd").onclick = () => runAction("account_add", {handle: $("aNew").value}).then(() => { $("aNew").value = ""; });
+$("fAdd").onclick = () => runAction("follow_add", {handle:$("fHandle").value, symbol:$("fSymbol").value, note:$("fNote").value});
+$("fCheck").onclick = () => runAction("follow_check");
+$("fList").onclick = () => runAction("follow_list");
+$("jAdd").onclick = () => runAction("journal_add", {symbol:$("jSymbol").value, date:$("jDate").value, entry_time:$("jTime").value,
+  qty:$("jQty").value, entry:$("jEntry").value, exit:$("jExit").value, stop:$("jStop").value, trigger:$("jTrigger").value,
+  setup:$("jSetup").value.trim(), option:$("jOption").checked});
+$("jHabits").onclick = () => runAction("habits");
+$("jSitout").onclick = () => { if (confirm("Sit out the rest of today? New trade cards will say DON'T PLACE until tomorrow.")) runAction("sitout_on"); };
+$("jStats").onclick = () => runAction("journal_stats");
+$("eRun").onclick = () => runAction("earnings", {symbols:$("eSyms").value});
+$("clearBtn").onclick = () => { $("console").innerHTML = ""; };
+$("practiceToggle").onchange = () => { document.body.classList.toggle("practice", $("practiceToggle").checked); store.set("practice", $("practiceToggle").checked); SIG = null; refresh(); };
+$("pDate").onchange = $("pTime").onchange = () => { setPractice($("pDate").value, $("pTime").value); refresh(); };
+$("pBack").onclick = () => { shiftPractice(-5); refresh(); };
+$("pNext").onclick = () => { shiftPractice(5); runAction("watch"); };
+$("pReset").onclick = async () => {
+  const r = await fetch("/api/practice/reset", {method:"POST", headers:{"X-Token":TOKEN, "Content-Type":"application/json"}, body:"{}"});
+  toast(r.ok ? "Practice reset: your rules and today's scan, no trades." : "Reset failed."); refresh();
+};
+$("autoWatch").onchange = () => setAutoWatch($("autoWatch").checked);
+$("sigAlerts").onchange = () => { store.set("sigAlerts", $("sigAlerts").checked); if ($("sigAlerts").checked) askNotify(); };
+let resizeTimer = null;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(renderDetail, 150); });
+
+$("jDate").value = nyParts(new Date()).date;
+setPractice(store.get("pDate", lastWeekday()), store.get("pTime", "10:05"));
+$("practiceToggle").checked = store.get("practice", false);
+document.body.classList.toggle("practice", $("practiceToggle").checked);
+$("autoWatch").checked = store.get("autoWatch", false); setAutoWatch($("autoWatch").checked);
+$("sigAlerts").checked = store.get("sigAlerts", true);
+{ const r = document.querySelector(`input[name="span"][value="${store.get("span", "day")}"]`); if (r) r.checked = true; }
+showSide(store.get("side", "output"));
+showView(viewFromHash());
+window.addEventListener("hashchange", () => showView(viewFromHash()));
+pollLive();
+setInterval(pollLive, LIVE_POLL_MS);
+setInterval(tickClock, 1000);
+loadNewsSummary();
+setInterval(loadNewsSummary, 5 * 60 * 1000);
+setInterval(() => { if (!jobRunning) refresh(); }, 60 * 1000);
+setInterval(() => {  // signals between full refreshes, only while the market is live
+  if (!practiceNow() && S && ["no-trade","open","closing"].includes(S.window.state) && document.visibilityState === "visible") loadSignals();
+}, SIGNAL_REFRESH_MS / 2);
+refresh();
+</script>
+</body>
+</html>

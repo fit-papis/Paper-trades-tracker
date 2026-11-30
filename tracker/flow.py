@@ -1,0 +1,432 @@
+"""Option premium flow: dollars going into calls and puts, per strike, through the day. Read-only.
+
+Once a minute the collector reads each tracked ticker's option chain (tracker/optchain.py, Yahoo, free,
+about 15 minutes behind) and compares it with the minute before. New volume on a contract times its last
+price times 100 is the premium that traded. Where that last price sits between the bid and the ask
+splits it into "buy" (at the ask: the buyer paid up) and "sell" (at the bid: the seller took less).
+That split is an estimate from quotes, not the exchange's trade tape.
+
+Each minute with trades is one line in trader/flow/<date>/<SYMBOL>-<expiry>.jsonl:
+    {"t": "09:31:51", "spot": 162.8, "d": {"C165": [buy_usd, sell_usd], "P160": [...]}}
+The first look of a day is only a starting point: what traded before tracking began can't be split into
+buys and sells after the fact, so the day's totals run from the first minute tracked.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import logging
+import re
+import shutil
+import threading
+from pathlib import Path
+from typing import Callable, Optional
+
+from tracker import clock, optchain, schwab
+from tracker.bars import SYMBOL_RE
+from tracker.skills import TRADER, read_json, write_json
+
+NY = clock.NY
+FLOW_DIR = TRADER / "flow"
+LIST_PATH = TRADER / "flow.json"
+MULTIPLIER = 100            # shares per contract
+MAX_SYMBOLS = 12
+MAX_PASTE = 40            # words read from one paste; the rest are ignored
+POLL_S = 60                 # Yahoo: its data only moves about once a minute
+LIVE_POLL_S = 20            # Schwab: live, and well inside its 120 requests a minute with 12 tickers
+MIN_GAP_S = 10              # two collectors (app + CLI) must not count the same trades twice
+MAX_GAP_S = 3 * POLL_S      # after a longer pause (sleep, restart) the gap can't be pinned to one minute: start over
+CHAIN_MAX_AGE_S = 30        # the collector wants a fresh chain, not the app's 60-second cache
+OPEN_MIN, CLOSE_MIN = 9 * 60 + 30, 16 * 60 + 20   # Yahoo runs ~15 min behind, so keep reading past 4:00
+KEEP_DAYS = 10
+MAX_EXPIRATIONS = 6
+WINDOWS = (1, 3, 5, 15, 30, 60, 0)   # minutes; 0 = the whole day
+MAX_STRIKES = 30
+DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+TIME_RE = re.compile(r"\d{2}:\d{2}(:\d{2})?")
+KEY_RE = re.compile(r"[CP]\d+(\.\d+)?")
+
+
+log = logging.getLogger("tracker.flow")
+
+
+class FlowError(ValueError):
+    pass
+
+
+# ---------------------------------------------------------------- one snapshot, one minute's difference
+
+def key(kind: str, strike: float) -> str:
+    return ("C" if kind == "call" else "P") + ("%g" % strike)
+
+
+def snapshot(chain: dict, today: dt.date) -> dict:
+    """{"expiry", "spot", "as_of", "contracts": {key: [volume, last, bid, ask]}} from one chain.
+    A contract that hasn't traded today still shows yesterday's volume on Yahoo; it counts as zero."""
+    contracts, newest = {}, 0
+    for kind in ("call", "put"):
+        for row in chain.get(kind + "s") or []:
+            strike, last = row.get("strike"), row.get("lastPrice")
+            traded = int(row.get("lastTradeDate") or 0)
+            if not strike or not last or dt.datetime.fromtimestamp(traded, NY).date() != today:
+                continue
+            newest = max(newest, traded)
+            contracts[key(kind, strike)] = [int(row.get("volume") or 0), float(last),
+                                            float(row.get("bid") or 0), float(row.get("ask") or 0)]
+    spot = (chain.get("quote") or {}).get("regularMarketPrice")
+    return {"expiry": chain.get("expiry"), "spot": float(spot) if spot else None,
+            "as_of": dt.datetime.fromtimestamp(newest, NY).strftime("%H:%M:%S") if newest else None,
+            "expirations": list(chain.get("expirations") or [])[:MAX_EXPIRATIONS], "contracts": contracts,
+            "source": chain.get("source") or "yahoo"}
+
+
+def buy_share(last: float, bid: float, ask: float, prev_last: Optional[float]) -> float:
+    """0..1: how much of the trading at `last` was buyers lifting the ask. At the ask 1, at the bid 0.
+    With no usable quote, an uptick from the last look reads as buying, a downtick as selling."""
+    if 0 < bid < ask:
+        return min(1.0, max(0.0, (last - bid) / (ask - bid)))
+    if prev_last is None or last == prev_last:
+        return 0.5
+    return 1.0 if last > prev_last else 0.0
+
+
+def diff(prev: dict, cur: dict) -> dict:
+    """{key: [buy_usd, sell_usd]} traded between two `contracts` maps. Volume only climbs within a day,
+    so a lower number is Yahoo serving an older copy: nothing new traded as far as we can tell."""
+    out = {}
+    for k, (volume, last, bid, ask) in cur.items():
+        before = prev.get(k)
+        traded = volume - (before[0] if before else 0)
+        if traded <= 0:
+            continue
+        premium = traded * last * MULTIPLIER
+        share = buy_share(last, bid, ask, before[1] if before else None)
+        out[k] = [round(premium * share), round(premium * (1 - share))]
+    return out
+
+
+# ---------------------------------------------------------------- files
+
+def merged(prev: dict, cur: dict) -> dict:
+    """The snapshot to save: the newest look, except where Yahoo's volume went backwards (keep the higher one)."""
+    return {**prev, **{k: v for k, v in cur.items() if k not in prev or v[0] >= prev[k][0]}}
+
+
+def _name(symbol: str, expiry: int) -> str:
+    return "%s-%d" % (symbol, expiry)
+
+
+def _day_dir(date: str) -> Path:
+    return FLOW_DIR / date
+
+
+def read_ticks(path: Path) -> list[dict]:
+    """Every complete line; a line still being written by the collector is skipped."""
+    if not path.exists():
+        return []
+    ticks = []
+    for line in path.read_text().splitlines():
+        try:
+            tick = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(tick, dict) and TIME_RE.fullmatch(str(tick.get("t"))) and isinstance(tick.get("d"), dict):
+            ticks.append(tick)
+    return ticks
+
+
+def record(symbol: str, chain: dict, now: dt.datetime) -> Optional[dict]:
+    """Compare this chain with the last one saved for the day, append what traded, save the new one.
+    Returns the line written, or None when nothing traded (or another collector just did this)."""
+    cur = snapshot(chain, now.date())
+    if not cur["expiry"]:
+        raise FlowError("no expiration in %s's option chain" % symbol)
+    folder = _day_dir(now.strftime("%Y-%m-%d"))
+    state_path = folder / (_name(symbol, cur["expiry"]) + ".last.json")
+    lines_path = folder / (_name(symbol, cur["expiry"]) + ".jsonl")
+    prev = _state(read_json(state_path))
+    gap = (now - dt.datetime.fromisoformat(prev["polled"])).total_seconds() if prev else 0
+    if prev and gap < MIN_GAP_S:
+        return None
+    if prev and (gap > MAX_GAP_S or prev.get("source", "yahoo") != cur["source"]):
+        # a long pause, or a switch between live Schwab and 15-minute-old Yahoo: volumes don't line up
+        prev = {**prev, "contracts": cur["contracts"]} if lines_path.exists() else None
+    traded = diff(prev["contracts"], cur["contracts"]) if prev else {}
+    tick = None
+    if traded:
+        tick = {"t": cur["as_of"] or now.strftime("%H:%M:%S"), "spot": cur["spot"], "d": traded}
+        folder.mkdir(parents=True, exist_ok=True)
+        with lines_path.open("a") as f:
+            f.write(json.dumps(tick, separators=(",", ":")) + "\n")
+    since = prev["since"] if prev else (cur["as_of"] or now.strftime("%H:%M:%S"))
+    contracts = merged(prev["contracts"], cur["contracts"]) if prev else cur["contracts"]
+    write_json(state_path, {**cur, "contracts": contracts, "polled": now.isoformat(), "since": since})
+    return tick
+
+
+def _state(doc: object) -> Optional[dict]:
+    """A saved snapshot, or None if the file is missing or not in the shape record() writes."""
+    if not isinstance(doc, dict) or not isinstance(doc.get("contracts"), dict):
+        return None
+    try:
+        dt.datetime.fromisoformat(str(doc.get("polled")))
+    except ValueError:
+        return None
+    return {**doc, "since": doc.get("since")}
+
+
+def prune(today: dt.date) -> None:
+    """Drop day folders older than KEEP_DAYS."""
+    if not FLOW_DIR.exists():
+        return
+    cutoff = (today - dt.timedelta(days=KEEP_DAYS)).isoformat()
+    for folder in FLOW_DIR.iterdir():
+        if folder.is_dir() and DATE_RE.fullmatch(folder.name) and folder.name < cutoff:
+            shutil.rmtree(folder)
+
+
+# ---------------------------------------------------------------- the list of tickers you track
+
+def norm(symbol: object) -> str:
+    s = str(symbol or "").strip().upper().lstrip("$")
+    if not SYMBOL_RE.fullmatch(s):
+        raise FlowError("ticker must look like NVDA or BRK.B")
+    return s
+
+
+def tracked() -> list[dict]:
+    """[{"symbol", "expiry"}]; expiry None means the nearest expiration."""
+    doc = read_json(LIST_PATH) or {}
+    return [{"symbol": i["symbol"], "expiry": i.get("expiry")} for i in doc.get("symbols") or []
+            if isinstance(i, dict) and SYMBOL_RE.fullmatch(str(i.get("symbol", "")))]
+
+
+def _save(items: list[dict]) -> list[dict]:
+    write_json(LIST_PATH, {"symbols": items})
+    return items
+
+
+def add(symbol: object) -> list[dict]:
+    s, items = norm(symbol), tracked()
+    if any(i["symbol"] == s for i in items):
+        return items
+    if len(items) >= MAX_SYMBOLS:
+        raise FlowError("you can track %d tickers; remove one first" % MAX_SYMBOLS)
+    return _save(items + [{"symbol": s, "expiry": None}])
+
+
+def add_many(text: object) -> dict:
+    """Add every ticker in pasted text ("NVDA, TSLA spy"). Returns {"symbols", "added", "skipped": [{symbol, why}]}."""
+    words = [w for w in re.split(r"[\s,;]+", str(text or "")) if w]
+    if not words:
+        raise FlowError("type a ticker, or several separated by commas or spaces")
+    items, added, skipped = tracked(), [], []
+    for w in words[:MAX_PASTE]:
+        try:
+            sym = norm(w)
+        except FlowError:
+            skipped.append({"symbol": w.strip().upper()[:12], "why": "not a ticker"})
+            continue
+        if any(i["symbol"] == sym for i in items):
+            if sym not in added:
+                skipped.append({"symbol": sym, "why": "already tracked"})
+            continue
+        if len(items) >= MAX_SYMBOLS:
+            skipped.append({"symbol": sym, "why": "list is full (%d max)" % MAX_SYMBOLS})
+            continue
+        items = items + [{"symbol": sym, "expiry": None}]
+        added.append(sym)
+    if added:
+        _save(items)
+    return {"symbols": items, "added": added, "skipped": skipped}
+
+
+def remove(symbol: object) -> list[dict]:
+    s = norm(symbol)
+    return _save([i for i in tracked() if i["symbol"] != s])
+
+
+def set_expiry(symbol: object, expiry: Optional[int]) -> list[dict]:
+    s = norm(symbol)
+    if expiry is not None and not 0 < expiry < 2 ** 33:
+        raise FlowError("bad expiration")
+    return _save([{**i, "expiry": expiry} if i["symbol"] == s else i for i in tracked()])
+
+
+def wanted_expiry(item: dict, today: dt.date) -> Optional[int]:
+    """The expiration you picked, unless it has passed (then back to the nearest one)."""
+    exp = item.get("expiry")
+    if exp and dt.datetime.fromtimestamp(exp, dt.timezone.utc).date() >= today:
+        return exp
+    return None
+
+
+# ---------------------------------------------------------------- what the page shows
+
+def _secs(hms: str) -> int:
+    parts = [int(p) for p in hms.split(":")] + [0]
+    return parts[0] * 3600 + parts[1] * 60 + parts[2]
+
+
+def _side(buy: float, sell: float) -> dict:
+    return {"buy": buy, "sell": sell, "net": buy - sell, "ratio": round(buy / sell, 2) if sell else None}
+
+
+def view(ticks: list[dict], window_min: int, strikes: int, at: Optional[str] = None) -> dict:
+    """Totals, the strike ladder and the day's running net for one ticker's lines.
+    window_min 0 is the whole day since tracking began; `at` rewinds the clock."""
+    ticks = sorted(ticks, key=lambda t: _secs(t["t"]))
+    times = [t["t"] for t in ticks]
+    end = _secs(at) if at else (_secs(times[-1]) if times else 0)
+    start = end - window_min * 60 if window_min else -1
+    upto = [t for t in ticks if _secs(t["t"]) <= end]
+    chosen = [t for t in upto if _secs(t["t"]) > start]
+
+    sums: dict = {}
+    for t in chosen:
+        for k, (buy, sell) in t["d"].items():
+            b, s = sums.get(k, (0, 0))
+            sums[k] = (b + buy, s + sell)
+    totals = {side: _side(sum(v[0] for k, v in sums.items() if k[0] == letter),
+                          sum(v[1] for k, v in sums.items() if k[0] == letter))
+              for side, letter in (("call", "C"), ("put", "P"))}
+
+    spot = next((t["spot"] for t in reversed(upto) if t.get("spot")), None)
+    known = sorted({float(k[1:]) for t in ticks for k in t["d"] if KEY_RE.fullmatch(k)})
+    if spot is not None:
+        above, below = [x for x in known if x > spot], [x for x in known if x <= spot]
+        known = below[-strikes:] + above[:strikes]
+    rows = [{"strike": x, "call": list(sums.get(key("call", x), (0, 0))),
+             "put": list(sums.get(key("put", x), (0, 0)))} for x in reversed(known)]
+
+    series, call_net, put_net = [], 0, 0
+    for t in ticks:
+        call_net += sum(b - s for k, (b, s) in t["d"].items() if k[0] == "C")
+        put_net += sum(b - s for k, (b, s) in t["d"].items() if k[0] == "P")
+        series.append({"t": t["t"], "call": call_net, "put": put_net})
+    return {"updated": upto[-1]["t"] if upto else None, "spot": spot, "window": window_min, "totals": totals,
+            "rows": rows, "series": series, "times": times, "empty": not chosen}
+
+
+def dates_for(symbol: str) -> list[str]:
+    """Days with recorded flow for this ticker, newest first."""
+    if not FLOW_DIR.exists():
+        return []
+    return sorted((d.name for d in FLOW_DIR.iterdir()
+                   if d.is_dir() and DATE_RE.fullmatch(d.name) and any(d.glob(symbol + "-*.last.json"))), reverse=True)
+
+
+def _expiry_on(folder: Path, symbol: str, wanted: Optional[int]) -> Optional[int]:
+    """The expiration recorded that day: the one you picked if it's there, else the nearest."""
+    have = sorted(int(p.name[len(symbol) + 1:-len(".last.json")]) for p in folder.glob(symbol + "-*.last.json"))
+    if not have:
+        return None
+    return wanted if wanted in have else have[0]
+
+
+def page(symbol: Optional[str], window_min: int, strikes: int, at: Optional[str], date: Optional[str],
+         now: dt.datetime) -> dict:
+    """Everything the Flow page needs for one ticker (the first tracked one when none is named)."""
+    if window_min not in WINDOWS or not 1 <= strikes <= MAX_STRIKES:
+        raise FlowError("bad window or strike count")
+    if (at and not TIME_RE.fullmatch(at)) or (date and not DATE_RE.fullmatch(date)):
+        raise FlowError("bad time or date")
+    items = tracked()
+    out = {"symbols": items, "market_open": collecting(now), "windows": list(WINDOWS), "schwab": schwab.status()}
+    if not items:
+        return out
+    item = next((i for i in items if i["symbol"] == norm(symbol)), None) if symbol else items[0]
+    if not item:
+        raise FlowError("%s is not on your flow list" % norm(symbol))
+    days = dates_for(item["symbol"])
+    day = date if date in days else (days[0] if days else None)
+    body = {"symbol": item["symbol"], "dates": days, "date": day, "picked_expiry": item["expiry"]}
+    if day:
+        folder = _day_dir(day)
+        expiry = _expiry_on(folder, item["symbol"], wanted_expiry(item, now.date()))
+        state = read_json(folder / (_name(item["symbol"], expiry) + ".last.json")) or {}
+        ticks = read_ticks(folder / (_name(item["symbol"], expiry) + ".jsonl"))
+        body = {**body, **view(ticks, window_min, strikes, at), "expiry": expiry,
+                "expirations": state.get("expirations") or [], "polled": state.get("polled"),
+                "since": state.get("since"), "source": state.get("source") or "yahoo"}
+        if body["spot"] is None:
+            body = {**body, "spot": state.get("spot")}
+    return {**out, "view": body}
+
+
+# ---------------------------------------------------------------- the collector
+
+def fetch_chain(symbol: str, expiry: Optional[int], max_age_s: int) -> dict:
+    """Live from Schwab while you're signed in there; otherwise Yahoo (about 15 minutes behind).
+    A Schwab outage is an error to retry, not a reason to mix in delayed numbers."""
+    if schwab.live():
+        try:
+            return schwab.chain(symbol, expiry)
+        except schwab.SignInNeeded:
+            pass   # the page shows the sign-in banner from schwab.status()
+    return optchain.chain(symbol, expiry, max_age_s)
+
+
+def collecting(now: dt.datetime) -> bool:
+    """Weekdays 9:30 to 4:20 New York (holidays just record nothing)."""
+    return now.weekday() < 5 and OPEN_MIN <= now.hour * 60 + now.minute < CLOSE_MIN
+
+
+class Collector:
+    """Polls every tracked ticker during market hours: every 20 seconds on Schwab, once a minute on Yahoo. `errors` holds the last failure per
+    ticker so the page can show it instead of going quietly stale."""
+
+    def __init__(self, fetch: Callable[..., dict] = fetch_chain,
+                 now: Callable[[], dt.datetime] = clock.now_ny) -> None:
+        self._fetch, self._now = fetch, now
+        self._lock = threading.Lock()
+        self._wake = threading.Event()
+        self.errors: dict = {}
+
+    def poll(self, only: Optional[str] = None) -> list[dict]:
+        """One pass. Returns [{"symbol", "tick"}] for tickers that had trades. One ticker failing, for
+        any reason, is logged and shown on the page; it never stops the others or the collector."""
+        wrote = []
+        for item in tracked():
+            s = item["symbol"]
+            if only and s != only:
+                continue
+            with self._lock:   # per ticker, so adding one on the page never waits for a whole pass
+                now = self._now()
+                try:
+                    chain = self._fetch(s, wanted_expiry(item, now.date()), CHAIN_MAX_AGE_S)
+                    tick = record(s, chain, now)
+                    self.errors = {k: v for k, v in self.errors.items() if k != s}
+                    if tick:
+                        wrote.append({"symbol": s, "tick": tick})
+                except Exception as e:  # noqa: BLE001 - a bad Yahoo reply must not kill the collector thread
+                    log.warning("flow: reading %s failed: %r", s, e)
+                    self.errors = {**self.errors, s: str(e) or type(e).__name__}
+        return wrote
+
+    def wake(self) -> None:
+        self._wake.set()
+
+    def run(self, stop: threading.Event, on_poll: Optional[Callable[[list[dict]], None]] = None) -> None:
+        pruned = None
+        while not stop.is_set():
+            woken = self._wake.is_set()
+            self._wake.clear()
+            try:
+                today = self._now().date()
+                if pruned != today:
+                    prune(today)
+                    pruned = today
+                if woken or collecting(self._now()):
+                    wrote = self.poll()
+                    if on_poll:
+                        on_poll(wrote)
+            except Exception as e:  # noqa: BLE001 - keep collecting; the next minute may work
+                log.warning("flow: collector pass failed: %r", e)
+            self._wake.wait(LIVE_POLL_S if schwab.live() else POLL_S)
+
+    def start(self) -> threading.Event:
+        stop = threading.Event()
+        threading.Thread(target=self.run, args=(stop,), daemon=True).start()
+        return stop
