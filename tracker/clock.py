@@ -24,12 +24,17 @@ def _minutes(hhmm: str) -> int:
 
 def window_state(now: dt.datetime, config: dict) -> tuple[str, str]:
     """(state, sentence). States: weekend, pre-open, no-trade, open, closing, closed."""
+    from tracker import events
     if now.weekday() >= 5:
         return "weekend", "Weekend: the market is closed."
+    day = now.date().isoformat()
+    if events.closed_all_day(day):
+        return "closed", "Market holiday: the market is closed today."
     m = now.hour * 60 + now.minute
+    close = events.close_time(day)
     start = config.get("no_entries_before") or OPEN
-    end = config.get("no_entries_after") or CLOSE
-    flat = config.get("flat_by") or CLOSE
+    end = min(config.get("no_entries_after") or close, events.flat_by(day, close))
+    flat = events.flat_by(day, config.get("flat_by") or close)
     if m < _minutes(OPEN):
         return "pre-open", "Before the open. Entries allowed from %s." % start
     if m < _minutes(start):
@@ -38,8 +43,9 @@ def window_state(now: dt.datetime, config: dict) -> tuple[str, str]:
                             "Plans before then are analysis only." % (start, left))
     if m < _minutes(end):
         return "open", "Entry window open until %s. Flat by %s." % (end, flat)
-    if m < _minutes(CLOSE):
-        return "closing", "No new entries after %s. Close anything open by %s." % (end, flat)
+    if m < _minutes(close):
+        return "closing", "No new entries after %s. Close anything open by %s%s." % (
+            end, flat, " (early close today)" if close != CLOSE else "")
     return "closed", "After the close."
 
 

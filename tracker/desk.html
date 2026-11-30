@@ -157,6 +157,37 @@ canvas.cndl{width:100%;height:250px;display:block;background:var(--panel2);borde
 .toast b{display:block}
 .toast span{color:var(--muted);font-size:12px}
 .embedded .back{display:none}
+.pill.blink{animation:blink 1.2s infinite}
+.pill.ev{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 45%,transparent);max-width:420px;overflow:hidden;text-overflow:ellipsis}
+.col-main{display:flex;flex-direction:column;gap:12px;min-width:0}
+.helds{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(440px,100%),1fr));gap:12px}
+.hd{background:var(--panel);border:1px solid var(--hold);border-radius:12px;padding:11px 12px;display:flex;flex-direction:column;gap:7px}
+.hd-up{box-shadow:0 0 18px color-mix(in srgb,var(--buy) 18%,transparent)}.hd-stop{border-color:var(--sell);box-shadow:0 0 0 1px var(--sell)}
+.hd-h{display:flex;align-items:center;gap:8px}.hd-h b{font:800 16px var(--mono)}
+.hd-pnl{margin-left:auto;font:800 16px var(--mono)}
+.hd-row{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted)}.hd-row i{font-style:normal;color:var(--dim)}
+.hd-bar,.cd-bar{display:block;height:6px;border-radius:3px;background:var(--panel2);overflow:hidden}
+.hd-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--hold),var(--buy));transition:width .5s ease}
+.hd-next{font-size:12px;color:var(--muted)}
+.hd-alert{font:700 12.5px var(--sans);color:#1b0005;background:var(--sell);border-radius:7px;padding:5px 9px;animation:blink 1.4s infinite}
+.hd-alert.ok{background:var(--buy);color:#00180d}
+.hd-act{display:flex;gap:8px}.ghost{background:transparent;color:var(--muted)}
+.cd{display:flex;align-items:center;gap:8px;font:11px var(--mono);color:var(--muted)}.cd .cd-bar{flex:1;height:4px}
+.cd-bar i{display:block;height:100%;background:var(--cross);transition:width 1s linear}
+.cxs{display:flex;flex-wrap:wrap;gap:5px}
+.cx{font:10.5px var(--mono);color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:1px 6px}
+.cx-hot{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 50%,transparent)}.cx-cold{color:var(--dim)}
+.cx-up{color:var(--buy)}.cx-down{color:var(--sell)}.cx-warn{color:var(--warn)}
+.ox-meta{font-size:11px;color:var(--muted);margin-top:2px}.ox-wide{color:var(--warn);font-weight:700}
+.ox-bought,.ag-skip{align-self:flex-start;font-size:11px;padding:3px 9px;margin-top:4px}
+.ag-skip{color:var(--muted)}
+#dxForm{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:16px 18px;width:min(380px,92vw)}
+#dxForm::backdrop{background:rgba(0,0,0,.6)}
+#dxForm h2{font:800 15px var(--mono);margin:0 0 10px}
+#dxForm label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);margin:0 0 10px}
+#dxForm input{font:600 14px var(--mono);color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:7px 9px}
+#dxForm .small{font-size:11.5px;color:var(--dim)}.dx-err{color:var(--sell);font-size:12px;min-height:1em;margin:0}
+.dx-btns{display:flex;justify-content:flex-end;gap:8px}button.primary{background:var(--hold);color:#04101e;border-color:var(--hold)}
 .demo-tag{font:800 11px var(--mono);letter-spacing:.1em;color:#1b1000;background:var(--warn);border-radius:6px;padding:3px 8px}
 </style>
 </head>
@@ -167,6 +198,8 @@ canvas.cndl{width:100%;height:250px;display:block;background:var(--panel2);borde
   <span class="pill" id="phase">—</span>
   <span class="pill" id="stream">—</span>
   <span class="pill" id="lock" hidden></span>
+  <span class="pill ev" id="events" hidden></span>
+  <span class="pill warn" id="delayed" hidden></span>
   <span class="demo-tag" id="demoTag" hidden>DEMO · MADE-UP PRICES</span>
   <span class="spacer"></span>
   <span class="bar-close" id="barClose"></span>
@@ -176,12 +209,18 @@ canvas.cndl{width:100%;height:250px;display:block;background:var(--panel2);borde
 </header>
 <div class="tape" aria-hidden="true"><div class="tape-in" id="tape"></div></div>
 <main class="floor">
+  <div class="col-main">
+  <section class="helds" id="held" aria-label="Options you hold" hidden></section>
   <section class="agents" id="agents" aria-label="One agent per stock"></section>
+  </div>
   <aside class="feed" aria-live="polite"><h2>ALERT FEED</h2><div id="feed"><div class="empty">No alerts yet today.</div></div></aside>
 </main>
 <div class="toasts" id="toasts"></div>
 <div class="take" id="take" hidden></div>
+<dialog id="dxForm" aria-label="Record a trade"></dialog>
+<script nonce="__NONCE__">window.TT_TOKEN = "__TOKEN__";</script>
 <script nonce="__NONCE__" src="/static/candles.js"></script>
+<script nonce="__NONCE__" src="/static/deskextra.js"></script>
 <script nonce="__NONCE__" src="/static/deskopts.js"></script>
 <script nonce="__NONCE__" src="/static/desk.js"></script>
 </body>

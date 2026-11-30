@@ -37,10 +37,19 @@
     $("clock").textContent = s.now.slice(11) + " ET";
     const [ph, cls] = phase(p);
     $("phase").textContent = ph; $("phase").className = "pill " + cls;
-    const st = (s.stream || {}).state || "off";
+    const st = (s.stream || {}).state || "off", h = s.health || {};
     const label = {live: "● STREAM LIVE", down: "RECONNECTING…", closed: "STREAM SLEEPING", starting: "STARTING…", demo: "● DEMO STREAM"}[st] || "LIVE ALERTS OFF";
-    $("stream").textContent = label + (st === "live" ? " · " + ((s.stream.symbols || []).length) + " STOCKS" : "");
-    $("stream").className = "pill " + (st === "live" || st === "demo" ? "ok" : st === "down" ? "bad" : "");
+    const stale = st === "live" && h.level === "stale";
+    $("stream").textContent = stale ? `● NO PRICES ${h.age_s == null ? "YET" : h.age_s + "s"}` : label + (st === "live" ? " · " + ((s.stream.symbols || []).length) + " STOCKS" : "");
+    $("stream").className = "pill " + (stale || st === "down" ? "bad blink" : st === "live" || st === "demo" ? "ok" : "");
+    $("stream").title = h.line || "";
+    $("events").hidden = !(s.events || []).length;
+    $("events").textContent = (s.events || []).map((e) => "⚑ " + e.label).join(" · ");
+    $("events").title = (s.events || []).map((e) => e.why).join(" ");
+    const y = s.yahoo || {};
+    $("delayed").hidden = !y.cooling;
+    $("delayed").textContent = y.cooling ? `DATA DELAYED · retry in ${y.seconds_left}s` : "";
+    $("delayed").title = y.cooling ? "Yahoo asked us to slow down (" + (y.reason || "busy") + "). Charts and option prices are older than usual." : "";
     $("lock").hidden = !s.locked; $("lock").textContent = "LOCKED TODAY"; $("lock").className = "pill bad";
     $("lock").title = s.locked || "";
     const left = BAR_S - ((p.m * 60 + p.s) % BAR_S);
@@ -117,8 +126,14 @@
         <span class="p num">${money(a.price)}</span><span class="c num ${ch > 0 ? "up" : ch < 0 ? "down" : ""}">${pct(ch)}</span>
         <span class="ag-state">${esc(shown)}</span></div>
       <div class="think"><span>${esc(thought(a, left))}</span><span class="age">${age == null ? "no ticks yet" : age < 2 ? "live" : age + "s ago"}</span></div>
+      ${countdown(left)}${DeskExtra.chips(a.symbol)}
       <canvas class="cndl" data-i="${i}"></canvas>
-      ${planChips(a, pl)}${distance(a, pl)}${DeskOpts.html(a)}</article>`;
+      ${planChips(a, pl)}${distance(a, pl)}${DeskExtra.skipButton(a, shown)}${DeskOpts.html(a)}</article>`;
+  }
+  function countdown(left) {
+    if (left == null || !snap || !/ENTRY|OPEN|NO NEW/.test($("phase").textContent)) return "";
+    const pctLeft = Math.round((1 - left / BAR_S) * 100);
+    return `<div class="cd" title="Signals only count on the 5-minute close"><span>5-min close in <b class="num">${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}</b></span><i class="cd-bar"><i style="width:${pctLeft}%"></i></i></div>`;
   }
 
   // ---------------------------------------------------------------- candles
@@ -223,7 +238,16 @@
     queue.shift(); showTake();
   }
   $("take").addEventListener("click", (e) => { if (e.target.id === "takeOk") dismiss(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("take").hidden) dismiss(); });
+  function keys(key) {
+    if (key === "Escape") { const d = document.querySelector("dialog[open]"); if (d) d.close(); else if (!$("take").hidden) dismiss(); }
+    else if (key === "1") setTf(900);
+    else if (key === "5") setTf(300);
+  }
+  window.DeskKeys = keys;   // the tracker page forwards 1 / 5 / Esc when the desk tab is showing
+  document.addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+    if (["Escape", "1", "5"].includes(e.key)) { keys(e.key); e.preventDefault(); }
+  });
 
   function newAlerts(alerts) {
     if (seen === null) { seen = new Set(alerts.map((a) => a.id)); return new Set(); }  // don't replay old alerts on load
@@ -256,6 +280,7 @@
         ? `<div class="banner">Market closed: these are the last session's candles. Live candles, triggers and alerts start on their own at 9:30 ET (pre-market candles from 4:00). Press <b>▶ Demo</b> to see a made-up session.</div>` : "";
       box.innerHTML = note + agents.map((a, i) => card(a, i, left, s.epoch)).join("");
       refreshCandles(agents, s.epoch);
+      if (!demo) DeskExtra.context(agents.map((a) => a.symbol));
       if (!demo) DeskOpts.refresh(agents.filter((a) => a.role !== "held").map((a) => a.symbol), () => { if (snap && !demo) render(snap); });
       drawCharts(box, agents, s);
     }
@@ -388,6 +413,7 @@
   $("demoBtn").addEventListener("click", () => demo ? stopDemo() : startDemo());
 
   window.addEventListener("resize", () => { if (snap) render(snap); });
+  DeskExtra.start(() => { if (snap && !demo) render(snap); });
   poll();
   setInterval(poll, POLL_MS);
 })();

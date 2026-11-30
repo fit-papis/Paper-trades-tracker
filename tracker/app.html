@@ -48,7 +48,36 @@ body.practice .practicebar{display:flex}body.practice .top{background:var(--soft
 .views a[aria-current="page"]{background:var(--card);color:var(--ink);box-shadow:var(--shadow);outline:1px solid var(--line)}
 .views a:focus-visible{outline:2px solid var(--accent)}
 .views .live-dot{width:8px;height:8px;border-radius:50%;background:var(--mid)}
-.views .live-dot.on{background:var(--sell);box-shadow:0 0 0 3px color-mix(in srgb,var(--sell) 25%,transparent)}
+.views .live-dot.on{background:var(--buy);box-shadow:0 0 0 3px color-mix(in srgb,var(--buy) 25%,transparent)}
+.views .live-dot.bad{background:var(--sell);box-shadow:0 0 0 3px color-mix(in srgb,var(--sell) 30%,transparent);animation:dotpulse 1.2s ease-in-out infinite}
+@keyframes dotpulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--sell) 10%,transparent)}}
+/* ---------- Today strip */
+.today{padding:0 16px 8px;font-size:12.5px}
+body:not(.v-tracker) .today{display:none}
+.ts-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ts-item{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;border:1px solid var(--line);background:var(--card)}
+.ts-item b{font-weight:650;color:var(--muted)}
+.ts-item.ok b{color:var(--buy)}.ts-item.warn{border-color:var(--warn)}.ts-item.warn b{color:var(--warn)}
+.ts-item.bad{border-color:var(--sell);background:color-mix(in srgb,var(--sell) 10%,var(--card))}.ts-item.bad b{color:var(--sell)}
+.ts-item.muted{color:var(--muted)}
+.ts-bar{display:inline-block;width:46px;height:5px;border-radius:3px;background:var(--line);overflow:hidden}
+.ts-bar i{display:block;height:100%;background:currentColor;opacity:.7;transition:width .4s ease}
+.ts-banner{margin:0 0 6px;padding:6px 10px;border-radius:9px;background:color-mix(in srgb,var(--warn) 14%,var(--card));border:1px solid var(--warn)}
+.ts-banner.closed{background:color-mix(in srgb,var(--sell) 12%,var(--card));border-color:var(--sell)}
+.ts-btn{padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:12px;cursor:pointer;text-decoration:none}
+.ts-btn:hover{border-color:var(--accent)}
+.themebtn{font-size:12px;padding:4px 10px}
+#insDlg{width:min(760px,94vw);padding:16px 20px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink)}
+#insDlg::backdrop{background:rgba(0,0,0,.45)}
+.ins-body p{margin:8px 0}
+#insDlg .dlg-head{display:flex;justify-content:space-between;align-items:center}
+#insDlg h3{margin:14px 0 6px;font-size:13px}
+table.ins{width:100%;border-collapse:collapse;font-size:12.5px}
+table.ins th,table.ins td{padding:4px 8px;border-bottom:1px solid var(--line);text-align:right}
+table.ins th:first-child,table.ins td:first-child{text-align:left}
+.ins .neg{color:var(--sell)}.ins .pos{color:var(--buy)}
+.skips{padding-left:18px;font-size:12.5px}
+@media (max-width:700px){.ts-item{font-size:11.5px}.ts-bar{display:none}}
 .views .vbadge{min-width:18px;height:18px;padding:0 5px;border-radius:9px;font-size:11px;line-height:18px;text-align:center;color:var(--on-solid);background:var(--accent)}
 .views .vbadge.buy{background:var(--buy)}.views .vbadge.sell{background:var(--sell)}
 body:not(.v-tracker) .app,body:not(.v-tracker) .mode,body:not(.v-tracker) .practicebar{display:none!important}
@@ -273,6 +302,7 @@ button.danger{color:var(--sell)}
     <button id="pBack">−5 min</button><button class="primary" id="pNext">+5 min &amp; check</button>
     <button id="pReset" title="Start practice over from your real rules and today's scan">Reset practice</button>
   </div>
+  <div class="today" id="todayStrip" aria-label="Today"></div>
 </header>
 
 <main class="app">
@@ -425,6 +455,7 @@ button.danger{color:var(--sell)}
 <script nonce="__NONCE__" src="/static/options.js"></script>
 <script nonce="__NONCE__" src="/static/news.js"></script>
 <script nonce="__NONCE__" src="/static/flow.js"></script>
+<script nonce="__NONCE__" src="/static/today.js"></script>
 <script nonce="__NONCE__">
 "use strict";
 const TOKEN = "__TOKEN__";
@@ -887,9 +918,10 @@ async function pollLive(){   // stream dot + a badge for BUY/SELL alerts you hav
   if (document.visibilityState !== "visible") return;
   let s;
   try { s = await (await fetch("/api/live", {cache:"no-store"})).json(); } catch (e) { return; }
-  const st = (s.stream || {}).state;
-  $("liveDot").classList.toggle("on", st === "live");
-  $("liveDot").title = st === "live" ? "Live stream on" : "Live stream " + (st || "off");
+  const st = (s.stream || {}).state, h = s.health || {};
+  $("liveDot").classList.toggle("on", h.level === "ok");
+  $("liveDot").classList.toggle("bad", h.level === "stale" || h.level === "down");
+  $("liveDot").title = h.line || (st === "live" ? "Live stream on" : "Live stream " + (st || "off"));
   const alerts = s.alerts || [];
   if (liveSeen === null) { liveSeen = new Set(alerts.map(a => a.id)); return; }
   alerts.forEach(a => {
@@ -1117,6 +1149,10 @@ $("sigAlerts").checked = store.get("sigAlerts", true);
 showSide(store.get("side", "output"));
 showView(viewFromHash());
 window.addEventListener("hashchange", () => showView(viewFromHash()));
+TodayStrip.mount($("todayStrip"), {
+  nowQuery, view: () => view, toast,
+  toDesk(key){ const f = document.querySelector("#view-desk iframe"); try { f && f.contentWindow.DeskKeys && f.contentWindow.DeskKeys(key); } catch (e) { /* not loaded yet */ } },
+});
 pollLive();
 setInterval(pollLive, LIVE_POLL_MS);
 setInterval(tickClock, 1000);
