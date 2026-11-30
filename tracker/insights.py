@@ -47,10 +47,11 @@ def side_of(t: dict) -> str:
 def breakdown(trades: list[dict]) -> dict:
     """Win rate, average and total P&L for each slice."""
     rows = _ordered(trades)
-    by_side, by_time, by_num = defaultdict(list), defaultdict(list), defaultdict(list)
+    by_side, by_time, by_num, by_grade = defaultdict(list), defaultdict(list), defaultdict(list), defaultdict(list)
     count_today: dict = defaultdict(int)
     for t in rows:
         by_side[side_of(t)].append(t)
+        by_grade[str(t.get("grade") or "not graded").upper() if t.get("grade") else "not graded"].append(t)
         by_time[journal.bucket_of(journal.minutes_after_open(t.get("entry_time")))].append(t)
         count_today[t.get("date")] += 1
         n = count_today[t.get("date")]
@@ -60,6 +61,8 @@ def breakdown(trades: list[dict]) -> dict:
             "by_side": [{"slice": k, **_summary(by_side[k])} for k in (*SIDES, "not marked") if by_side.get(k)],
             "by_time": [{"slice": k, **_summary(by_time[k])} for k in order if by_time.get(k)],
             "by_number": [{"slice": k, **_summary(v)} for k, v in sorted(by_num.items())],
+            "by_grade": [{"slice": k if k == "not graded" else "grade " + k, **_summary(by_grade[k])}
+                         for k in ("A", "B", "C", "not graded") if by_grade.get(k)],
             **streaks(rows), **drawdown(rows)}
 
 

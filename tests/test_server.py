@@ -97,7 +97,7 @@ class MonitorArgsTests(unittest.TestCase):
                 server.build_args("option_order", {"symbol": "SOFI", **bad})
 
     def test_only_whitelisted_static_files(self):
-        self.assertEqual(set(server.STATIC), {"board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js"})
+        self.assertEqual(set(server.STATIC), {"board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js"})
 
 
 if __name__ == "__main__":

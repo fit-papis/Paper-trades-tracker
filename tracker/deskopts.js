@@ -75,6 +75,21 @@
     return `<div class="ox-meta num">${bits.join(" · ")}</div>`;
   }
 
+  /** How many contracts your max cost and max loss allow at this buy price with the % stop. */
+  function count(buy, sl, lim) {
+    if (buy == null || !lim || !lim.max_order) return null;
+    const each = buy * 100, byCash = Math.floor((lim.max_order + 0.005) / each);
+    const byLoss = lim.max_loss ? Math.floor((lim.max_loss + 0.005) / (each * sl / 100)) : byCash;
+    const n = Math.max(0, Math.min(byCash, byLoss));
+    return {n, cost: n * each, risk: n * each * sl / 100, cap: byLoss < byCash ? "loss" : "cost"};
+  }
+  function countLine(c, lim) {
+    if (!c) return "";
+    if (!c.n) return `<div class="ox-qty off">0 contracts fit: one costs more than your $${lim.max_order.toFixed(0)} cap</div>`;
+    return `<div class="ox-qty" title="Capped by your max ${c.cap === "loss" ? "loss of $" + lim.max_loss.toFixed(0) + " a trade" : "cost of $" + lim.max_order.toFixed(0) + " a trade"}">` +
+      `Buy <b class="num">${c.n}</b> contract${c.n > 1 ? "s" : ""} · cost <b class="num">$${c.cost.toFixed(0)}</b> · lose <b class="num">$${c.risk.toFixed(0)}</b> at the stop</div>`;
+  }
+
   function row(sym, o, cfg) {
     const head = `<span class="ox-k">${cfg.arrow} ${cfg.name}</span>`;
     if (!o || !o.contract) {
@@ -88,9 +103,11 @@
       <div class="ox-top">${head}<b class="ox-c">${esc(label(o, sym))}</b><span class="ox-st">${esc(cfg.state)}</span>
         <span class="ox-now">≈ ${money(s.now)} now</span></div>
       <div class="ox-trig">${esc(trig)}${cfg.fired || cfg.trigger == null ? "" : " · buy price is the estimate at the trigger"}</div>
+      ${countLine(count(s.buy, s.sl, cfg.limits), cfg.limits)}
       <div class="plan">${chip("pc-limit", "BUY LIMIT ≤", s.buy)}${chip("pc-sell", `SELL (+${s.tp}%)`, s.sell, o.trail_pct ? `half · trail ${o.trail_pct}%` : "")}${chip("pc-stop", `STOP (−${s.sl}%)`, s.stop)}</div>
       ${s.steps.length ? `<div class="ox-trig">then sell ¼ more at ${s.steps.map((r) => `<b class="num">${money(r.px)}</b> (+${r.pct}%)`).join(" · ")}</div>` : ""}
-      ${meta(o)}${window.DeskExtra && !demoOn ? DeskExtra.boughtButton(sym, o, s.now, cfg.stockNow, label(o, sym)) : ""}</div>`;
+      ${meta(o)}${window.DeskExtra && !demoOn ? DeskExtra.boughtButton(sym, o, s.now, cfg.stockNow, label(o, sym)) +
+        `<button class="ox-cmp" data-strikes="${esc(sym)}" data-kind="${esc(o.kind)}">Compare strikes</button>` : ""}</div>`;
   }
 
   /** The options box for one Live Desk card (stock cards you're watching; held stocks keep their stock plan). */
@@ -106,14 +123,14 @@
     const exp = o.expiry ? `expires ${o.expiry.slice(5).replace("-", "/")} (${o.dte}d)` : "";
     return `<div class="ox"><div class="ox-h">OPTIONS <span>${esc(exp)}</span>
         <span class="ox-src">${live ? "Yahoo quote" : "last trade (no live bid/ask)"}, read ${age < 1 ? "just now" : age + " min ago"} · ≈ = estimated from the stock</span></div>
-      ${row(a.symbol, d.call, {name: "CALL", arrow: "▲", cls: "call", op: "over", trigger: a.level, stockNow: a.price,
+      ${row(a.symbol, d.call, {limits: d.limits, name: "CALL", arrow: "▲", cls: "call", op: "over", trigger: a.level, stockNow: a.price,
         fired: a.state === "BUY" || a.state === "CHASE", state: a.state === "BUY" ? "BUY CALL" : a.state === "CROSSING" ? "CROSSING" : "WATCHING"})}
-      ${row(a.symbol, d.put, {name: "PUT", arrow: "▼", cls: "put", op: "under", trigger: a.put_level, stockNow: a.price,
+      ${row(a.symbol, d.put, {limits: d.limits, name: "PUT", arrow: "▼", cls: "put", op: "under", trigger: a.put_level, stockNow: a.price,
         fired: a.put_state === "BUY PUT", state: a.put_state || "WATCHING"})}</div>`;
   }
 
   function demo(sym, card) { demoOn = true; by[sym] = {data: card, at: Date.now(), err: ""}; }
   function clear() { demoOn = false; Object.keys(by).forEach((k) => delete by[k]); }
 
-  window.DeskOpts = {html, refresh, priceAt, side, demo, clear};
+  window.DeskOpts = {html, refresh, priceAt, side, count, demo, clear};
 })();

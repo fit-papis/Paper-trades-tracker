@@ -12,7 +12,7 @@ Education and tooling, not financial advice. Most day traders lose money; these 
 Needs Python 3 and macOS (alerts use macOS notifications). Free data from Yahoo; no account keys needed.
 
 ```bash
-git clone git@github.com:vish-labs-trading/trader-tracker.git && cd trader-tracker
+git clone https://github.com/vish-labs-trading/trader-tracker.git && cd trader-tracker
 cp -R skills/trader-* ~/.claude/skills/          # the 11 trader skills the app runs
 mkdir -p trader && cp examples/trader/*.json trader/   # then edit trader/config.json: your budget and limits
 pip3 install --require-hashes -r requirements.txt   # live price stream for the Live Desk (hash-checked)
@@ -137,6 +137,29 @@ the key, the last backup, the package check, recent warnings and the change log.
 and, once a month, checks its package against osv.dev. `"notify_privacy": true` in `trader/tracker.json` leaves tickers and
 prices out of notifications.
 
+**What kind of day it is.** Two more chips on each card: **15m ▲ up / ▼ down** (the last finished 15-minute close against
+its 20-bar average: a call wants it up, a put wants it down) and, after 10:30, **TREND DAY**, **normal day** or **CHOP DAY ·
+skip or size down** (the first hour's range against the last few days', and how many times price crossed VWAP). A stock
+trading at 2× its usual volume or more gets a **VOLUME SPIKE** chip and is listed at the top of the desk next to the **sector
+board** (12 sector funds against SPY today, strongest first, read every 2 minutes from `/api/sectors`).
+
+**Spoken alerts.** BUY CALL, BUY PUT, SELL and "don't chase" are also said out loud with the Mac's built-in voice ("N V D A,
+buy call"). Turn it off with `"speak_alerts": false` in `trader/tracker.json`; with `notify_privacy` on it says "a stock".
+
+**Focus mode.** While you hold an option the desk shows only that stock (its chart, stop and next sell step) and hides the
+other cards, the feed and the tape. **Show all stocks** in the header turns it off (remembered in this browser).
+
+**Strike chooser.** **Compare strikes** under an option row puts three contracts side by side, delta about 0.35, 0.50 and
+0.65: price, how many contracts fit your $1,000 and the % stop, cost and loss at the stop, what a 1% stock move earns (before
+time decay), spread and open contracts. Lower delta is cheaper and buys more contracts, but needs a bigger move.
+
+**Contract count.** Every option row says how many contracts to buy within your max cost and max loss, the cost, and the
+loss at the −15% stop, or warns when not even one fits.
+
+**Morning brief.** The **Morning brief** button on the tracker (highlighted from 4:00 to 11:00) shows today's market events,
+your rules for the day, and each board stock's pre-market gap and range with yesterday's high, low and close, biggest gap
+first (`/api/brief`).
+
 ## Habits: what lasting traders do
 
 `python3 track.py habits` (and the Live board card) scores eight habits from your journal: expectancy, risk a trade
@@ -165,6 +188,25 @@ turns LSE off. Things to know about LSE's bars: volume is about a third of the c
 ratios, wrong for fixed volume filters, so the scanner stays on Yahoo), about 1-3% of bars have a stray high or low
 Yahoo filters out, and its own daily candle includes after-hours, so daily bars are built from 9:30-16:00 bars.
 News, SEC filings, Pelosi trades and the options chain still come from where they did.
+
+**Cool-down and give-back lock.** After a losing trade, no new entry for 15 minutes (`cooldown_after_loss_min`); the desk
+shows **COOL-DOWN · until 10:47**. Once you were up $150 or more on the day (`giveback_lock_peak_usd`) and gave back half of
+it (`giveback_lock_share`), the day locks: keep what's left.
+
+**Reason before, grade after.** **I bought this** asks for one line on why (the setup), **I sold some** asks for a grade:
+A followed the plan, B mostly, C broke a rule. When the last contract is sold the trade goes into your journal by itself
+(with the reason and grade), so the limits, cool-down and give-back lock count Robinhood trades too. From the terminal:
+`journal add … --why "ORB over 182" --grade A`, `journal grade <id> B`, `journal list`.
+
+**My results charts.** A P&L calendar (each weekday tinted by how much you made or lost) and the running total with every
+drawdown shaded, plus results by grade. **Setups tested** runs the opening-range breakout against a VWAP reclaim (two closes
+under VWAP, then one back over; the mirror for puts) on about 60 days of 5-minute bars for your watchlist, with your entry
+window, chase limit and option exits. The option's move is an estimate (stock move × 25, `setup_test_leverage`), so use it to
+compare the two setups, not as a forecast. Terminal: `python3 track.py setups [--symbols SPY,QQQ] [--leverage 25]`.
+
+**Friday review.** **Week review** (highlighted on Fridays, or `python3 track.py review`): the week's P&L and win rate, best
+and worst trades with their reasons, rules broken (entered outside 10:00-15:30, chased over 1%, stop slipped, graded C, over
+3 trades a day), skips that cost you, and one thing to repeat next week.
 
 ## Your rules (`trader/config.json`)
 
@@ -221,7 +263,9 @@ doesn't trade options). A handful of good calls can be luck: look for 20+ before
 Terminal version: `python3 track.py account paste @example_copier --posted "2026-10-27 09:41" --text 'Starter in $NVDA @ 218.5, stop 214'`
 then `python3 track.py account score`.
 
-## His daily levels (@example_trader)
+## Daily levels from an account you follow
+
+Set the account once in `trader/tracker.json`: `"callouts_handle": "@their_handle"` (or pass `--handle`).
 
 He posts the day's levels in shorthand. Paste them as they are: in the app click **📣 His levels**, or in Terminal
 `python3 track.py callouts paste < posts.txt` (`--dry-run` previews, `--replace` replaces today's set).
@@ -398,3 +442,7 @@ Without this, flow comes from Yahoo and runs about 15 minutes behind. With it, t
 3. `python3 track.py schwab login`: sign in on Schwab's page, then copy the address of the page that fails to load (`https://127.0.0.1/?code=...`) and paste it into the terminal.
 
 Schwab makes you repeat step 3 every 7 days. When the sign-in runs out the Flow page says so and falls back to Yahoo. `python3 track.py schwab status` shows how many days are left. The buy/sell split is still an estimate from the bid and ask.
+
+## License
+
+MIT (see `LICENSE`). Provided as is, with no warranty. Not financial advice: you are responsible for every trade you make.

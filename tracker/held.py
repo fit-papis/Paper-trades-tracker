@@ -20,6 +20,9 @@ DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 ID_RE = re.compile(r"^[0-9a-f]{8}$")
 MAX_QTY = 99
 CLOSED_KEPT = 50
+MAX_WHY = 120
+GRADES = ("A", "B", "C")
+JOURNAL = TRADER / "journal.json"
 
 
 def _num(v: object, name: str, lo: float = 0.01, hi: float = 100000) -> float:
@@ -42,6 +45,20 @@ def _qty(v: object) -> int:
     return n
 
 
+def _why(v: object) -> str:
+    text = " ".join(str(v or "").split())
+    if len(text) > MAX_WHY:
+        raise ValueError("keep the reason under %d characters" % MAX_WHY)
+    return text
+
+
+def _grade(v: object) -> Optional[str]:
+    g = str(v or "").strip().upper()
+    if g and g not in GRADES:
+        raise ValueError("grade must be A, B or C")
+    return g or None
+
+
 def load(path=FILE) -> dict:
     d = read_json(path) or {}
     return {"open": list(d.get("open") or []), "closed": list(d.get("closed") or [])}
@@ -62,7 +79,7 @@ def new_position(p: dict, now: dt.datetime) -> dict:
             "strike": _num(p.get("strike"), "strike"), "label": str(p.get("label") or contract)[:40],
             "entry": _num(p.get("price"), "price"), "qty_start": qty, "qty_left": qty,
             "stock_at_entry": _num(p["stock_at"], "stock price") if p.get("stock_at") not in (None, "") else None,
-            "opened": now.isoformat(timespec="minutes"), "high": None, "sells": []}
+            "opened": now.isoformat(timespec="minutes"), "high": None, "sells": [], "why": _why(p.get("why"))}
 
 
 def add(p: dict, now: dt.datetime, path=FILE) -> dict:
@@ -81,15 +98,16 @@ def _find(book: dict, pid: str) -> dict:
     raise ValueError("unknown position")
 
 
-def sell(pid: str, qty: object, price: object, now: dt.datetime, path=FILE) -> dict:
-    """Record contracts you sold. When none are left the position moves to the closed list."""
+def sell(pid: str, qty: object, price: object, now: dt.datetime, path=FILE, grade: object = None) -> dict:
+    """Record contracts you sold (grade A/B/C: how well you followed your plan). When none are left the
+    position moves to the closed list."""
     book = load(path)
     rec = _find(book, pid)
-    n, px = _qty(qty), _num(price, "price")
+    n, px, g = _qty(qty), _num(price, "price"), _grade(grade)
     if n > rec["qty_left"]:
         raise ValueError("you only hold %d" % rec["qty_left"])
     sells = rec["sells"] + [{"qty": n, "price": px, "at": now.isoformat(timespec="minutes")}]
-    new = {**rec, "qty_left": rec["qty_left"] - n, "sells": sells}
+    new = {**rec, "qty_left": rec["qty_left"] - n, "sells": sells, **({"grade": g} if g else {})}
     rest = [r for r in book["open"] if r["id"] != pid]
     if new["qty_left"] == 0:
         write_json(path, {"open": rest, "closed": (book["closed"] + [new])[-CLOSED_KEPT:]})
@@ -144,3 +162,22 @@ def plan(rec: dict, mark: Optional[float], cfg: dict, now: dt.datetime, flat_by:
 def _minutes_left(now: dt.datetime, flat_by: str) -> int:
     hh, mm = flat_by.split(":")
     return max(0, int(hh) * 60 + int(mm) - (now.hour * 60 + now.minute))
+
+
+def as_trade(rec: dict) -> dict:
+    """A closed position as a journal trade: average sell price, option P&L x100, the reason and the grade."""
+    sold = sum(x["qty"] for x in rec["sells"])
+    avg = round(sum(x["qty"] * x["price"] for x in rec["sells"]) / sold, 4)
+    return {"id": "held-%s" % rec["id"], "source": "desk", "date": rec["opened"][:10], "symbol": rec["symbol"],
+            "qty": sold, "entry": rec["entry"], "entry_time": rec["opened"][11:16], "exit": avg,
+            "exit_time": rec["sells"][-1]["at"][11:16], "stop": round(rec["entry"] * 0.85, 2), "trigger": None,
+            "note": rec.get("why") or "", "why": rec.get("why") or "", "grade": rec.get("grade"),
+            "setup": None, "kind": "option", "side": rec["kind"], "contract": rec["contract"]}
+
+
+def to_journal(rec: dict, path=JOURNAL) -> dict:
+    """Add (or replace) the closed position's trade in your journal, so limits, cool-down and results see it."""
+    t = as_trade(rec)
+    trades = [x for x in (read_json(path) or {}).get("trades", []) if x.get("id") != t["id"]] + [t]
+    write_json(path, {"trades": sorted(trades, key=lambda x: (x["date"], x.get("entry_time") or ""))})
+    return t

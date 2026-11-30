@@ -52,3 +52,5 @@ more of each against the running server; `tests/test_security.py` adds more.
 ## Found a problem?
 
 Tell the repo owner privately instead of opening a public issue.
+
+**Spoken alerts.** Speech runs `/usr/bin/say` with the words as a single argument (no shell), so a ticker or alert text can't run a command. With `notify_privacy` on, the ticker is left out of what is said.

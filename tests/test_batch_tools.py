@@ -316,3 +316,49 @@ class SecureTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HeldToJournalTests(unittest.TestCase):
+    def setUp(self):
+        import datetime as dt
+        import tempfile
+        from tracker import held
+        self.held = held
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "held.json"
+        self.jpath = Path(self.tmp.name) / "journal.json"
+        self.now = dt.datetime(2026, 11, 30, 10, 20)
+        self.buy = {"symbol": "NVDA", "contract": "NVDA261204C00180000", "kind": "call", "expiry": "2026-12-04",
+                    "strike": 180, "qty": 4, "price": 2.0, "why": "  clean   break on volume "}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_closed_position_lands_in_the_journal_with_reason_and_grade(self):
+        import datetime as dt
+        rec = self.held.add(self.buy, self.now, self.path)
+        self.held.sell(rec["id"], 2, 2.6, dt.datetime(2026, 11, 30, 10, 40), self.path)
+        done = self.held.sell(rec["id"], 2, 2.2, dt.datetime(2026, 11, 30, 11, 5), self.path, grade="b")
+        t = self.held.to_journal(done, self.jpath)
+        self.assertEqual((t["exit"], t["exit_time"], t["grade"], t["why"], t["side"]), (2.4, "11:05", "B", "clean break on volume", "call"))
+        self.assertEqual(json.loads(self.jpath.read_text())["trades"][0]["id"], "held-" + rec["id"])
+
+    def test_bad_grade_and_long_reason_are_refused(self):
+        rec = self.held.add(self.buy, self.now, self.path)
+        with self.assertRaises(ValueError):
+            self.held.sell(rec["id"], 1, 2.0, self.now, self.path, grade="F")
+        with self.assertRaises(ValueError):
+            self.held.add({**self.buy, "why": "x" * 121}, self.now, self.path)
+
+
+class SpokenAlertTests(unittest.TestCase):
+    def test_action_alerts_are_spoken_and_privacy_hides_the_ticker(self):
+        go = livestream.livealert.Alert("NVDA", "GO", "BUY NVDA 180C", "x", True)
+        self.assertEqual(livestream.spoken(go), "N V D A, buy call")
+        self.assertEqual(livestream.spoken(go, hide=True), "a stock, buy call")
+        self.assertIsNone(livestream.spoken(livestream.health_alert("t", "b")))
+
+    def test_speech_passes_text_as_an_argument(self):
+        with mock.patch.object(livestream.subprocess, "Popen") as pop:
+            livestream.speak("N V D A, buy call; rm -rf ~")
+        self.assertEqual(pop.call_args[0][0], ["/usr/bin/say", "N V D A, buy call; rm -rf ~"])

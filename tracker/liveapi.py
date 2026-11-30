@@ -9,7 +9,7 @@ import threading
 import time
 from typing import Optional
 
-from tracker import bars, clock, events, health, held, indicators, insights, optchain, secure
+from tracker import bars, clock, events, health, held, indicators, insights, optchain, regime, secure
 from tracker.skills import TRADER, read_json
 
 log = logging.getLogger("liveapi")
@@ -59,6 +59,7 @@ def _one(sym: str, now, market: dict) -> dict:
     today, now_min = now.date().isoformat(), now.hour * 60 + now.minute
     chg, rows = _day_change(sym, today)
     out = {"symbol": sym, "change_pct": chg, "rvol": indicators.rvol(rows, today, now_min),
+           "trend15": regime.trend_15m(rows, now_min, today), "day_type": regime.day_type(rows, today, now_min),
            "rs": indicators.rel_strength(chg, market.get("SPY"), market.get("QQQ")) if sym not in MARKET else None}
     try:
         out.update(indicators.vol_summary(sym, _weekly_chain(sym, now), today, now=now, live=_settled(now)))
@@ -90,6 +91,105 @@ def context(q: dict) -> tuple[int, dict]:
             _put(_context, "~" + m, hit)
         market[m] = hit["chg"]
     return 200, {"market": market, "stocks": {s: _one(s, now, market) for s in syms}}
+
+
+# ---------------------------------------------------------------- strike chooser
+def strikes_page(q: dict, cfg: dict) -> tuple[int, dict]:
+    from tracker import options, strikes
+    syms = _symbols(q.get("symbol"))
+    kind = str(q.get("kind") or "").lower()
+    if len(syms) != 1 or kind not in ("call", "put"):
+        return 400, {"error": "need one ticker and call or put"}
+    max_loss, max_order, exits = options.option_limits(cfg)
+    stop = (exits or {}).get("stop_pct") or 15.0
+    now = clock.now_ny()
+    try:
+        return 200, {"symbol": syms[0], **strikes.compare(_weekly_chain(syms[0], now), kind, now, max_order, max_loss, stop)}
+    except optchain.ChainError as e:
+        return 502, {"error": "Couldn't read %ss from Yahoo: %s" % (kind, str(e)[:120])}
+    except ValueError as e:
+        return 502, {"error": str(e)}
+
+
+# ---------------------------------------------------------------- morning brief
+BRIEF_TTL_S = 60
+BRIEF_MAX = 10
+
+
+def _yesterday(sym: str, today: str) -> Optional[dict]:
+    try:
+        rows = [r for r in bars.daily(sym) if r["date"] < today]
+    except bars.BarsError as e:
+        log.warning("brief: %s daily: %s", sym, e)
+        return None
+    if not rows:
+        return None
+    r = rows[-1]
+    return {"date": r["date"], "high": round(r["high"], 2), "low": round(r["low"], 2), "close": round(r["close"], 2)}
+
+
+def brief_page(cfg: dict) -> dict:
+    """One screen for 9:00: today's events, your rules, and for each board stock the pre-market gap and range
+    with yesterday's high, low and close (the levels a breakout has to clear)."""
+    hit = _cached(_context, "~brief", BRIEF_TTL_S)
+    if hit:
+        return hit
+    from tracker import monitor, premarket
+    now = clock.now_ny()
+    today = now.date().isoformat()
+    try:
+        syms = [s for s, _ in monitor.board_symbols(today, monitor.positions(today))][:BRIEF_MAX]
+    except (OSError, ValueError) as e:
+        log.warning("brief: board: %s", e)
+        syms = []
+    stocks = [{"symbol": s, "pre": premarket.for_symbol(s, today, now), "yesterday": _yesterday(s, today)} for s in syms]
+    stocks.sort(key=lambda x: -abs((x["pre"] or {}).get("gap_pct") or 0))
+    out = {"date": today, "now": now.strftime("%H:%M"), "events_today": events.on_day(today),
+           "upcoming": events.upcoming(today)[:4], "stocks": stocks,
+           "rules": {"entries": [cfg.get("no_entries_before"), events.flat_by(today, cfg.get("no_entries_after") or "15:30")],
+                     "flat_by": events.flat_by(today, cfg.get("flat_by") or "15:55"),
+                     "max_trades": cfg.get("max_trades_per_day"), "max_loss": cfg.get("max_daily_loss_usd"),
+                     "max_option_order": cfg.get("max_option_order_usd"),
+                     "max_option_loss": cfg.get("max_loss_per_option_trade_usd"),
+                     "stop_pct": cfg.get("options_stop_loss_pct"), "take_profit_pct": cfg.get("options_take_profit_pct")}}
+    _put(_context, "~brief", out)
+    return out
+
+
+# ---------------------------------------------------------------- sector strength
+SECTORS = (("XLK", "Tech"), ("SMH", "Chips"), ("XLC", "Comms"), ("XLY", "Consumer"), ("XLF", "Banks"),
+           ("XLI", "Industrials"), ("XLE", "Energy"), ("XLV", "Health"), ("XLP", "Staples"), ("XLU", "Utilities"),
+           ("XLB", "Materials"), ("XLRE", "Real estate"))
+SECTORS_TTL_S = 120
+
+
+def _daily_change(sym: str) -> Optional[float]:
+    try:
+        rows = bars.live_daily(sym)
+    except bars.BarsError as e:
+        log.warning("sectors: %s: %s", sym, e)
+        return None
+    if len(rows) < 2 or not rows[-2].get("close"):
+        return None
+    return round((rows[-1]["close"] / rows[-2]["close"] - 1) * 100, 2)
+
+
+def sectors_page() -> dict:
+    """Each sector fund's % change today and against SPY, strongest first."""
+    hit = _cached(_context, "~sectors", SECTORS_TTL_S)
+    if hit:
+        return hit
+    spy = _daily_change("SPY")
+    rows = []
+    for sym, name in SECTORS:
+        chg = _daily_change(sym)
+        if chg is not None:
+            rows.append({"symbol": sym, "name": name, "change_pct": chg,
+                         "vs_spy": round(chg - spy, 2) if spy is not None else None})
+    rows.sort(key=lambda r: -(r["vs_spy"] if r["vs_spy"] is not None else r["change_pct"]))
+    out = {"spy": spy, "sectors": rows}
+    _put(_context, "~sectors", out)
+    return out
 
 
 # ---------------------------------------------------------------- held options
@@ -135,8 +235,11 @@ def held_change(body: dict) -> dict:
         secure.audit("held add", {"contract": rec["contract"], "qty": rec["qty_start"], "price": rec["entry"]})
         return {"ok": True, "id": rec["id"]}
     if op == "sell":
-        rec = held.sell(str(body.get("id")), body.get("qty"), body.get("price"), now)
+        rec = held.sell(str(body.get("id")), body.get("qty"), body.get("price"), now, grade=body.get("grade"))
         secure.audit("held sell", {"contract": rec["contract"], "qty": body.get("qty"), "price": body.get("price")})
+        if rec["qty_left"] == 0:
+            t = held.to_journal(rec)
+            secure.audit("journal from desk", {"id": t["id"], "exit": t["exit"], "grade": t["grade"]})
         return {"ok": True, "left": rec["qty_left"]}
     if op == "remove":
         held.remove(str(body.get("id")))

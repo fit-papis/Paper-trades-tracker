@@ -177,6 +177,11 @@ canvas.cndl{width:100%;height:250px;display:block;background:var(--panel2);borde
 .cxs{display:flex;flex-wrap:wrap;gap:5px}
 .cx{font:10.5px var(--mono);color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:1px 6px}
 .cx-hot{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 50%,transparent)}.cx-cold{color:var(--dim)}
+.cx-spike{color:#1b1000;background:var(--warn);border-color:var(--warn);font-weight:700}
+.secs{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline;font:11.5px var(--mono);color:var(--muted)}
+.sec-h{font-weight:800;letter-spacing:.08em;font-size:10.5px}.sec-h.spike{color:var(--warn);margin-left:8px}
+.sec b{color:var(--ink);font-weight:600}.sec.up b{color:var(--buy)}.sec.down b{color:var(--sell)}.sec.spike b{color:var(--warn)}
+body.focus .feed,body.focus .tape,body.focus .secs{display:none}body.focus .floor{grid-template-columns:1fr}
 .cx-up{color:var(--buy)}.cx-down{color:var(--sell)}.cx-warn{color:var(--warn)}
 .ox-meta{font-size:11px;color:var(--muted);margin-top:2px}.ox-wide{color:var(--warn);font-weight:700}
 .ox-bought,.ag-skip{align-self:flex-start;font-size:11px;padding:3px 9px;margin-top:4px}
@@ -187,6 +192,15 @@ canvas.cndl{width:100%;height:250px;display:block;background:var(--panel2);borde
 #dxForm label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);margin:0 0 10px}
 #dxForm input{font:600 14px var(--mono);color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:7px 9px}
 #dxForm .small{font-size:11.5px;color:var(--dim)}.dx-err{color:var(--sell);font-size:12px;min-height:1em;margin:0}
+.ox-qty{font:600 12.5px var(--mono);color:var(--ink);margin:4px 0 6px}.ox-qty.off{color:var(--warn)}
+.ox-cmp{margin-left:6px}#dxForm:has(.sx){width:min(620px,94vw)}
+.sx-t{width:100%;border-collapse:collapse;font:12px var(--mono);margin:6px 0}
+.sx-t th,.sx-t td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right}
+.sx-t th:first-child,.sx-t td:first-child{text-align:left;color:var(--muted)}.sx-t th i{display:block;font-weight:400;font-style:normal;color:var(--dim);font-size:10.5px}
+.sx{overflow-x:auto}
+.dx-grade{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:0 0 10px;display:flex;flex-wrap:wrap;gap:6px 14px}
+.dx-grade legend{font-size:12px;color:var(--muted);padding:0 4px}
+#dxForm .dx-grade label{flex-direction:row;align-items:center;margin:0;color:var(--ink);font-size:13px}
 .dx-btns{display:flex;justify-content:flex-end;gap:8px}button.primary{background:var(--hold);color:#04101e;border-color:var(--hold)}
 .demo-tag{font:800 11px var(--mono);letter-spacing:.1em;color:#1b1000;background:var(--warn);border-radius:6px;padding:3px 8px}
 </style>
@@ -204,12 +218,14 @@ canvas.cndl{width:100%;height:250px;display:block;background:var(--panel2);borde
   <span class="spacer"></span>
   <span class="bar-close" id="barClose"></span>
   <span class="tf" role="group" aria-label="Candle size"><button type="button" data-tf="300">5m</button><button type="button" data-tf="900">15m</button></span>
+  <button id="focusBtn" type="button" hidden>Show all stocks</button>
   <button id="demoBtn" type="button">▶ Demo</button>
   <a href="/" class="back">← Tracker</a>
 </header>
 <div class="tape" aria-hidden="true"><div class="tape-in" id="tape"></div></div>
 <main class="floor">
   <div class="col-main">
+  <section class="secs" id="sectors" aria-label="Sector strength and volume spikes" hidden></section>
   <section class="helds" id="held" aria-label="Options you hold" hidden></section>
   <section class="agents" id="agents" aria-label="One agent per stock"></section>
   </div>

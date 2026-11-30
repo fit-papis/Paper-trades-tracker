@@ -50,7 +50,9 @@
     $("delayed").hidden = !y.cooling;
     $("delayed").textContent = y.cooling ? `DATA DELAYED · retry in ${y.seconds_left}s` : "";
     $("delayed").title = y.cooling ? "Yahoo asked us to slow down (" + (y.reason || "busy") + "). Charts and option prices are older than usual." : "";
-    $("lock").hidden = !s.locked; $("lock").textContent = "LOCKED TODAY"; $("lock").className = "pill bad";
+    const cool = /^Cool-down/.test(s.locked || "");
+    $("lock").hidden = !s.locked; $("lock").className = cool ? "pill warn" : "pill bad";
+    $("lock").textContent = cool ? "COOL-DOWN · " + (s.locked.match(/until [\d:]+ \(\d+ min\)/) || ["after a loss"])[0] : "LOCKED TODAY";
     $("lock").title = s.locked || "";
     const left = BAR_S - ((p.m * 60 + p.s) % BAR_S);
     $("barClose").innerHTML = p.min >= 570 && p.min < 960 && ph !== "CLOSED · WEEKEND"
@@ -283,6 +285,7 @@
       if (!demo) DeskExtra.context(agents.map((a) => a.symbol));
       if (!demo) DeskOpts.refresh(agents.filter((a) => a.role !== "held").map((a) => a.symbol), () => { if (snap && !demo) render(snap); });
       drawCharts(box, agents, s);
+      if (!demo) DeskExtra.focus(box);
     }
     agents.forEach((a) => { lastPx[a.symbol] = a.price; });
     $("tape").innerHTML = tapeHtml(agents) + tapeHtml(agents);
@@ -411,6 +414,7 @@
     poll();
   }
   $("demoBtn").addEventListener("click", () => demo ? stopDemo() : startDemo());
+  $("focusBtn").addEventListener("click", () => DeskExtra.toggleFocus());
 
   window.addEventListener("resize", () => { if (snap) render(snap); });
   DeskExtra.start(() => { if (snap && !demo) render(snap); });

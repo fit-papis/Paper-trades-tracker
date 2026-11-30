@@ -280,10 +280,11 @@ def trade_card(now_pinned: Optional[str]) -> dict:
     c = _trade_card(now_pinned)
     if c.get("verdict") == "NO PLAN":
         return c
-    today = clock.now_ny(now_pinned).date().isoformat()
+    now = clock.now_ny(now_pinned)
+    today = now.date().isoformat()
     shares = float(c.get("shares") or 0)
     risk = round(shares * float(c["risk_per_share"]), 2) if c.get("risk_per_share") is not None else None
-    return with_habits(c, habit_cfg(), today_lock(today), c.get("setup"), risk, False, c.get("stop") is not None)
+    return with_habits(c, habit_cfg(), today_lock(today, now), c.get("setup"), risk, False, c.get("stop") is not None)
 
 
 def _trade_card(now_pinned: Optional[str]) -> dict:
@@ -662,7 +663,8 @@ def cmd_journal_add(a: argparse.Namespace) -> int:
     try:
         t = journal.manual_trade(a.symbol, a.date or clock.now_ny().date().isoformat(), a.entry_time, a.entry,
                                  a.exit, a.qty, a.stop, a.trigger, a.exit_time, note=a.note or "",
-                                 setup=a.setup, option=a.option or bool(a.side), side=a.side)
+                                 setup=a.setup, option=a.option or bool(a.side), side=a.side,
+                                 why=a.why or "", grade=a.grade)
     except ValueError as e:
         print("Not added: %s" % e)
         return 2
@@ -673,14 +675,91 @@ def cmd_journal_add(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_journal_grade(a: argparse.Namespace) -> int:
+    trades = load_journal()
+    if not any(t["id"] == a.id for t in trades):
+        print("No journal trade with id %s. python3 track.py journal list shows them." % a.id)
+        return 2
+    save_journal([{**t, "grade": a.grade.upper()} if t["id"] == a.id else t for t in trades])
+    print("Graded %s: %s." % (a.id, a.grade.upper()))
+    return 0
+
+
+def cmd_journal_list(a: argparse.Namespace) -> int:
+    for t in load_journal()[-20:]:
+        e = journal.enrich(t, load_config().get("no_entries_before"))
+        print("%-38s %s %-5s P&L %8s  grade %s  %s" % (t["id"], t["date"], t["symbol"], e["pnl"], t.get("grade") or "-",
+                                                     t.get("why") or t.get("note") or ""))
+    return 0
+
+
 def skip_bars(symbol: str, date: str) -> list[dict]:
     from tracker import bars
     return bars.intraday(symbol, date)
 
 
 def insights_report() -> dict:
-    from tracker import insights
-    return {**insights.breakdown(load_journal()), "skips": insights.skips_report(skip_bars)}
+    from tracker import insights, review
+    trades = load_journal()
+    return {**insights.breakdown(trades), "skips": insights.skips_report(skip_bars), "daily": review.daily_pnl(trades)}
+
+
+def review_report(now: dt.datetime) -> dict:
+    from tracker import insights, review
+    return review.week_review(load_journal(), insights.skips_report(skip_bars), habit_cfg(), now.date())
+
+
+def cmd_review(a: argparse.Namespace) -> int:
+    r = review_report(clock.now_ny(a.now))
+    if a.json:
+        print(json.dumps(r))
+        return 0
+    s = r["summary"]
+    print("Week %s to %s: %d trades, win %s%%, P&L $%.2f" % (r["from"], r["to"], s["count"], s["win_rate"], s["pnl"]))
+    for title, key in (("Best", "best"), ("Worst", "worst")):
+        for t in r[key]:
+            print("  %s: %s %s %s $%.2f %s" % (title, t["date"], t["symbol"], t["side"] or "", t["pnl"], t["why"]))
+    for b in r["rules_broken"]:
+        print("  Rule broken: %s (%s)" % (b["rule"], b["trade"]))
+    for k in r["costly_skips"]:
+        print("  Costly skip: %s %s %s (best %s%%)" % (k["date"], k["symbol"], k["side"], k["outcome"]["best_pct"]))
+    print("Repeat: " + r["repeat"])
+    return 0
+
+
+DEFAULT_SETUP_SYMBOLS = ("SPY", "QQQ")
+
+
+def setups_report(now: dt.datetime, symbols: str = "", leverage: float = 0) -> dict:
+    from tracker import bars, monitor, setuptest
+    today = now.date().isoformat()
+    syms = [s.strip().upper() for s in symbols.split(",") if s.strip()] if symbols else monitor.load(today)
+    syms = [s for s in syms if bars.valid(s)][:12] or list(DEFAULT_SETUP_SYMBOLS)
+    cfg = habit_cfg()
+    lev = float(leverage or cfg.get("setup_test_leverage") or setuptest.DEFAULT_LEVERAGE)
+    order = float(cfg.get("max_option_order_usd") or cfg.get("max_order_usd") or 1000)
+    # any past date gives the cached 60 days of 5-minute bars
+    past = (now.date() - dt.timedelta(days=1)).isoformat()
+    return setuptest.run(syms, lambda s: bars.intraday(s, past), lev, order, skip_date=today)
+
+
+def cmd_setups(a: argparse.Namespace) -> int:
+    r = setups_report(clock.now_ny(a.now), a.symbols or "", a.leverage or 0)
+    if a.json:
+        print(json.dumps(r))
+        return 0
+    print("Setups tested on %s over %d days (option = stock move x %g, estimate):"
+          % (", ".join(r["symbols"]), r["days"], r["leverage"]))
+    for s in r["setups"].values():
+        if not s["trades"]:
+            print("  %s: no trades" % s["name"])
+            continue
+        print("  %-24s %3d trades  win %3d%%  avg %+6.1f%%  best %+.0f%%  worst %+.0f%%  ~$%+.0f on $%.0f orders"
+              % (s["name"], s["trades"], s["win_rate"], s["avg_pct"], s["best_pct"], s["worst_pct"], s["usd"], r["order_usd"]))
+    print("Better so far: " + r["setups"][r["better"]]["name"] if r["better"] else "No clear winner yet (within 1% a trade, or too few trades).")
+    for e in r["errors"]:
+        print("  skipped " + e)
+    return 0
 
 
 def cmd_insights(a: argparse.Namespace) -> int:
@@ -794,10 +873,13 @@ def all_trades() -> tuple[list[dict], int]:
     return rows, len(extra)
 
 
-def today_lock(today: str) -> dict:
+def today_lock(today: str, now: Optional[dt.datetime] = None) -> dict:
+    """The day's lock. The cool-down after a loss needs the time: `now` (default the real clock when it is today)."""
     from tracker import habits
     trades, _ = all_trades()
-    return habits.lockout([t for t in trades if t.get("date") == today], habit_cfg(), read_json(SITOUT), today)
+    now = now or clock.now_ny()
+    now_min = now.hour * 60 + now.minute if now.date().isoformat() == today else None
+    return habits.lockout([t for t in trades if t.get("date") == today], habit_cfg(), read_json(SITOUT), today, now_min)
 
 
 def gex_levels(symbol: str, now: dt.datetime) -> dict:
@@ -833,7 +915,7 @@ def today_strip(now: dt.datetime) -> dict:
     trades, _ = all_trades()
     mine = [t for t in trades if t.get("date") == today]
     closed = [t["pnl"] for t in mine if t.get("pnl") is not None]
-    lock = today_lock(today)
+    lock = today_lock(today, now)
     state, line = clock.window_state(now, cfg)
     return {"now": now.strftime("%Y-%m-%d %H:%M"), "window": state, "window_line": line,
             "trades": len(mine), "max_trades": cfg.get("max_trades_per_day"),
@@ -863,7 +945,8 @@ def cmd_habits(a: argparse.Namespace) -> int:
     from tracker import habits
     trades, unsynced = all_trades()
     sc = habits.scorecard(trades, habit_cfg(), unsynced)
-    sc["lock"] = today_lock(clock.now_ny(a.now).date().isoformat())
+    now = clock.now_ny(a.now)
+    sc["lock"] = today_lock(now.date().isoformat(), now)
     from tracker import insights
     ins = insights.breakdown(trades)
     sc["streaks"] = {k: ins[k] for k in ("max_losses_in_a_row", "losses_in_a_row_now", "max_drawdown", "drawdown_low_on")}
@@ -1009,7 +1092,7 @@ def options_extras(c: dict, cfg: dict, now: dt.datetime) -> dict:
     pick = c["contracts"][c["pick"]]
     risk = round(pick["loss_each"] * max(1, pick["qty"]), 2) if pick.get("loss_each") is not None else None
     setup = ("orb" if c["kind"] == "call" else "orb-down") if c["levels"].get("setup") else None
-    out = with_habits(c, cfg, today_lock(now.date().isoformat()), setup, risk, True, pick.get("stop_px") is not None
+    out = with_habits(c, cfg, today_lock(now.date().isoformat(), now), setup, risk, True, pick.get("stop_px") is not None
                       or c["levels"].get("stop") is not None)
     wall = gex.wall_in_the_way(g, c["kind"], c["levels"].get("target"))
     return {**out, "dealers": g, "warnings": list(out.get("warnings") or []) + ([wall] if wall else [])}
@@ -1114,7 +1197,7 @@ def cmd_callouts(a: argparse.Namespace) -> int:
     if a.ccmd == "paste":
         text = (sys.stdin.read() if a.text == "-" else a.text or "")
         try:
-            handle = accounts.norm_handle(a.handle)
+            handle = accounts.norm_handle(a.handle or load_tracker_cfg().get("callouts_handle") or callouts.DEFAULT_HANDLE)
             parsed = callouts.parse(text, monitor.universe())
         except ValueError as e:
             print(json.dumps({"error": str(e)}) if a.json else "Not saved: %s" % e)
@@ -1527,10 +1610,26 @@ def build_parser() -> argparse.ArgumentParser:
     ja.add_argument("--setup", help="which of your setups this was, e.g. orb")
     ja.add_argument("--option", action="store_true", help="prices are per share of an option: P&L x100")
     ja.add_argument("--side", choices=("call", "put"), help="for an option: was it a call or a put (implies --option)")
+    ja.add_argument("--why", help="one line: why you took it")
+    ja.add_argument("--grade", choices=("A", "B", "C", "a", "b", "c"), help="how well you followed your plan")
     ja.set_defaults(fn=cmd_journal_add)
+    jg = j.add_parser("grade", help="grade a journal trade A, B or C after it's done")
+    jg.add_argument("id", help="the trade's id (python3 track.py journal list shows them)")
+    jg.add_argument("grade", choices=("A", "B", "C", "a", "b", "c"))
+    jg.set_defaults(fn=cmd_journal_grade)
+    jl = j.add_parser("list", help="your last 20 journal trades with ids, reasons and grades")
+    jl.set_defaults(fn=cmd_journal_list)
     td = sub.add_parser("today", help="the Today strip: limits, trades and loss so far, lock, market events")
     td.add_argument("--json", action="store_true")
     td.set_defaults(fn=cmd_today)
+    rv = sub.add_parser("review", help="the Friday review: best and worst trades, rules broken, costly skips")
+    rv.add_argument("--json", action="store_true")
+    rv.set_defaults(fn=cmd_review)
+    su = sub.add_parser("setups", help="test the opening-range breakout against a VWAP reclaim on ~60 days of bars")
+    su.add_argument("--json", action="store_true")
+    su.add_argument("--symbols", help="comma-separated tickers (default: your watchlist)")
+    su.add_argument("--leverage", type=float, help="option %% move per 1%% stock move (default 25)")
+    su.set_defaults(fn=cmd_setups)
     ins = sub.add_parser("insights", help="your results by call/put, time of day and trade number; streaks; skips")
     ins.add_argument("--json", action="store_true")
     ins.set_defaults(fn=cmd_insights)
@@ -1622,7 +1721,7 @@ def build_parser() -> argparse.ArgumentParser:
     co = sub.add_parser("callouts", help="daily levels from an account you follow (his shorthand, e.g. 'coin 143 151 under 129')")
     co.add_argument("ccmd", choices=("paste", "list", "check"))
     co.add_argument("--text", default="-", help="paste: his posts; - reads them from stdin")
-    co.add_argument("--handle", default="@example_trader")
+    co.add_argument("--handle", help="the account (default: callouts_handle in trader/tracker.json)")
     co.add_argument("--replace", action="store_true", help="paste: replace today's levels instead of adding to them")
     co.add_argument("--dry-run", action="store_true", help="paste: show what it reads without saving")
     co.add_argument("--json", action="store_true")
