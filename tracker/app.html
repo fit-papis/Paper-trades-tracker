@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Trader Tracker</title>
 <style>
-:root{--bg:#f3f4f7;--card:#fff;--ink:#15171c;--muted:#667085;--line:#e3e6ec;--accent:#2f5bea;--accent-ink:#fff;--soft:#eef2ff;
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1a1d23;--muted:#6b7280;--line:#eaecf0;--accent:#3b5bdb;--accent-ink:#fff;--soft:#f0f3fb;
   --buy:#0f9d58;--sell:#d93025;--chase:#e8710a;--hold:#1a73e8;--wait:#64748b;--avoid:#b91c1c;--vwap:#9333ea;--put:#8b5cf6;--on-solid:#fff;
-  --ok:var(--buy);--bad:var(--sell);--warn:#b26a00;--mid:#98a2b3;--console:#0f1115;--console-ink:#d7dae0;--shadow:0 1px 2px rgba(16,24,40,.06),0 1px 3px rgba(16,24,40,.08)}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0c0e12;--card:#161a21;--ink:#e8eaee;--muted:#98a2b3;--line:#272c36;--accent:#7a9bff;--accent-ink:#0c0e12;--soft:#1c2333;
-  --buy:#34d399;--sell:#f87171;--chase:#fb923c;--hold:#60a5fa;--wait:#94a3b8;--avoid:#ef4444;--vwap:#c084fc;--put:#b79cff;--on-solid:#0c0e12;--warn:#f5b041;--mid:#5b6472;--console:#090a0d;--shadow:none}}
-:root[data-theme="dark"]{--bg:#0c0e12;--card:#161a21;--ink:#e8eaee;--muted:#98a2b3;--line:#272c36;--accent:#7a9bff;--accent-ink:#0c0e12;--soft:#1c2333;
-  --buy:#34d399;--sell:#f87171;--chase:#fb923c;--hold:#60a5fa;--wait:#94a3b8;--avoid:#ef4444;--vwap:#c084fc;--put:#b79cff;--on-solid:#0c0e12;--warn:#f5b041;--mid:#5b6472;--console:#090a0d;--shadow:none}
+  --ok:var(--buy);--bad:var(--sell);--warn:#b26a00;--mid:#98a2b3;--console:#f6f7f9;--console-ink:#1a1d23;--con-h:#3b5bdb;--con-g:#0f8a4f;--con-r:#c8372d;--con-y:#a15c00;--con-d:#8a919e;--con-line:#eaecf0;--shadow:none}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0c0e12;--card:#161a21;--ink:#e8eaee;--muted:#98a2b3;--line:#232833;--accent:#7a9bff;--accent-ink:#0c0e12;--soft:#1c2333;
+  --buy:#34d399;--sell:#f87171;--chase:#fb923c;--hold:#60a5fa;--wait:#94a3b8;--avoid:#ef4444;--vwap:#c084fc;--put:#b79cff;--on-solid:#0c0e12;--warn:#f5b041;--mid:#5b6472;--console:#11141a;--console-ink:#d7dae0;--con-h:#7a9bff;--con-g:#3ccf91;--con-r:#ff6b57;--con-y:#f5b041;--con-d:#8b93a1;--con-line:#232833;--shadow:none}}
+:root[data-theme="dark"]{--bg:#0c0e12;--card:#161a21;--ink:#e8eaee;--muted:#98a2b3;--line:#232833;--accent:#7a9bff;--accent-ink:#0c0e12;--soft:#1c2333;
+  --buy:#34d399;--sell:#f87171;--chase:#fb923c;--hold:#60a5fa;--wait:#94a3b8;--avoid:#ef4444;--vwap:#c084fc;--put:#b79cff;--on-solid:#0c0e12;--warn:#f5b041;--mid:#5b6472;--console:#11141a;--console-ink:#d7dae0;--con-h:#7a9bff;--con-g:#3ccf91;--con-r:#ff6b57;--con-y:#f5b041;--con-d:#8b93a1;--con-line:#232833;--shadow:none}
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:13.5px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;display:flex;flex-direction:column}
@@ -199,10 +199,10 @@ body.v-desk #view-desk,body.v-flow #view-flow{display:flex;flex-direction:column
 .pane{display:none;flex:1;min-height:0;padding:12px}
 .pane.on{display:flex;flex-direction:column;gap:10px}
 .consolecard{background:var(--console);color:var(--console-ink);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;flex:1;min-height:200px}
-.consolehead{display:flex;justify-content:space-between;align-items:center;padding:7px 12px;border-bottom:1px solid #222731;font-size:12px}
-.consolehead b{color:#fff}.running{color:#f5b041}
+.consolehead{display:flex;justify-content:space-between;align-items:center;padding:7px 12px;border-bottom:1px solid var(--con-line);font-size:12px}
+.consolehead b{color:var(--console-ink)}.running{color:var(--con-y)}
 #console{margin:0;padding:10px 12px;flex:1;overflow:auto;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-word}
-#console .h{color:#7a9bff;font-weight:700}#console .g{color:#3ccf91}#console .r{color:#ff6b57}#console .y{color:#f5b041}#console .d{color:#8b93a1}
+#console .h{color:var(--con-h);font-weight:700}#console .g{color:var(--con-g)}#console .r{color:var(--con-r)}#console .y{color:var(--con-y)}#console .d{color:var(--con-d)}
 .explain{background:var(--bg);border-radius:10px;padding:8px 12px;flex:none;max-height:38%;overflow:auto}
 .explain ul{margin:4px 0;padding-left:18px}
 .grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin:8px 0}
@@ -264,6 +264,62 @@ dialog::backdrop{background:rgba(10,12,16,.45)}
 .until{font-size:11px;font-weight:650;color:var(--muted)}.until.today{color:var(--chase)}
 button.danger{color:var(--sell)}
 .dnote{margin:-2px 0 8px;font-size:12.5px;color:var(--muted)}
+
+/* ---------- calm polish: fewer borders and tints, more room, key numbers stand out */
+body{font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+.top{border-bottom-color:transparent;box-shadow:0 1px 0 var(--line)}
+.topin{padding:10px 20px;gap:8px 18px}
+.app{gap:16px;padding:16px 20px}
+.col{gap:14px}
+.panel{border-color:var(--line);border-radius:14px}
+.views{background:var(--soft);border-color:transparent}
+.views a[aria-current="page"]{outline:none;box-shadow:0 1px 2px rgba(16,24,40,.08)}
+h2{font-size:11.5px;letter-spacing:.06em;font-weight:650}
+button{border-radius:9px}
+.mode{color:var(--muted);font-size:13px}
+.pill{background:transparent;padding:2px 0;font-weight:600}
+/* today strip: plain text items split by thin dividers, not a row of outlined pills */
+.today{padding:0 20px 10px}
+.ts-row{gap:0}
+.ts-item{border:none;background:none;border-radius:0;padding:2px 14px;border-left:1px solid var(--line)}
+.ts-row>.ts-item:first-child{padding-left:0;border-left:none}
+.ts-item b{font-weight:600;color:var(--muted)}
+.ts-item.ok b,.ts-item.warn b{color:var(--muted)}
+.ts-item.ok{color:var(--ink)}
+.ts-item.warn{color:var(--warn)}
+.ts-item.bad{background:color-mix(in srgb,var(--sell) 9%,transparent);border-radius:8px;border-left-color:transparent}
+.ts-bar{width:40px;height:4px;background:var(--line)}
+.ts-item.ok .ts-bar i{background:var(--buy)}.ts-item.warn .ts-bar i{background:var(--warn)}.ts-item.bad .ts-bar i{background:var(--sell)}
+.ts-btn,.themebtn{border-color:transparent;background:var(--soft);margin-left:6px}
+.ts-banner{border:none;border-radius:10px}
+/* steps rail: the current step gets a soft fill, no outline */
+.rail{padding:16px 12px}
+.shead{padding:8px;border-radius:10px}
+.step.current .shead{border-color:transparent}
+.num{background:var(--soft);border-color:transparent}
+/* signal tiles: neutral cards with a thin colour edge; colour is saved for BUY / SELL */
+.tiles{gap:10px;padding:12px 14px}
+.tile{background:var(--card);border-left-width:3px;border-radius:12px;padding:11px 12px 12px}
+.tile:hover{transform:none;box-shadow:0 2px 10px rgba(16,24,40,.06)}
+.t-wait,.t-hold{--tc:var(--line)}
+.t-wait .badge,.t-hold .badge{background:var(--soft);color:var(--muted)}
+.tile.sel{box-shadow:0 0 0 1px var(--accent);border-color:var(--accent)}
+.boardhead{padding:12px 14px}
+.filters button.on{background:var(--soft);color:var(--ink);border-color:transparent}
+/* detail */
+.detail{padding:16px 18px}
+.dline{border-left-width:3px;background:var(--soft)}
+.stats div,.checks li{background:var(--soft)}
+.stats b{font-size:15px}
+/* side panel */
+.sidetabs{padding:8px}
+.pane{padding:14px}
+.consolecard{border:1px solid var(--con-line)}
+.explain{background:var(--soft)}
+.card{background:var(--soft)}
+.foot{padding:0 20px 10px}
+@media (max-width:820px){.ts-row{gap:4px 14px}.ts-item{border-left:none;padding:2px 0}.ts-row .spacer{flex-basis:100%}
+  .ts-btn,.themebtn{margin-left:0}.topin{padding:10px 16px}.today{padding:0 16px 10px}.app{padding:12px 16px}}
 
 /* ---------- smaller screens: stack and let the page scroll */
 @media (max-width:1180px){.app{grid-template-columns:250px minmax(0,1fr)}.side-col{grid-column:1/-1;min-height:520px}}
