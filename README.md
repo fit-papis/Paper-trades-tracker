@@ -12,7 +12,7 @@ Education and tooling, not financial advice. Most day traders lose money; these 
 Needs Python 3 and macOS (alerts use macOS notifications). Free data from Yahoo; no account keys needed.
 
 ```bash
-git clone https://github.com/vish-labs-trading/trader-tracker.git && cd trader-tracker
+git clone https://github.com/vish-labs-trading/Trade-track-flow.git trader-tracker && cd trader-tracker
 cp -R skills/trader-* ~/.claude/skills/          # the 11 trader skills the app runs
 mkdir -p trader && cp examples/trader/*.json trader/   # then edit trader/config.json: your budget and limits
 pip3 install --require-hashes -r requirements.txt   # live price stream for the Live Desk (hash-checked)
