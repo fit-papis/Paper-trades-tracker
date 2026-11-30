@@ -1,0 +1,21 @@
+{
+  "or_minutes": 30,
+  "target": "2R",
+  "stop": "or-mid",
+  "chase_limit_pct": 1.0,
+  "focus_size": 8,
+  "congress": [
+    "pelosi"
+  ],
+  "options_take_profit_pct": 30,
+  "options_stop_loss_pct": 15,
+  "options_block_earnings": true,
+  "lockout_after_losses": 2,
+  "my_setups": [
+    "orb"
+  ],
+  "options_scale_out": true,
+  "options_trail_pct": 15,
+  "options_scale_step_pct": 25,
+  "options_scale_step_share": 0.25
+}

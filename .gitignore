@@ -1,0 +1,13 @@
+# your own trading data: trades, account, budget, journal, alerts, caches
+/trader/
+/practice/
+# local tool and Python leftovers
+.playwright-mcp/
+__pycache__/
+*.pyc
+.DS_Store
+*.bak
+*.bak-*
+.env*
+*.key
+*.pem

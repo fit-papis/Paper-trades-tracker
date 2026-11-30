@@ -1,0 +1,106 @@
+// Live Desk options box: for each stock, the call and the put the options card would pick, with the stock trigger,
+// the option buy limit, take-profit sell price and stop-loss price. Yahoo's option prices lag, so between reads the
+// option price is estimated from the live stock price with the contract's delta (≈). Information only: no orders.
+"use strict";
+(function () {
+  const REFRESH_MS = 60000, MIN_PX = 0.05;
+  const by = {};   // symbol -> {data, at, busy, err}
+  let demoOn = false;   // while the demo runs, a real read that lands late must not replace its made-up contracts
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const money = (v) => v == null || !isFinite(v) ? "–" : "$" + Number(v).toFixed(2);
+  const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+  async function load(sym, onDone) {
+    const c = by[sym] || (by[sym] = {data: null, at: 0});
+    if (c.busy) return;
+    c.busy = true;
+    try {
+      const r = await fetch("/api/desk-options?symbol=" + encodeURIComponent(sym), {cache: "no-store"});
+      const body = await r.json();
+      if (demoOn) return;
+      by[sym] = r.ok ? {data: body, at: Date.now(), err: ""} : {...c, at: Date.now(), err: body.error || "Options unavailable"};
+    } catch (e) {
+      if (demoOn) return;
+      by[sym] = {...c, at: Date.now(), err: "Tracker not responding"};
+    } finally {
+      if (by[sym]) by[sym].busy = false;
+    }
+    if (onDone) onDone();
+  }
+
+  /** Load each stock's options once a minute, staggered so they don't all ask at once. */
+  function refresh(symbols, onDone) {
+    symbols.forEach((sym, k) => {
+      const c = by[sym];
+      if (!c) setTimeout(() => load(sym, onDone), k * 400);
+      else if (!c.busy && Date.now() - c.at > REFRESH_MS) load(sym, onDone);
+    });
+  }
+
+  /** The option's price if the stock were at `stockPx`: the card's price moved by delta (a straight-line estimate). */
+  function priceAt(o, stockPx) {
+    if (o.limit == null) return null;
+    if (o.delta == null || o.stock_at == null || stockPx == null) return o.limit;
+    return Math.max(MIN_PX, r2(o.limit + o.delta * (stockPx - o.stock_at)));
+  }
+
+  /**
+   * One side (call or put): the buy price is the estimate at the stock trigger before it fires, and the live
+   * estimate once it has; take profit, the later sell steps and the stop are your option exits off that price.
+   */
+  function side(o, trigger, fired, stockNow) {
+    const tp = (o.exits || {}).take_profit_pct ?? 30, sl = (o.exits || {}).stop_pct ?? 15;
+    const buy = fired || trigger == null ? priceAt(o, stockNow) : priceAt(o, trigger);
+    const steps = (o.ladder || []).slice(1).map((r) => ({pct: r.pct, px: buy == null ? null : r2(buy * (1 + r.pct / 100))}));
+    return {buy, sell: buy == null ? null : r2(buy * (1 + tp / 100)), stop: buy == null ? null : r2(buy * (1 - sl / 100)),
+      now: priceAt(o, stockNow), tp, sl, steps};
+  }
+
+  function label(o, sym) {
+    if (!o.contract) return "";
+    const d = new Date(o.expiry + "T12:00:00");
+    return `${sym} ${MON[d.getMonth()]} ${d.getDate()} ${+o.strike}${o.kind === "put" ? "P" : "C"}`;
+  }
+
+  function row(sym, o, cfg) {
+    const head = `<span class="ox-k">${cfg.arrow} ${cfg.name}</span>`;
+    if (!o || !o.contract) {
+      const why = o && o.reasons && o.reasons[0] ? o.reasons[0] : "No contract with a usable price.";
+      return `<div class="ox-row ox-${cfg.cls} off">${head}<span class="ox-why">${esc(why)}</span></div>`;
+    }
+    const s = side(o, cfg.trigger, cfg.fired, cfg.stockNow);
+    const chip = (cls, lab, v, sub) => `<div class="pc ${cls}"><span>${lab}</span><b class="num">${money(v)}</b>${sub ? `<i>${sub}</i>` : ""}</div>`;
+    const trig = cfg.trigger == null ? "trigger after the opening range" : `trigger: 5-min close ${cfg.op} ${money(cfg.trigger)}`;
+    return `<div class="ox-row ox-${cfg.cls} ${cfg.fired ? "fired" : ""}">
+      <div class="ox-top">${head}<b class="ox-c">${esc(label(o, sym))}</b><span class="ox-st">${esc(cfg.state)}</span>
+        <span class="ox-now">≈ ${money(s.now)} now</span></div>
+      <div class="ox-trig">${esc(trig)}${cfg.fired || cfg.trigger == null ? "" : " · buy price is the estimate at the trigger"}</div>
+      <div class="plan">${chip("pc-limit", "BUY LIMIT ≤", s.buy)}${chip("pc-sell", `SELL (+${s.tp}%)`, s.sell, o.trail_pct ? `half · trail ${o.trail_pct}%` : "")}${chip("pc-stop", `STOP (−${s.sl}%)`, s.stop)}</div>
+      ${s.steps.length ? `<div class="ox-trig">then sell ¼ more at ${s.steps.map((r) => `<b class="num">${money(r.px)}</b> (+${r.pct}%)`).join(" · ")}</div>` : ""}</div>`;
+  }
+
+  /** The options box for one Live Desk card (stock cards you're watching; held stocks keep their stock plan). */
+  function html(a) {
+    if (a.role === "held") return "";
+    const c = by[a.symbol];
+    if (!c || !c.data) {
+      return `<div class="ox"><div class="ox-h">OPTIONS</div><div class="ox-why">${esc(c && c.err ? c.err : "Loading calls and puts…")}</div></div>`;
+    }
+    const d = c.data, o = d.call || d.put || {};
+    const live = (d.call && d.call.live_quote) || (d.put && d.put.live_quote);
+    const age = Math.round((Date.now() / 1000 - d.at) / 60);
+    const exp = o.expiry ? `expires ${o.expiry.slice(5).replace("-", "/")} (${o.dte}d)` : "";
+    return `<div class="ox"><div class="ox-h">OPTIONS <span>${esc(exp)}</span>
+        <span class="ox-src">${live ? "Yahoo quote" : "last trade (no live bid/ask)"}, read ${age < 1 ? "just now" : age + " min ago"} · ≈ = estimated from the stock</span></div>
+      ${row(a.symbol, d.call, {name: "CALL", arrow: "▲", cls: "call", op: "over", trigger: a.level, stockNow: a.price,
+        fired: a.state === "BUY" || a.state === "CHASE", state: a.state === "BUY" ? "BUY CALL" : a.state === "CROSSING" ? "CROSSING" : "WATCHING"})}
+      ${row(a.symbol, d.put, {name: "PUT", arrow: "▼", cls: "put", op: "under", trigger: a.put_level, stockNow: a.price,
+        fired: a.put_state === "BUY PUT", state: a.put_state || "WATCHING"})}</div>`;
+  }
+
+  function demo(sym, card) { demoOn = true; by[sym] = {data: card, at: Date.now(), err: ""}; }
+  function clear() { demoOn = false; Object.keys(by).forEach((k) => delete by[k]); }
+
+  window.DeskOpts = {html, refresh, priceAt, side, demo, clear};
+})();
