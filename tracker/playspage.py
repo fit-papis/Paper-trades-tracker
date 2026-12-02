@@ -6,7 +6,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Optional
 
-from tracker import flow, habits, playreads, plays, playscan
+from tracker import flow, habits, playedge, playreads, plays, playscan
 
 SORTS = ("newest", "peak", "now")
 
@@ -17,6 +17,7 @@ def row(p: dict, o: dict, today: dt.date) -> dict:
             "style": plays.style(p["expiry"], dt.date.fromisoformat(p["date"])), "dte_now": plays.dte(p["expiry"], today),
             "alerts": len(p.get("alerts") or []), "source": p.get("source"), "status": p.get("status"),
             "side": p.get("side"), "conviction": p.get("conviction"), "tide": p.get("tide"), "stack": p.get("stack"),
+            "tags": p.get("tags") or [], "risk": p.get("risk") or "full",
             "entry": o["entry"], "peak_pct": o["peak_pct"], "now": o["now"], "now_pct": o["now_pct"],
             "best": o["best_milestone"], "stop_first": o["stop_first"], "spark": o["spark"]}
 
@@ -50,6 +51,7 @@ def page(now: dt.datetime, sort: str = "newest", pick: Optional[str] = None, pat
            "settings": {"min_premium": cfg.get("plays_min_premium_usd") or playscan.NOTABLE_USD,
                         "gate": cfg.get("plays_gate") or "all"},
            "scan": playscan.log_summary(today.isoformat()),
+           "edge": playedge.report(items, stop, today),
            "flow_tickers": [i["symbol"] for i in flow.tracked()]}
     chosen = next((p for p in items if p["id"] == pick), None)
     if chosen:
@@ -133,6 +135,8 @@ def swing_plan(p: dict) -> Optional[list[str]]:
 
 def detail(p: dict, o: dict, cfg: dict, now: dt.datetime, finished: list[dict]) -> dict:
     cap = habits.risk_cap(cfg, option=True)
+    if cap and p.get("risk") == "half":   # VIX spike or chop day: half the usual loss cap
+        cap = cap / 2
     live = plays.alive(p, now.date())
     return {"id": p["id"], "label": plays.label(p), "symbol": p["symbol"], "kind": p["kind"], "strike": p["strike"],
             "expiry": p["expiry"], "contract": p["contract"], "date": p["date"], "alert_at": p["alert_at"][11:16],
@@ -144,5 +148,6 @@ def detail(p: dict, o: dict, cfg: dict, now: dt.datetime, finished: list[dict]) 
             "side": p.get("side"), "flags": p.get("flags") or {}, "score": p.get("score"), "conviction": p.get("conviction"),
             "tide": p.get("tide"), "lean": p.get("lean"), "prime_checks": p.get("prime_checks") or {},
             "stack": p.get("stack"), "contracts": p.get("contracts") or [], "swing_plan": swing_plan(p),
+            "tags": p.get("tags") or [], "risk": p.get("risk") or "full", "filters": p.get("filters") or {},
             "path": [[t, px] for t, px in p.get("path") or []],
             "levels": levels(p, now), "sizing": plays.sizing(o["now"], cfg, cap) if live else None, "flow": flow_read(p)}

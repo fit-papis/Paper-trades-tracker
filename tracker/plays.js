@@ -159,6 +159,18 @@ table.pl-t{width:100%;border-collapse:collapse;font-size:13px}
     return `<span>${esc(word)}: <b>${s.plays}</b> plays · +25% ${p(s.hit_25)} · +50% ${p(s.hit_50)} · +100% ${p(s.hit_100)} · stop crossed first <b>${s.stop_first}</b> · +25% before the stop ${p(s.clean_25)}</span>`;
   }
 
+  function edgeHtml(e) {
+    if (!e || !e.all || !e.all.n) return "";
+    const head = `<button class="pl-more" data-fold="edge">What's working: hit rates from your ${e.all.n} tracked play${e.all.n === 1 ? "" : "s"} ${state.open.edge ? "▾" : "›"}</button>`;
+    if (!state.open.edge) return head;
+    const row = (g) => `<tr><td>${esc(g.value)}</td><td class="pl-num">${g.n}</td><td class="pl-num"><b>${g.shrunk_25}%</b> <span class="small">(${g.range_25[0]}–${g.range_25[1]}%)</span></td>
+      <td class="pl-num">${g.clean_50}%</td><td class="pl-num">${g.clean_100}%</td><td class="pl-num">${g.stop_first}%</td><td class="pl-num">${g.avg_peak > 0 ? "+" : ""}${g.avg_peak}%</td><td>${g.trusted ? '<span class="ok">trusted</span>' : g.thin ? '<span class="small">too few</span>' : '<span class="small">early read</span>'}</td></tr>`;
+    const block = (name, groups) => `<tr><th colspan="8" style="padding-top:12px">${esc(name)}</th></tr>${groups.map(row).join("")}`;
+    return head + `<div class="pl-box" style="overflow-x:auto"><p class="small">+25% counts only when it came before your stop. Small groups are pulled toward the overall rate; the range shows how sure that is. Change a rule only when a group has ${e.min_sample}+ plays, and trust it at ${e.trust_sample}+.</p>
+      <table class="pl-t"><thead><tr><th>Group</th><th class="pl-num">Plays</th><th class="pl-num">+25% first</th><th class="pl-num">+50%</th><th class="pl-num">+100%</th><th class="pl-num">Stop first</th><th class="pl-num">Avg peak</th><th></th></tr></thead>
+      <tbody>${block("All plays", [{value: "everything", ...e.all}])}${e.features.map(f => block(f.name, f.groups)).join("")}${e.tags.length ? block("Tags", e.tags) : ""}</tbody></table></div>`;
+  }
+
   function listHtml() {
     const d = state.data, all = d.today.concat(d.earlier);
     const n = (f) => all.filter(f).length;
@@ -168,7 +180,8 @@ table.pl-t{width:100%;border-collapse:collapse;font-size:13px}
       .map(([v, t]) => `<button data-sort="${v}" aria-pressed="${state.sort === v}">${t}</button>`).join("");
     const table = (rows) => rows.length ? `<table class="pl-t"><thead><tr><th>Time</th><th>Contract</th><th class="pl-num">Entry</th><th class="pl-num">Peak</th><th></th><th></th><th class="pl-num">Now</th></tr></thead>
       <tbody>${rows.map(r => rowHtml(r, r.id === state.pick)).join("")}</tbody></table>` : "";
-    const today = filtered(d.today), earlier = filtered(d.earlier), done = filtered(d.finished);
+    const todayAll = filtered(d.today), earlier = filtered(d.earlier), done = filtered(d.finished);
+    const today = todayAll.filter(r => r.tide !== "counter"), counter = todayAll.filter(r => r.tide === "counter");
     const fold = (key, rows, words) => rows.length ? `<button class="pl-more" data-fold="${key}">${esc(words)} · ${rows.length} play${rows.length === 1 ? "" : "s"} ${state.open[key] ? "▾" : "›"}</button>${state.open[key] ? `<div class="pl-box">${table(rows)}</div>` : ""}` : "";
     const empty = d.flow_tickers.length
       ? `No plays yet today. A play posts when a contract on your flow list (${esc(d.flow_tickers.join(", "))}) trades ${k(d.settings.min_premium)}+ in one minute${d.settings.gate === "all" ? " and the chart, market and strength reads agree" : ""}, 9:45 to 3:45 ET. Or type one in above.`
@@ -188,8 +201,10 @@ table.pl-t{width:100%;border-collapse:collapse;font-size:13px}
         ${scan}
       </div>
       <div class="pl-box">${table(today) || `<p class="pl-empty">${empty}</p>`}</div>
+      ${fold("counter", counter, "Against the market lean")}
       ${fold("earlier", earlier, "Open swings from earlier sessions")}
       ${fold("finished", done, "Finished (expired)")}
+      ${edgeHtml(d.edge)}
       <p class="small">Times are New York. Prices are the bid-ask midpoint from Yahoo, about 15 minutes behind. Peak is the best price since the alert, not a trade result: nobody sells the top.</p>`;
   }
 
@@ -262,7 +277,13 @@ table.pl-t{width:100%;border-collapse:collapse;font-size:13px}
       const fl = f.empty ? `<p class="small">${f.tracked ? "No flow recorded for this expiration that day." : esc(d.symbol) + " isn't on your Options flow list, so there's no premium read. Add it there to see flow."}</p>`
         : `<table><tr><td class="muted">This contract</td><td>${k(f.contract_buy)} at the ask · ${k(f.contract_sell)} at the bid</td></tr>
            <tr><td class="muted">${esc(d.symbol)} calls (day)</td><td>${k(f.calls.buy)} ask · ${k(f.calls.sell)} bid</td></tr><tr><td class="muted">${esc(d.symbol)} puts (day)</td><td>${k(f.puts.buy)} ask · ${k(f.puts.sell)} bid</td></tr></table>`;
-      return qrow + fl;
+      const x = d.filters || {}, w = x.walls || {};
+      const fx = Object.keys(x).length ? `<table><tr><td class="muted">Stock volume vs usual (RVOL)</td><td>${x.rvol == null ? "—" : esc(x.rvol) + "×"}</td></tr>
+        <tr><td class="muted">Expected move to expiry</td><td>${x.em ? "±" + usd(x.em.move, 2) + " (" + esc(x.em.pct) + "%)" : "—"}</td></tr>
+        <tr><td class="muted">Call wall / put wall (this expiry)</td><td>${esc(w.call_wall ?? "—")} / ${esc(w.put_wall ?? "—")}${w.regime ? " · " + esc(w.regime) + " gamma" : ""}</td></tr>
+        <tr><td class="muted">SPY gamma</td><td>${esc(x.spy_gamma || "—")}</td></tr><tr><td class="muted">VIX today</td><td>${x.vix_change == null ? "—" : (x.vix_change > 0 ? "+" : "") + esc(x.vix_change) + "%"}</td></tr>
+        <tr><td class="muted">Day type</td><td>${esc(x.day || "—")}</td></tr></table>` : "";
+      return qrow + fl + fx;
     }
     return "";
   }
@@ -298,6 +319,7 @@ table.pl-t{width:100%;border-collapse:collapse;font-size:13px}
       ${flagChips}
       <div class="pl-reads" title="A play posts only when these four agree">${reads}</div>
       ${primeList ? `<div class="pl-k" style="margin-top:10px">${d.prime ? "✦ Prime: all five pass" : "Prime check"}</div>${primeList}` : ""}
+      ${(d.tags || []).length || d.risk === "half" ? `<div class="pl-reads">${d.risk === "half" ? '<span class="pl-read n">Half risk: VIX spike or chop day</span>' : ""}${(d.tags || []).map(t => `<span class="pl-read">${esc(t)}</span>`).join("")}</div>` : ""}
       <div class="pl-mom"><span class="pl-tag ${esc(m.tone)}">${esc(m.tag)}</span><span>${esc(m.text)}${d.follow ? " " + esc(d.follow.text) : ""}</span></div>
       <div class="pl-tiles"><div class="pl-tile"><span class="pl-k">Peak ÷ drawdown so far</span><b>${o.ratio ? o.ratio + "×" : o.peak_pct > 0 ? "no dip" : "—"}</b>${ratioBar}</div>
         <div class="pl-tile"><span class="pl-k">Since entry</span><b>${dur(o.since_min)}</b></div></div></div>
@@ -314,7 +336,13 @@ table.pl-t{width:100%;border-collapse:collapse;font-size:13px}
     const post = (url, body) => fetch(url, {method: "POST", headers: {"Content-Type": "application/json", "X-Token": token}, body: JSON.stringify(body)})
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Couldn't save that"); return j; });
 
-    function visible() { const d = state.data; return d ? filtered(d.today).concat(state.open.earlier ? filtered(d.earlier) : [], state.open.finished ? filtered(d.finished) : []) : []; }
+    function visible() {
+      const d = state.data;
+      if (!d) return [];
+      const t = filtered(d.today);
+      return t.filter(r => r.tide !== "counter").concat(state.open.counter ? t.filter(r => r.tide === "counter") : [],
+        state.open.earlier ? filtered(d.earlier) : [], state.open.finished ? filtered(d.finished) : []);
+    }
 
     function draw() {
       const d = state.data;
