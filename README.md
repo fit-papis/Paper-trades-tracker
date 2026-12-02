@@ -208,6 +208,28 @@ paid / now / stop (−15% until your first sell, then trailing 15% under the bes
 time left before flat-by and what you've banked. It warns at the stop, at each sell step and 10 minutes before flat-by.
 **I sold some** records sells; when the last contract is sold, the trade goes into your journal by itself.
 
+**Plays.** The **Plays** tab finds option plays in the tickers on your Options flow list, using common
+options-flow scanner rules (how they were chosen: [docs/plays-research.md](docs/plays-research.md)). A play posts
+when one contract trades $25K+ of premium in a minute **and** four reads agree: flow, chart (above VWAP and the open
+for calls), market (SPY and QQQ on the same side of VWAP) and strength vs SPY. Each burst is scored premium × 2 for
+every flag (ask-side, opening, repeat). Plays on the same ticker and side within 15 minutes stack ("3 alerts"),
+**✦ Prime** needs aligned flow, a clean chart, an early move, a tight spread and a near-the-money strike, and
+conviction runs 1-5. Add SPY and QQQ to your flow list: they set the market lean. You can also type a play in
+(`INTC 61C 12/4 @0.98`), for example an alert you saw elsewhere. Each play shows:
+
+- **Entry, peak, now:** prices are the bid-ask midpoint, sampled every minute while the market is open
+- **Low before peak:** how far it dipped before the best price, and **peak ÷ drawdown** (8× = it ran 8 times further than it dipped)
+- **+25% / +50% / +100% milestones** with the time each was reached, marked when it came only after the stop was crossed
+- **Playback:** entry, low, milestones, stop, peak and now on a timeline, with the option's price line
+- **Setup read** at the alert: the flow behind it, the confirmation trigger (a 5-minute close beyond the 15-minute
+  opening range) and four checks: flow, chart (VWAP), market (SPY) and strength vs SPY. **✦ Prime** = all four agree
+- **Momentum:** Press zone, Air-pocket watch and Time-stop watch in the first minutes, then holding, fading or stopped
+- **Key levels, risk & sizing** (contracts that fit your limits, the stop and the sell plan) and **flow & positioning**;
+  **I bought it** sends it to your held-option card
+
+Hit rates count every play and say how many crossed the stop before they peaked. Peak is not a trade result.
+Every burst the scanner looks at is logged with why it did or didn't post (`trader/plays_log/`). Settings in `trader/tracker.json`: `plays_min_premium_usd` (25000), `plays_gate` (`all`, or `flow` for every burst), `plays_notify` (true). CLI: `python3 track.py plays [list|add|remove|stats|track]`.
+
 ## Guardrails and habits
 
 | Guardrail | Default | Setting |

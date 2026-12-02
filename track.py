@@ -1424,6 +1424,45 @@ def cmd_vix(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_plays(a: argparse.Namespace) -> int:
+    """Plays: list today's and open ones, add one you saw elsewhere, remove one, show hit rates, or price them now."""
+    import json
+    from tracker import plays, playscan, playspage
+    now = clock.now_ny()
+    try:
+        if a.pcmd == "add":
+            p = playscan.add_typed(" ".join(a.text), now)
+            print("Added %s at %s (midpoint). id %s" % (plays.label(p), p["entry"], p["id"]))
+            return 0
+        if a.pcmd == "remove":
+            plays.remove(" ".join(a.text))
+            print("Removed.")
+            return 0
+        if a.pcmd == "track":
+            print("Priced %d open play(s)." % playscan.track(now))
+            return 0
+        out = playspage.page(now)
+    except (plays.PlayError, RuntimeError) as e:
+        print("plays: %s" % e)
+        return 2
+    if a.json:
+        print(json.dumps(out if a.pcmd == "list" else out["stats"], indent=2))
+        return 0
+    if a.pcmd == "stats":
+        for name, st in out["stats"].items():
+            if st["plays"]:
+                print("%-6s %d plays  +25%% %d (%d before the stop)  +50%% %d  +100%% %d  stop crossed first %d"
+                      % (name, st["plays"], st["hit_25"], st["clean_25"], st["hit_50"], st["hit_100"], st["stop_first"]))
+        return 0
+    for title, rows in (("Today", out["today"]), ("Open swings from earlier", out["earlier"])):
+        print("%s: %s" % (title, "none" if not rows else len(rows)))
+        for r in rows:
+            print("  %s %s %-22s entry %-7s peak %+6.0f%%  now %-7s %+5.0f%%%s  %s"
+                  % (r["date"][5:], r["time"], r["label"], r["entry"], r["peak_pct"], r["now"], r["now_pct"],
+                     "  PRIME" if r["prime"] else "", r["id"]))
+    return 0
+
+
 def cmd_flow(a: argparse.Namespace) -> int:
     """Option premium flow: manage the list, or collect in this terminal without the app."""
     import json
@@ -1672,6 +1711,11 @@ def build_parser() -> argparse.ArgumentParser:
     fl.add_argument("--window", type=int, default=0, help="minutes back (0 = the whole day)")
     fl.add_argument("--strikes", type=int, default=7, help="strikes shown each side of the price")
     fl.set_defaults(fn=cmd_flow)
+    pl = sub.add_parser("plays", help="option alerts and how they did: peak, low before peak, +25/50/100%% milestones")
+    pl.add_argument("pcmd", nargs="?", default="list", choices=("list", "add", "remove", "stats", "track"))
+    pl.add_argument("text", nargs="*", help="add: INTC 61C 12/4 @0.98   remove: the play id")
+    pl.add_argument("--json", action="store_true")
+    pl.set_defaults(fn=cmd_plays)
     vx = sub.add_parser("vix", help="how each ticker moves with the VIX (fear gauge): 20/60-day correlation")
     vx.add_argument("symbols", nargs="*", help="tickers (default: everything on the signal board)")
     vx.add_argument("--json", action="store_true")

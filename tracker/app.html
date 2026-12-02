@@ -93,7 +93,9 @@ table.ins th:first-child,table.ins td:first-child{text-align:left}
 .views .vbadge.buy{background:var(--buy)}.views .vbadge.sell{background:var(--sell)}
 body:not(.v-tracker) .app,body:not(.v-tracker) .mode,body:not(.v-tracker) .practicebar{display:none!important}
 .view{display:none;flex:1;min-height:0}
-body.v-desk #view-desk,body.v-flow #view-flow{display:flex;flex-direction:column}
+body.v-desk #view-desk,body.v-flow #view-flow,body.v-plays #view-plays{display:flex;flex-direction:column}
+#view-plays{overflow:auto;padding:14px 16px 28px}
+.playswrap{width:min(1500px,100%);margin:0 auto}
 #view-desk iframe{flex:1;width:100%;border:0;background:#07090d}
 #view-flow{overflow:auto;padding:14px 16px 28px}
 .flowwrap{width:min(1100px,100%);margin:0 auto}
@@ -348,6 +350,7 @@ button{border-radius:9px}
       <a href="#tracker" data-view="tracker">Tracker</a>
       <a href="#desk" data-view="desk"><span class="live-dot" id="liveDot"></span>Live Desk<span class="vbadge" id="deskBadge" hidden></span></a>
       <a href="#flow" data-view="flow">Options flow</a>
+      <a href="#plays" data-view="plays">Plays</a>
     </nav>
     <span class="clock" id="clock">--:--:--</span>
     <span class="pill" id="pill">loading</span>
@@ -481,6 +484,12 @@ button{border-radius:9px}
     <div id="flowMount"></div>
   </div>
 </section>
+<section class="view" id="view-plays" aria-label="Plays">
+  <div class="playswrap">
+    <div class="viewhead"><h1>Plays</h1><span class="small">Option alerts from your flow list (or typed in), and what each one did next: peak, low before the peak, +25/50/100% milestones.</span></div>
+    <div id="playsMount"></div>
+  </div>
+</section>
 <footer class="foot">Education and tooling, not financial advice. Free Yahoo bars are delayed; signals are rules, not predictions. This app never places orders.</footer>
 <dialog id="watchDlg" aria-labelledby="watchH">
   <form method="dialog" class="wd" id="watchForm">
@@ -522,6 +531,7 @@ button{border-radius:9px}
 <script nonce="__NONCE__" src="/static/options.js"></script>
 <script nonce="__NONCE__" src="/static/news.js"></script>
 <script nonce="__NONCE__" src="/static/flow.js"></script>
+<script nonce="__NONCE__" src="/static/plays.js"></script>
 <script nonce="__NONCE__" src="/static/results.js"></script>
 <script nonce="__NONCE__" src="/static/today.js"></script>
 <script nonce="__NONCE__">
@@ -968,9 +978,9 @@ function showSide(name){
 let newsView = null;
 
 // ---------------------------------------------------------------- main views (Tracker / Live Desk / Options flow)
-const VIEWS = ["tracker", "desk", "flow"];
+const VIEWS = ["tracker", "desk", "flow", "plays"];
 const LIVE_POLL_MS = 3000;
-let view = "tracker", flowView = null, liveSeen = null, deskMissed = [];
+let view = "tracker", flowView = null, playsView = null, liveSeen = null, deskMissed = [];
 function viewFromHash(){ const h = location.hash.slice(1); return VIEWS.includes(h) ? h : "tracker"; }
 function showView(name){
   view = name;
@@ -980,6 +990,7 @@ function showView(name){
     const f = document.createElement("iframe"); f.src = "/desk"; f.title = "Live Desk"; $("view-desk").appendChild(f);
   }
   if (name === "flow" && !flowView) flowView = Flow.mount($("flowMount"), TOKEN);
+  if (name === "plays") { if (!playsView) playsView = Plays.mount($("playsMount"), TOKEN); else playsView.refresh(); }
   if (name === "desk") { deskMissed = []; drawDeskBadge(); }
   if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
   if (name === "tracker") renderDetail();

@@ -24,7 +24,8 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import parse_qs, urlparse
 
-from tracker import accounts, bars, clock, flow, follows, health, indicators, liveapi, monitor, netguard, secure
+from tracker import (accounts, bars, clock, flow, follows, health, indicators, liveapi, monitor, netguard, plays,
+                     playscan, playspage, secure)
 from tracker.skills import APP_ROOT, TRADER, read_json
 
 log = logging.getLogger("server")
@@ -36,7 +37,7 @@ DESK_HTML = Path(__file__).resolve().parent / "desk.html"
 HEALTH_HTML = Path(__file__).resolve().parent / "health.html"
 LIVE = None   # the live watcher (set by serve); the Live Desk reads its snapshot
 PAGES = {"/": APP_HTML, "/news": NEWS_HTML, "/flow": FLOW_HTML, "/desk": DESK_HTML, "/health": HEALTH_HTML}
-STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js")}
+STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js")}
 TRACK = APP_ROOT / "track.py"
 PRACTICE_ROOT = APP_ROOT / "practice"
 SEED_FILES = ("config.json", "tracker.json", "focus.json", "watchlist.json", "universe.txt",
@@ -325,6 +326,27 @@ def desk_options_page(q) -> tuple[int, dict]:
     return 200, out
 
 
+def plays_page(q: dict) -> dict:
+    """The Plays tab: today's plays, open swings, finished ones, hit rates and one play in full."""
+    pick = q.get("id") or None
+    if pick and not plays.ID_RE.fullmatch(pick):
+        raise BadInput("unknown play")
+    return playspage.page(clock.now_ny(), q.get("sort") or "newest", pick)
+
+
+def plays_change(p: dict) -> dict:
+    """{"op": "add", "text": "INTC 61C 12/4 @0.98"} | {"op": "remove", "id"}."""
+    op = p.get("op")
+    if op == "add":
+        text = str(p.get("text") or "")[:80]
+        play = playscan.add_typed(text, clock.now_ny())
+        return {"ok": True, "id": play["id"]}
+    if op == "remove":
+        plays.remove(str(p.get("id") or ""))
+        return {"ok": True}
+    raise BadInput("unknown plays change")
+
+
 def flow_suggestions(now) -> list[str]:
     """Watchlist tickers you don't track flow for yet: one click to add them."""
     have = {i["symbol"] for i in flow.tracked()}
@@ -533,6 +555,8 @@ class Handler(BaseHTTPRequestHandler):
                                                                      "yahoo": netguard.status()})
             if url.path == "/api/flow":
                 return self._json(200, flow_page(q))
+            if url.path == "/api/plays":
+                return self._json(200, plays_page(q))
             if url.path == "/api/candles":
                 return self._json(*candles_page(q))
             if url.path == "/api/desk-options":
@@ -579,7 +603,7 @@ class Handler(BaseHTTPRequestHandler):
                 start = matching(q.get("from", "0") or "0", OFFSET_RE, "job offset")
                 start = int(start)
                 return self._json(200, {"lines": job.lines[start:], "next": len(job.lines), "done": job.done, "code": job.code})
-        except (BadInput, flow.FlowError) as e:
+        except (BadInput, flow.FlowError, plays.PlayError) as e:
             return self._json(400, {"error": str(e)})
         except ValueError:
             return self._json(500, {"error": "could not read the tracker state"})
@@ -621,6 +645,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(400 if "error" in data else 200, data)
             if self.path == "/api/flow":
                 return self._json(200, flow_change(body))
+            if self.path == "/api/plays":
+                return self._json(200, plays_change(body))
             if self.path != "/api/run":
                 return self._json(404, {"error": "not found"})
             job = start_job(str(body.get("action", "")), body.get("params") or {}, self._practice_now(body.get("now")))
@@ -693,7 +719,7 @@ def serve(port: int, open_browser: bool = True, live=None) -> int:
     print("Trader Tracker app: %s  (Ctrl+C to stop)" % url)
     if open_browser:
         webbrowser.open(url)
-    stop_flow = COLLECTOR.start()   # option premium flow, once a minute during market hours
+    stop_flow = COLLECTOR.start(playscan.on_poll)   # option flow + plays, once a minute during market hours
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
