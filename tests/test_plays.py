@@ -9,7 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tracker import flow, playreads, plays, playscan, playspage, server  # noqa: E402
+from tracker import flow, playedge, playfilters, playreads, plays, playscan, playspage, server  # noqa: E402
 
 NY = plays.NY
 DAY = dt.date(2026, 12, 2)
@@ -147,6 +147,7 @@ class ScanTests(unittest.TestCase):
         root = Path(self.tmp.name)
         self.path = root / "plays.json"
         self.patches = [mock.patch.object(playscan, "cfg", return_value={}),
+                        mock.patch.object(playscan, "context_data", return_value={"rvol": 2.0}),   # no network in tests
                         mock.patch.object(plays, "FILE", self.path),
                         mock.patch.object(playscan, "BURSTS", root / "bursts.json"),
                         mock.patch.object(playscan, "LOG_DIR", root / "log"),
@@ -334,6 +335,73 @@ class ReadsTests(unittest.TestCase):
         self.assertEqual((m["ok"], m["lean"], m["tide"]), (True, "calls", "with"))
         m = playreads.market("put", {"SPY": up, "QQQ": up}, -250000)
         self.assertEqual((m["ok"], m["lean"], m["tide"]), (False, "mixed", "neutral"))
+
+
+class FilterTests(unittest.TestCase):
+    def burst(self, key, side, premium=50000):
+        return {"key": key, "kind": "call" if key[0] == "C" else "put", "strike": float(key[1:]), "side": side, "premium": premium}
+
+    def test_news_window(self):
+        fed = [{"kind": "fed", "time": "14:00", "label": "Fed"}]
+        self.assertIsNone(playfilters.news(fed, 13 * 60 + 50))
+        self.assertIn("news", playfilters.news(fed, 13 * 60 + 56))
+        self.assertIn("news", playfilters.news(fed, 14 * 60 + 40))
+        self.assertIsNone(playfilters.news(fed, 14 * 60 + 46))
+
+    def test_pairing(self):
+        b = self.burst("C61", "ask")
+        self.assertEqual(playfilters.pairing(b, [self.burst("P61", "ask")]), "straddle")
+        self.assertEqual(playfilters.pairing(b, [self.burst("C63", "bid")]), "vertical")
+        self.assertEqual(playfilters.pairing(b, [self.burst("P58", "bid")]), "risk reversal")
+        self.assertIsNone(playfilters.pairing(b, [self.burst("P61", "ask", premium=500000)]))   # sizes too different
+
+    def test_reach_and_walls(self):
+        em = {"move": 1.5}
+        self.assertIsNone(playfilters.reach("call", 62, 61.0, em))
+        self.assertIn("expected move", playfilters.reach("call", 63, 61.0, em))
+        self.assertIn("wall", playfilters.wall_between("call", 61.0, {"call_wall": 62}, em))
+        self.assertIsNone(playfilters.wall_between("call", 61.0, {"call_wall": 65}, em))
+
+    def test_time_gamma_rvol_chase(self):
+        self.assertIn("3:15", playfilters.time_rule(15 * 60 + 20, 0, True))
+        self.assertIn("lunch", playfilters.time_rule(12 * 60, 2, False))
+        self.assertIsNone(playfilters.time_rule(12 * 60, 2, True))
+        self.assertIn("gamma", playfilters.gamma_late("positive", 14 * 60 + 40))
+        self.assertIsNone(playfilters.gamma_late("negative", 14 * 60 + 40))
+        self.assertIn("quiet", playfilters.rvol_block(0.8))
+        self.assertIn("past", playfilters.chase(1.4))
+        self.assertTrue(playfilters.half_risk(playfilters.risk_tags(12.0, None)))
+
+    def test_scanner_applies_filters_and_tags(self):
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        with mock.patch.object(playscan, "cfg", return_value={}), mock.patch.object(playscan, "BURSTS", root / "b.json"), \
+                mock.patch.object(playscan, "LOG_DIR", root / "log"), mock.patch.object(plays, "FILE", root / "p.json"):
+            wrote = [{"symbol": "INTC", "expiry": plays.expiry_ts(EXP), "tick": {"t": "10:55:00", "spot": 61.6, "d": {"C61": [65000, 0]}}}]
+            fetch = lambda s, e: chain([fresh_opt(61, 0.98, 1.0)])  # noqa: E731
+            quiet = lambda *a: {"rvol": 0.7}  # noqa: E731
+            self.assertEqual(playscan.flag(wrote, at(10, 55), root / "p.json", fetch, lambda *a: agree_reads(), ctx_for=quiet), [])
+            busy = lambda *a: {"rvol": 2.0, "vix_change": 12.0, "spy_regime": "negative"}  # noqa: E731
+            p = playscan.flag(wrote, at(10, 56), root / "p.json", fetch, lambda *a: agree_reads(), ctx_for=busy)[0]
+            self.assertEqual(p["risk"], "half")
+            self.assertIn("VIX spike", p["tags"])
+            self.assertIn("SPY negative gamma", p["tags"])
+            self.assertTrue(p["prime_checks"]["busy stock"])
+        tmp.cleanup()
+
+
+class EdgeTests(unittest.TestCase):
+    def test_groups_and_shrinkage(self):
+        win = {**intc(SCREENSHOT), "prime": True, "side": "ask", "status": "expired"}
+        lose = {**intc([(10, 55, 0.975), (11, 0, 0.8)]), "prime": False, "side": "bid", "status": "expired"}
+        items = [{**x, "id": "%08x" % i} for i, x in enumerate([win] * 3 + [lose] * 3)]
+        r = playedge.report(items, today=DAY)
+        self.assertEqual(r["all"]["n"], 6)
+        prime = next(f for f in r["features"] if f["name"] == "Prime")
+        top = prime["groups"][0]
+        self.assertEqual((top["value"], top["clean_25"], top["thin"]), ("Prime", 100, True))
+        self.assertLess(top["shrunk_25"], 100)          # 3 plays: pulled toward the 50% overall rate
+        self.assertGreater(top["shrunk_25"], 50)
 
 
 class ServerTests(unittest.TestCase):

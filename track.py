@@ -1448,6 +1448,19 @@ def cmd_plays(a: argparse.Namespace) -> int:
     if a.json:
         print(json.dumps(out if a.pcmd == "list" else out["stats"], indent=2))
         return 0
+    if a.pcmd == "edge":
+        e = out["edge"]
+        if not e["all"]["n"]:
+            print("No tracked plays to measure yet (a play counts after an hour of tracking).")
+            return 0
+        print("+25%% before the stop, shrunk toward the overall rate; groups under %d plays are 'too few'." % e["min_sample"])
+        for f in [{"name": "All", "groups": [{"value": "everything", **e["all"]}]}] + e["features"] + ([{"name": "Tags", "groups": e["tags"]}] if e["tags"] else []):
+            print("\n" + f["name"])
+            for g in f["groups"]:
+                print("  %-26s %4d plays  +25%% %3d%% (%d-%d)  +50%% %3d%%  +100%% %3d%%  stop first %3d%%%s"
+                      % (g["value"], g["n"], g["shrunk_25"], g["range_25"][0], g["range_25"][1], g["clean_50"], g["clean_100"],
+                         g["stop_first"], "" if not g["thin"] else "  too few"))
+        return 0
     if a.pcmd == "stats":
         for name, st in out["stats"].items():
             if st["plays"]:
@@ -1712,7 +1725,7 @@ def build_parser() -> argparse.ArgumentParser:
     fl.add_argument("--strikes", type=int, default=7, help="strikes shown each side of the price")
     fl.set_defaults(fn=cmd_flow)
     pl = sub.add_parser("plays", help="option alerts and how they did: peak, low before peak, +25/50/100%% milestones")
-    pl.add_argument("pcmd", nargs="?", default="list", choices=("list", "add", "remove", "stats", "track"))
+    pl.add_argument("pcmd", nargs="?", default="list", choices=("list", "add", "remove", "stats", "track", "edge"))
     pl.add_argument("text", nargs="*", help="add: INTC 61C 12/4 @0.98   remove: the play id")
     pl.add_argument("--json", action="store_true")
     pl.set_defaults(fn=cmd_plays)

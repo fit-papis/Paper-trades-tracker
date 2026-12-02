@@ -28,7 +28,7 @@ import logging
 import threading
 from typing import Callable, Optional
 
-from tracker import clock, flow, optchain, playreads, plays
+from tracker import clock, flow, optchain, playfilters, playreads, plays
 from tracker.skills import TRADER, append_jsonl, read_json, write_json
 
 log = logging.getLogger("tracker.plays")
@@ -185,7 +185,8 @@ def in_window(now: dt.datetime) -> bool:
 # ---------------------------------------------------------------- flagging
 
 def flag(wrote: list[dict], now: dt.datetime, path=None, chain_for: Callable = _chain,
-         read_for: Callable = playreads.snapshot, notify: Optional[Callable] = None) -> list[dict]:
+         read_for: Callable = playreads.snapshot, notify: Optional[Callable] = None,
+         ctx_for: Optional[Callable] = None) -> list[dict]:
     """Turn the collector's new minutes into plays (or extra alerts on today's plays). Returns new/changed plays."""
     c = cfg()
     notable = float(c.get("plays_min_premium_usd") or NOTABLE_USD)
@@ -207,7 +208,8 @@ def flag(wrote: list[dict], now: dt.datetime, path=None, chain_for: Callable = _
         newest = max([int(x.get("lastTradeDate") or 0) for k in ("calls", "puts") for x in ch.get(k) or []] or [0])
         spot = (ch.get("quote") or {}).get("regularMarketPrice") or w["tick"].get("spot")
         for b in found:
-            p = _consider(w["symbol"], expiry, b, ch, newest, spot, now, mode, path, read_for)
+            p = _consider(w["symbol"], expiry, b, ch, newest, spot, now, mode, path, read_for,
+                          [o for o in found if o is not b], ctx_for or context_data, c)
             if p:
                 changed.append(p)
     for p in changed:
@@ -217,7 +219,8 @@ def flag(wrote: list[dict], now: dt.datetime, path=None, chain_for: Callable = _
 
 
 def _consider(sym: str, expiry: str, b: dict, ch: dict, newest: int, spot: Optional[float], now: dt.datetime,
-              mode: str, path, read_for: Callable) -> Optional[dict]:
+              mode: str, path, read_for: Callable, others: Optional[list] = None,
+              ctx_for: Optional[Callable] = None, c: Optional[dict] = None) -> Optional[dict]:
     day, ts = now.date().isoformat(), now.timestamp()
     memory = remember([sym, b["key"], b["side"], round(ts), round(b["premium"])], now)
     row = plays.chain_row(ch, b["kind"], b["strike"])
@@ -229,6 +232,11 @@ def _consider(sym: str, expiry: str, b: dict, ch: dict, newest: int, spot: Optio
         why = "more than %d days to expiry" % MAX_DTE
     if not why and not in_window(now):
         why = "outside 9:45-15:45"
+    pair = playfilters.pairing(b, others or [])
+    if not why and pair == "straddle":
+        why = "paired call + put (straddle or strangle): no direction"
+    if pair == "vertical":
+        entry = {**entry, "score": round(entry["score"] / 2)}
     if why:
         _log(day, {**entry, "posted": False, "why": why})
         return None
@@ -247,18 +255,84 @@ def _consider(sym: str, expiry: str, b: dict, ch: dict, newest: int, spot: Optio
     if blocked:
         _log(day, {**entry, "posted": False, "why": blocked, "reads": reads_of(r)})
         return None
+    ctx = (ctx_for or context_data)(sym, ch, spot, now)
     checks = prime_checks(b, f, r, row, spot)
+    rv = ctx.get("rvol")
+    checks = {**checks, "busy stock": rv is not None and rv >= playfilters.PRIME_RVOL}
+    nm, dte_now = playfilters.now_min(now), plays.dte(expiry, now.date())
+    walls = ctx.get("walls") or {}
+    wall = playfilters.wall_between(b["kind"], spot, walls, ctx.get("em"))
+    ticker_pos = walls.get("regime") == "positive"
+    blocked = (playfilters.news(ctx.get("events") or [], nm)
+               or playfilters.reach(b["kind"], b["strike"], spot, ctx.get("em"))
+               or playfilters.gamma_late(ctx.get("spy_regime"), nm)
+               or (wall if ticker_pos else None)
+               or playfilters.rvol_block(rv, float((c or {}).get("plays_min_rvol") or playfilters.MIN_RVOL))
+               or playfilters.chase(extension_pct(b["kind"], r.get("price"), r.get("range")))
+               or playfilters.time_rule(nm, dte_now, all(checks.values())))
+    if blocked and mode != "flow":
+        _log(day, {**entry, "posted": False, "why": blocked, "reads": reads_of(r)})
+        return None
+    tags = playfilters.risk_tags(ctx.get("vix_change"), ctx.get("day_kind"))
+    tags += [t for t in (pair, wall and "wall in the way", ctx.get("spy_regime") and "SPY %s gamma" % ctx["spy_regime"],
+                         rv is not None and ("busy stock" if rv >= playfilters.PRIME_RVOL else "normal volume")) if t]
     rd = reads_of(r)
     p = plays.new_play(sym, b["kind"], b["strike"], expiry, plays.mid(row), now, "flow", contract=row.get("contractSymbol"),
                        reads=rd, prime=all(checks.values()), prime_checks=checks, flags=f, side=b["side"],
                        score=entry["score"], conviction=conviction(f, False, r), tide=r["market"]["tide"],
                        lean=r["market"]["lean"], thesis=thesis(b), trigger=r["trigger"],
                        context=context(sym, b, memory, ts, r), spot=r.get("price") or spot, quote=_quote(row),
-                       premium={"buy": b["buy"], "sell": b["sell"]}, contracts=[b["key"]], pushed_ts=ts)
+                       premium={"buy": b["buy"], "sell": b["sell"]}, contracts=[b["key"]], pushed_ts=ts,
+                       tags=tags, risk="half" if playfilters.half_risk(tags) else "full",
+                       filters={"rvol": rv, "em": ctx.get("em"), "walls": {k: walls.get(k) for k in ("call_wall", "put_wall", "regime")},
+                                "spy_gamma": ctx.get("spy_regime"), "vix_change": ctx.get("vix_change"), "day": ctx.get("day_kind")})
     with _lock:
         plays.save(plays.load(path) + [p], path)
     _log(day, {**entry, "posted": True, "id": p["id"], "prime": p["prime"], "conviction": p["conviction"]})
     return {**p, "_push": True}
+
+
+_SPY_GAMMA: dict = {}
+SPY_GAMMA_TTL_S = 30 * 60
+
+
+def _try(fn: Callable, what: str):
+    try:
+        return fn()
+    except Exception as e:  # noqa: BLE001 - a missing extra read just leaves that filter out
+        log.info("plays: %s unavailable: %r", what, e)
+        return None
+
+
+def context_data(sym: str, ch: dict, spot: Optional[float], now: dt.datetime) -> dict:
+    """What the accuracy filters need. Each piece is optional: a failed read just skips that filter."""
+    from tracker import bars, events, gex, indicators, regime
+    day, nm = now.date().isoformat(), playfilters.now_min(now)
+    rows = _try(lambda: bars.intraday(sym, day), "bars") or []
+    rv = _try(lambda: indicators.rvol(rows, day, nm), "rvol")
+    kind = _try(lambda: regime.day_type(rows, day, nm), "day type")
+    vix = _try(lambda: bars.live_daily("^VIX"), "VIX") or []
+    walls = _try(lambda: gex.levels([ch], float(spot), now.date()), "walls") if spot else None
+    return {"events": _try(lambda: events.on_day(day), "events") or [],
+            "em": _try(lambda: indicators.expected_move(ch, spot), "expected move"),
+            "walls": walls if walls and not walls.get("error") else {},
+            "rvol": (rv or {}).get("rvol"), "day_kind": (kind or {}).get("type"),
+            "vix_change": round((vix[-1]["close"] / vix[-2]["close"] - 1) * 100, 1) if len(vix) >= 2 and vix[-2]["close"] else None,
+            "spy_regime": spy_gamma(now)}
+
+
+def spy_gamma(now: dt.datetime) -> Optional[str]:
+    """SPY's dealer gamma regime (positive / negative) from its nearest expiration, cached 30 minutes."""
+    from tracker import gex
+    hit = _SPY_GAMMA.get("v")
+    if hit and now.timestamp() - hit[0] < SPY_GAMMA_TTL_S:
+        return hit[1]
+    ch = _try(lambda: optchain.chain("SPY"), "SPY chain")
+    s = ((ch or {}).get("quote") or {}).get("regularMarketPrice")
+    g = _try(lambda: gex.levels([ch], float(s), now.date()), "SPY gamma") if ch and s else None
+    out = g.get("regime") if g and not g.get("error") else None
+    _SPY_GAMMA["v"] = (now.timestamp(), out)
+    return out
 
 
 def _stack_root(items: list[dict], sym: str, kind: str, day: str, ts: float) -> Optional[dict]:

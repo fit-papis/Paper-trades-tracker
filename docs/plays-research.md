@@ -41,6 +41,32 @@ yesterday's open interest. Expect more false alerts than a paid feed, especially
     +25%, at/below entry).
 12. **Log:** every burst goes to `trader/plays_log/<date>.jsonl` with why it did or didn't post.
 
+## Accuracy filters (tracker/playfilters.py)
+
+Added after a second research pass. Each one either blocks a play (the reason is logged), tags it so the edge report
+can measure it, or halves the risk. `plays_gate: "flow"` turns the blocks off.
+
+| Filter | Rule | Why |
+| --- | --- | --- |
+| News window | No plays 5 min before to 15 min after Fed / CPI / jobs (Fed: until 14:45) | Release spikes whipsaw; flow then is hedging |
+| Straddles | Call and put, near the same strike, same side, same minute, similar size: dropped | A straddle bets on movement, not direction |
+| Verticals | Same side, two strikes, one bought one sold: score halved | Spread legs overstate the directional money |
+| Risk reversal | Call bought + put sold together: tagged | A stronger bullish bet (reversed for puts) |
+| Reach | Strike farther than the options' own expected move: dropped | The market prices it as unlikely to get there |
+| Walls | Call/put wall between the stock and its expected-move target: dropped in positive gamma, tagged in negative | Positive gamma pins price near big strikes |
+| Late positive gamma | SPY above its gamma flip after 14:30: no new plays | Dealers damp moves; late breakouts fade (Baltussen et al.) |
+| RVOL | Stock volume vs recent days at the same time under 1.0: dropped. Prime needs 1.5+ | Opening-range breakouts work mostly in busy names (Zarattini et al.) |
+| Lunch | 11:30-13:30: Prime only | Thin, choppy hours |
+| Late 0DTE | No new same-day plays after 15:15 | Too little time left for the move |
+| Chase | Stock more than 1% past the 15-minute range: dropped | Late entries give up most of the move |
+| Half risk | VIX up 10%+ today, or a chop day: loss cap halved | Wider swings, more false breakouts |
+| Against the lean | Shown in their own folded list | Counter-trend plays fail more often |
+
+**Self-calibration (tracker/playedge.py, "What's working" on the tab, `track.py plays edge`).** Every play stores its
+features and tags. Hit rates (+25% before the stop) are grouped per feature, pulled toward the overall rate as if each
+group had 10 average plays, and shown with a 95% range. Change no rule until a group has 30+ plays; trust a difference
+at 100+ when the ranges don't overlap. This is how the numbers above should be tuned.
+
 ## What research says about flow
 
 - Pan and Poteshman (2006): option volume that opens new long positions predicts stock returns, but the signal came
@@ -48,6 +74,11 @@ yesterday's open interest. Expect more false alerts than a paid feed, especially
 - Easley, O'Hara and Srinivas (1998): signed option volume leads the stock.
 - Retail 0DTE traders lose on average, mostly to costs (Beckmeyer, Branger and Gayda).
 - A 2026 JFQA paper ("Bet Against the Crowd") finds aggregate call imbalance predicts market returns *negatively*.
+- Publicized "unusual" option trades show no abnormal return afterwards and the stock tends to reverse; size has to be
+  judged against the name's own normal activity (Institutional Investor summary of a CNBC unusual-options study).
+- Call IV rising relative to put IV precedes gains (Cremers and Weinbaum 2010; An et al. 2014): a future filter once
+  the tool keeps a per-contract IV history.
+- Negative dealer gamma brings momentum, positive brings mean reversion (Barbon and Buraschi; SqueezeMetrics).
 
 Takeaway: side, opening and repeats matter; delayed volume is a weak signal on its own, so the chart, market and
 strength reads do most of the work. Treat every play as a candidate, not a signal, and watch the logged hit rates.
