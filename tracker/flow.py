@@ -399,7 +399,7 @@ class Collector:
                     tick = record(s, chain, now)
                     self.errors = {k: v for k, v in self.errors.items() if k != s}
                     if tick:
-                        wrote.append({"symbol": s, "tick": tick})
+                        wrote.append({"symbol": s, "expiry": chain.get("expiry"), "tick": tick})
                 except Exception as e:  # noqa: BLE001 - a bad Yahoo reply must not kill the collector thread
                     log.warning("flow: reading %s failed: %r", s, e)
                     self.errors = {**self.errors, s: str(e) or type(e).__name__}
@@ -426,7 +426,7 @@ class Collector:
                 log.warning("flow: collector pass failed: %r", e)
             self._wake.wait(LIVE_POLL_S if schwab.live() else POLL_S)
 
-    def start(self) -> threading.Event:
+    def start(self, on_poll: Optional[Callable[[list[dict]], None]] = None) -> threading.Event:
         stop = threading.Event()
-        threading.Thread(target=self.run, args=(stop,), daemon=True).start()
+        threading.Thread(target=self.run, args=(stop, on_poll), daemon=True).start()
         return stop
