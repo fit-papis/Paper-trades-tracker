@@ -399,7 +399,9 @@ def section_habits(now: dt.datetime, cfg: dict) -> str:
     """The 8 habits scorecard and today's lockout, from the journal (fills not synced yet are counted too)."""
     from tracker import habits
     hcfg = {**cfg, **(read_json(TRADER / "tracker.json") or {})}
-    raw = (read_json(TRADER / "journal.json") or {}).get("trades", [])
+    fresh = journal.trades_from_broker(read_json(TRADER / "state" / "broker.json") or {},
+                                       read_jsonl(TRADER / "history" / "plans.jsonl"))
+    raw, _ = journal.merge_trades((read_json(TRADER / "journal.json") or {}).get("trades", []), fresh)
     trades = [journal.enrich(t, cfg.get("no_entries_before")) for t in raw]
     sc = habits.scorecard(trades, hcfg)
     today = now.date().isoformat()

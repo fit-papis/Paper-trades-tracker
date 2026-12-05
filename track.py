@@ -668,7 +668,9 @@ def cmd_journal_add(a: argparse.Namespace) -> int:
     except ValueError as e:
         print("Not added: %s" % e)
         return 2
-    save_journal([x for x in load_journal() if x["id"] != t["id"]] + [t])
+    rows = journal.add_manual(load_journal(), t)
+    t = rows[-1]
+    save_journal(rows)
     e = journal.enrich(t, load_config().get("no_entries_before"))
     print("Added %s: %s after the open (%s), R %s, P&L %s." % (t["symbol"], e["minutes_after_open"], e["bucket"],
                                                               e["R"], e["pnl"]))

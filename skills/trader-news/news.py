@@ -41,7 +41,6 @@ nothing here as advice.
 import argparse
 import datetime as _dt
 import email.utils
-import gzip
 import hashlib
 import json
 import os
@@ -51,6 +50,7 @@ import time
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
+import zlib
 
 YAHOO = "https://feeds.finance.yahoo.com/rss/2.0/headline?s=%s&region=US&lang=en-US"
 CHART = "https://%s.finance.yahoo.com/v8/finance/chart/%s?range=1d&interval=5m"
@@ -183,12 +183,27 @@ class Fetcher(object):
             with urllib.request.urlopen(req, timeout=30) as resp:
                 data = resp.read()
                 if resp.headers.get("Content-Encoding") == "gzip":
-                    data = gzip.decompress(data)
+                    data = gunzip_capped(data, MAX_BODY_BYTES)
                 return data
         except urllib.error.HTTPError as exc:
             raise NewsError("HTTP %s for %s" % (exc.code, url))
         except urllib.error.URLError as exc:
             raise NewsError("could not reach %s: %s" % (url, exc.reason))
+
+
+MAX_BODY_BYTES = 20 * 1024 * 1024   # a news page or filing index is far smaller; more is a decompression bomb
+
+
+def gunzip_capped(data, limit):
+    """gzip.decompress that stops at `limit` bytes instead of inflating a huge answer into memory."""
+    inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)   # gzip header
+    try:
+        out = inflater.decompress(data, limit)
+    except zlib.error as exc:
+        raise NewsError("bad gzip answer: %s" % exc)
+    if inflater.unconsumed_tail or len(out) >= limit:
+        raise NewsError("answer is larger than %d bytes once unzipped; refused" % limit)
+    return out
 
 
 def yahoo_symbol(ticker):

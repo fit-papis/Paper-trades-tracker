@@ -136,7 +136,7 @@ def plan(rec: dict, mark: Optional[float], cfg: dict, now: dt.datetime, flat_by:
     """Everything the live card shows, from the option's price now."""
     entry, qty = rec["entry"], rec["qty_left"]
     tp = float(cfg.get("options_take_profit_pct") or 30)
-    stop_pct = float(cfg.get("options_stop_loss_pct") or 15)
+    stop_pct = float(cfg.get("options_stop_loss_pct") or DEFAULT_STOP_PCT)
     trail = float(cfg.get("options_trail_pct") or 15)
     step = cfg.get("options_scale_step_pct")
     ladder = habits.sell_ladder(entry, rec["qty_start"], tp, float(step) if step else None,
@@ -164,20 +164,24 @@ def _minutes_left(now: dt.datetime, flat_by: str) -> int:
     return max(0, int(hh) * 60 + int(mm) - (now.hour * 60 + now.minute))
 
 
-def as_trade(rec: dict) -> dict:
-    """A closed position as a journal trade: average sell price, option P&L x100, the reason and the grade."""
+DEFAULT_STOP_PCT = 15.0   # options_stop_loss_pct when your rules don't set it (as in plan())
+
+
+def as_trade(rec: dict, stop_pct: float = DEFAULT_STOP_PCT) -> dict:
+    """A closed position as a journal trade: average sell price, option P&L x100, the reason and the grade.
+    The stop is your options_stop_loss_pct off what you paid, so R-multiples match your rules."""
     sold = sum(x["qty"] for x in rec["sells"])
     avg = round(sum(x["qty"] * x["price"] for x in rec["sells"]) / sold, 4)
     return {"id": "held-%s" % rec["id"], "source": "desk", "date": rec["opened"][:10], "symbol": rec["symbol"],
             "qty": sold, "entry": rec["entry"], "entry_time": rec["opened"][11:16], "exit": avg,
-            "exit_time": rec["sells"][-1]["at"][11:16], "stop": round(rec["entry"] * 0.85, 2), "trigger": None,
+            "exit_time": rec["sells"][-1]["at"][11:16], "stop": round(rec["entry"] * (1 - float(stop_pct) / 100), 2), "trigger": None,
             "note": rec.get("why") or "", "why": rec.get("why") or "", "grade": rec.get("grade"),
             "setup": None, "kind": "option", "side": rec["kind"], "contract": rec["contract"]}
 
 
-def to_journal(rec: dict, path=JOURNAL) -> dict:
+def to_journal(rec: dict, path=JOURNAL, stop_pct: float = DEFAULT_STOP_PCT) -> dict:
     """Add (or replace) the closed position's trade in your journal, so limits, cool-down and results see it."""
-    t = as_trade(rec)
+    t = as_trade(rec, stop_pct)
     trades = [x for x in (read_json(path) or {}).get("trades", []) if x.get("id") != t["id"]] + [t]
     write_json(path, {"trades": sorted(trades, key=lambda x: (x["date"], x.get("entry_time") or ""))})
     return t

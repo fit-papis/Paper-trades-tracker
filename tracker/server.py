@@ -446,6 +446,8 @@ JOB_LOCK = threading.Lock()
 
 
 def start_job(action: str, params: dict, practice_now: Optional[str]) -> Job:
+    if not isinstance(params, dict):
+        raise BadInput("params must be a JSON object")
     args = build_args(action, params)
     cmd, env = command(args, practice_now)
     with JOB_LOCK:
@@ -629,7 +631,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise BadInput("expected a JSON object")
             audit_post(self.path, body)
             if self.path == "/api/held-option":
-                return self._json(200, liveapi.held_change(body))
+                return self._json(200, liveapi.held_change(body, rules()))
             if self.path == "/api/skip":
                 return self._json(200, liveapi.skip_change(body))
             if self.path == "/api/practice/reset":

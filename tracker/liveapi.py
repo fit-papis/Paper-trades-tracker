@@ -227,7 +227,7 @@ def held_page(cfg: dict) -> dict:
     return {"held": out, "flat_by": flat}
 
 
-def held_change(body: dict) -> dict:
+def held_change(body: dict, cfg: Optional[dict] = None) -> dict:
     """{"op": "add", ...the contract...} | {"op": "sell", "id", "qty", "price"} | {"op": "remove", "id"}."""
     op, now = body.get("op"), clock.now_ny()
     if op == "add":
@@ -238,7 +238,7 @@ def held_change(body: dict) -> dict:
         rec = held.sell(str(body.get("id")), body.get("qty"), body.get("price"), now, grade=body.get("grade"))
         secure.audit("held sell", {"contract": rec["contract"], "qty": body.get("qty"), "price": body.get("price")})
         if rec["qty_left"] == 0:
-            t = held.to_journal(rec)
+            t = held.to_journal(rec, stop_pct=float((cfg or {}).get("options_stop_loss_pct") or held.DEFAULT_STOP_PCT))
             secure.audit("journal from desk", {"id": t["id"], "exit": t["exit"], "grade": t["grade"]})
         return {"ok": True, "left": rec["qty_left"]}
     if op == "remove":

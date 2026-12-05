@@ -235,6 +235,12 @@ def merge_trades(existing: list[dict], fresh: list[dict]) -> tuple[list[dict], i
     return list(kept.values()) + added, len(added)
 
 
+def add_manual(existing: list[dict], trade: dict) -> list[dict]:
+    """The journal with a hand-entered trade added. A trade whose id is already taken (same date, symbol and
+    entry minute) gets -2, -3... instead of replacing the other one. New list; the inputs are not changed."""
+    return list(existing) + [{**trade, "id": _piece_id(existing, trade["id"])}]
+
+
 def manual_trade(symbol: str, date: str, entry_time: str, entry: float, exit_: float, qty: float,
                  stop: Optional[float] = None, trigger: Optional[float] = None,
                  exit_time: Optional[str] = None, source: str = "manual", note: str = "",
