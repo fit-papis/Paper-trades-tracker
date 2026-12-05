@@ -98,6 +98,71 @@ class BrokerPairingTests(unittest.TestCase):
         trades = journal.trades_from_broker(state, [])
         self.assertEqual([t["qty"] for t in trades], [4, 6])
 
+    def test_option_fill_is_marked_option_and_counts_x100(self):
+        state = {"orders": [
+            {"status": "filled", "symbol": "MU261202C00650000", "side": "buy", "qty": "2", "price": 5.0,
+             "date": "2026-11-30", "at": "2026-11-30T10:05:00-05:00"},
+            {"status": "filled", "symbol": "MU261202C00650000", "side": "sell", "qty": "2", "price": 2.5,
+             "date": "2026-11-30", "at": "2026-11-30T10:40:00-05:00"},
+        ]}
+        t = journal.trades_from_broker(state, [])[0]
+        self.assertEqual(t["kind"], "option")
+        self.assertEqual(journal.pnl(t), -500.0)
+
+    def test_stock_fill_is_marked_stock(self):
+        state = {"orders": [
+            {"status": "filled", "symbol": "AAPL", "side": "buy", "qty": "2", "price": 10, "date": "d", "at": "d1"},
+            {"status": "filled", "symbol": "AAPL", "side": "sell", "qty": "2", "price": 9, "date": "d", "at": "d2"},
+        ]}
+        t = journal.trades_from_broker(state, [])[0]
+        self.assertEqual(t["kind"], "stock")
+        self.assertEqual(journal.pnl(t), -2.0)
+
+    def test_scale_out_pieces_get_their_own_ids(self):
+        state = {"orders": [
+            {"status": "filled", "symbol": "X", "side": "buy", "qty": "2", "price": 10, "date": "d", "at": "d1"},
+            {"status": "filled", "symbol": "X", "side": "sell", "qty": "1", "price": 11, "date": "d", "at": "d2"},
+            {"status": "filled", "symbol": "X", "side": "sell", "qty": "1", "price": 9, "date": "d", "at": "d3"},
+        ]}
+        ids = [t["id"] for t in journal.trades_from_broker(state, [])]
+        self.assertEqual(len(set(ids)), 2)
+
+    def test_merge_keeps_every_piece_across_repeated_syncs(self):
+        state = {"orders": [
+            {"status": "filled", "symbol": "X", "side": "buy", "qty": "2", "price": 10, "date": "d", "at": "d1"},
+            {"status": "filled", "symbol": "X", "side": "sell", "qty": "1", "price": 11, "date": "d", "at": "d2"},
+            {"status": "filled", "symbol": "X", "side": "sell", "qty": "1", "price": 8, "date": "d", "at": "d3"},
+        ]}
+        fresh = journal.trades_from_broker(state, [])
+        first, added = journal.merge_trades([], fresh)
+        self.assertEqual(added, 2)
+        second, added_again = journal.merge_trades(first, fresh)
+        self.assertEqual(added_again, 0)
+        self.assertEqual(sorted(journal.pnl(t) for t in second), [-2.0, 1.0])
+
+    def test_merge_replaces_an_old_shared_id_row_and_keeps_its_grade(self):
+        state = {"orders": [
+            {"status": "filled", "symbol": "X", "side": "buy", "qty": "2", "price": 10, "date": "d", "at": "d1"},
+            {"status": "filled", "symbol": "X", "side": "sell", "qty": "1", "price": 11, "date": "d", "at": "d2"},
+            {"status": "filled", "symbol": "X", "side": "sell", "qty": "1", "price": 8, "date": "d", "at": "d3"},
+        ]}
+        fresh = journal.trades_from_broker(state, [])
+        old = {**fresh[0], "id": "d-X-d1", "grade": "B", "why": "orb break"}
+        del old["kind"]
+        manual = {"id": "m1", "source": "manual", "date": "d", "symbol": "Y", "qty": 1, "entry": 1, "exit": 2}
+        merged, _ = journal.merge_trades([old, manual], fresh)
+        ids = sorted(t["id"] for t in merged)
+        self.assertEqual(ids, sorted([t["id"] for t in fresh] + ["m1"]))
+        pieces = [t for t in merged if t["symbol"] == "X"]
+        self.assertTrue(all(t["grade"] == "B" and t["why"] == "orb break" for t in pieces))
+
+    def test_merge_does_not_change_its_inputs(self):
+        fresh = [{"id": "a-1", "source": "tracker", "date": "d", "symbol": "X"}]
+        existing = [{"id": "a", "source": "tracker", "date": "d", "symbol": "X", "grade": "A"}]
+        before = ([dict(t) for t in existing], [dict(t) for t in fresh])
+        journal.merge_trades(existing, fresh)
+        self.assertEqual((existing, fresh), before)
+
     def test_open_position_without_sell_is_not_a_trade(self):
         state = {"orders": [{"status": "filled", "symbol": "X", "side": "buy", "qty": "1", "price": 1, "date": "d", "at": "a"}]}
         self.assertEqual(journal.trades_from_broker(state, []), [])

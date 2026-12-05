@@ -651,11 +651,10 @@ def save_journal(trades: list[dict]) -> None:
 
 
 def cmd_journal_sync(a: argparse.Namespace) -> int:
-    existing = {t["id"]: t for t in load_journal()}
     fresh = journal.trades_from_broker(read_json(TRADER / "state" / "broker.json") or {}, read_jsonl(PLANS))
-    added = [t for t in fresh if t["id"] not in existing]
-    save_journal(list(existing.values()) + added)
-    print("Journal: %d trade(s) added from trader-broker's fills, %d total." % (len(added), len(existing) + len(added)))
+    rows, added = journal.merge_trades(load_journal(), fresh)
+    save_journal(rows)
+    print("Journal: %d trade(s) added from trader-broker's fills, %d total." % (added, len(rows)))
     return 0
 
 
@@ -866,11 +865,9 @@ def habit_cfg() -> dict:
 def all_trades() -> tuple[list[dict], int]:
     """Journal trades plus fills not synced into it yet (enriched), and how many were unsynced."""
     cfg = load_config()
-    have = {t["id"]: t for t in load_journal()}
     fresh = journal.trades_from_broker(read_json(TRADER / "state" / "broker.json") or {}, read_jsonl(PLANS))
-    extra = [t for t in fresh if t["id"] not in have]
-    rows = [journal.enrich(t, cfg.get("no_entries_before")) for t in list(have.values()) + extra]
-    return rows, len(extra)
+    merged, unsynced = journal.merge_trades(load_journal(), fresh)
+    return [journal.enrich(t, cfg.get("no_entries_before")) for t in merged], unsynced
 
 
 def today_lock(today: str, now: Optional[dt.datetime] = None) -> dict:

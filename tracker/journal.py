@@ -10,6 +10,7 @@ Pure functions here; the CLI in track.py does the file IO.
 from __future__ import annotations
 
 import datetime as dt
+import re
 from collections import defaultdict
 from typing import Any, Optional
 
@@ -24,6 +25,8 @@ BUCKETS = (
 )
 CHASE_WARN_PCT = 0.5
 STOP_SLIP_TOLERANCE = 0.005  # an exit 0.5% under the stop means the stop was moved or skipped
+OCC = re.compile(r"^[A-Z]{1,6}\d{6}[CP]\d{8}$")  # an option contract symbol, e.g. MU261202C00650000
+CARRIED = ("grade", "why", "note")  # what you typed on a journal row; kept when the row is rebuilt from fills
 
 
 def parse_hhmm(text: Optional[str]) -> Optional[int]:
@@ -157,7 +160,9 @@ def _time_of(iso: Any) -> Optional[str]:
 
 
 def trades_from_broker(broker_state: dict, plans: list[dict]) -> list[dict]:
-    """Pair buy fills with later sell fills, FIFO per symbol per day."""
+    """Pair buy fills with later sell fills, FIFO per symbol per day.
+    Each piece of a buy (a scale-out sells it in parts) is its own trade with its own id:
+    date-symbol-buy time-sell time. An option contract (OCC symbol) is marked kind "option" so its P&L is x100."""
     fills = [o for o in (broker_state or {}).get("orders", []) if o.get("status") == "filled"]
     open_buys: dict = defaultdict(list)
     trades = []
@@ -172,10 +177,11 @@ def trades_from_broker(broker_state: dict, plans: list[dict]) -> list[dict]:
             take = min(qty, buy["qty"])
             plan = _plan_for(plans, key[0], key[1])
             trades.append({
-                "id": "%s-%s-%s" % (key[1], key[0], buy["at"]),
+                "id": _piece_id(trades, "%s-%s-%s-%s" % (key[1], key[0], buy["at"], f.get("at"))),
                 "source": "tracker",
                 "date": key[1],
                 "symbol": key[0],
+                "kind": "option" if OCC.match(str(key[0] or "")) else "stock",
                 "qty": take,
                 "entry": buy["price"],
                 "entry_time": _time_of(buy["at"]),
@@ -191,6 +197,38 @@ def trades_from_broker(broker_state: dict, plans: list[dict]) -> list[dict]:
             if buy["qty"] <= 1e-9:
                 open_buys[key].pop(0)
     return trades
+
+
+def _piece_id(trades: list[dict], base: str) -> str:
+    """base, or base-2, base-3... when a piece with that id is already in the list (two sells at the same time)."""
+    taken = {t["id"] for t in trades}
+    n, out = 1, base
+    while out in taken:
+        n += 1
+        out = "%s-%d" % (base, n)
+    return out
+
+
+def _is_piece_of(fresh_id: str, old_id: str) -> bool:
+    """Before pieces had their own ids, every piece of one buy shared date-symbol-buy time; the new ids extend it."""
+    return fresh_id.startswith(old_id + "-")
+
+
+def merge_trades(existing: list[dict], fresh: list[dict]) -> tuple[list[dict], int]:
+    """The journal plus the broker trades not in it yet, one row per id: (rows, how many were added).
+    A tracker row saved under the old shared id is replaced by the pieces it stood for, which keep its grade
+    and notes. New lists and dicts; the inputs are not changed."""
+    fresh_ids = {t["id"] for t in fresh}
+    stale = {t["id"]: t for t in existing if t.get("source") == "tracker" and t["id"] not in fresh_ids
+             and any(_is_piece_of(f, t["id"]) for f in fresh_ids)}
+    kept = {t["id"]: t for t in existing if t["id"] not in stale}
+    added = []
+    for t in fresh:
+        if t["id"] in kept:
+            continue
+        old = next((o for oid, o in stale.items() if _is_piece_of(t["id"], oid)), {})
+        added.append({**t, **{k: old[k] for k in CARRIED if old.get(k)}})
+    return list(kept.values()) + added, len(added)
 
 
 def manual_trade(symbol: str, date: str, entry_time: str, entry: float, exit_: float, qty: float,
