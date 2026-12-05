@@ -1,5 +1,6 @@
 """Live Desk data: the candles endpoint and the plan numbers each card draws (trigger, buy limit, stop)."""
 
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -55,9 +56,27 @@ CARD = {"kind": "call", "verdict": "DON'T PLACE", "reasons": ["No breakout"], "e
                        "delta": 0.51, "live_quote": False, "press": {"trail_pct": 15.0}, "issues": ["a", "b", "c", "d"]}]}
 
 
+EXAMPLE_RULES = json.loads((Path(__file__).resolve().parent.parent / "examples" / "trader" / "config.json").read_text())
+
+
 class DeskOptionsTests(unittest.TestCase):
+    """Never reads your real trader/config.json: the rules are the example ones."""
+
     def setUp(self):
         server._desk_opts.clear()
+        patcher = mock.patch.object(server, "rules", return_value=dict(EXAMPLE_RULES))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_rules_without_any_order_cap_use_the_example_option_cap(self):
+        from tracker import options
+        bare = {k: v for k, v in EXAMPLE_RULES.items() if k not in ("max_order_usd", "max_option_order_usd")}
+        with mock.patch.object(server, "rules", return_value=bare), \
+                mock.patch.object(server, "run_quick", return_value=""):
+            code, body = server.desk_options_page({"symbol": "AMD"})
+        self.assertEqual(code, 200)
+        self.assertEqual(body["limits"]["max_order"], options.DEFAULT_MAX_OPTION_ORDER_USD)
+        self.assertEqual(options.DEFAULT_MAX_OPTION_ORDER_USD, float(EXAMPLE_RULES["max_option_order_usd"]))
 
     def test_gives_the_picked_call_and_put_with_buy_sell_and_stop(self):
         import json

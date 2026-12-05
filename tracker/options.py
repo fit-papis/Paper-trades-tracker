@@ -249,13 +249,17 @@ def earnings_warning(quote: dict, now: dt.datetime, exp: dt.date) -> Optional[st
 
 
 # ---------------------------------------------------------------- the card
+DEFAULT_MAX_OPTION_ORDER_USD = 1000.0  # max_option_order_usd in examples/trader/config.json
+
+
 def option_limits(cfg: dict) -> tuple[float, float, Optional[dict]]:
     """(max loss a trade, max cost a trade, premium exits or None) for options.
-    max_option_order_usd / max_loss_per_option_trade_usd fall back to the stock limits; a
+    max_option_order_usd / max_loss_per_option_trade_usd fall back to the stock limits, and with neither
+    order cap set the cost cap is the example config's $1,000 (DEFAULT_MAX_OPTION_ORDER_USD); a
     max_loss_per_option_trade_usd of null means no dollar cap (the % stop and the max cost bound the loss)."""
     from tracker import habits  # max_risk_pct of the budget lowers the dollar cap
     max_loss = float(habits.risk_cap(cfg, option=True) or 0)
-    max_order = float(cfg.get("max_option_order_usd") or cfg["max_order_usd"])
+    max_order = float(cfg.get("max_option_order_usd") or cfg.get("max_order_usd") or DEFAULT_MAX_OPTION_ORDER_USD)
     tp, sl = cfg.get("options_take_profit_pct"), cfg.get("options_stop_loss_pct")
     exits = {"take_profit_pct": float(tp), "stop_pct": float(sl)} if tp and sl else None
     return max_loss, max_order, exits
