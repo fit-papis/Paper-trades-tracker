@@ -1,0 +1,21 @@
+Trade Track Flow
+================
+
+This project is released under the MIT License (see LICENSE), except where a
+notice below says otherwise.
+
+Third-party material
+--------------------
+
+day-trader-skill
+  https://github.com/Jakeschincariol/day-trader-skill
+
+  Parts of the trader-* skills in skills/ are adapted from the day-trader-skill
+  project. Their HTTP User-Agent strings still name it (for example
+  skills/trader-entry/entry.py).
+
+  LICENCE NOT YET CONFIRMED. The licence of day-trader-skill has not been
+  checked. Until the repository owner confirms it, and adds that project's
+  copyright and licence notice here if its licence requires one, the MIT
+  License in LICENSE covers only this project's own work, not the adapted
+  parts.
