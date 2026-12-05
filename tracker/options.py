@@ -325,6 +325,9 @@ def order(c: dict, contract: Optional[str] = None, qty: Optional[int] = None) ->
     rows = c.get("contracts") or []
     if not rows:
         raise ValueError("; ".join(c.get("reasons") or ["no contracts to order"]))
+    if c.get("verdict") != "GO":
+        raise ValueError("the card says %s: %s" % (c.get("verdict") or "no GO",
+                                                   "; ".join(c.get("reasons") or ["no reason given"])))
     pick = next((r for r in rows if r["contract"] == contract), None) if contract else rows[c["pick"]]
     if not pick:
         raise ValueError("%s isn't one of this card's contracts; reload the card" % contract)

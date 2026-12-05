@@ -259,6 +259,7 @@ def cmd_plan(a: argparse.Namespace) -> int:
         print("No order. The reason is above; that is the rules doing their job.")
         return code
     header("5. Risk check (trader-risk)")
+    write_day_lock(now)
     code, _ = run("risk", now_args(a.now))
     if code != 0:
         print("BLOCKED. Nothing goes to the broker.")
@@ -855,6 +856,7 @@ def cmd_journal_stats(a: argparse.Namespace) -> int:
 # ---------------------------------------------------------------- habits
 
 SITOUT = TRADER / "sitout.json"
+LOCK = TRADER / "state" / "lock.json"
 GEX_DAYS = 21  # expirations inside three weeks carry most of the gamma
 
 
@@ -877,6 +879,15 @@ def today_lock(today: str, now: Optional[dt.datetime] = None) -> dict:
     now = now or clock.now_ny()
     now_min = now.hour * 60 + now.minute if now.date().isoformat() == today else None
     return habits.lockout([t for t in trades if t.get("date") == today], habit_cfg(), read_json(SITOUT), today, now_min)
+
+
+def write_day_lock(now: dt.datetime) -> dict:
+    """Today's lock to trader/state/lock.json, which trader-risk reads: a locked day blocks every new entry."""
+    from tracker import habits
+    today = now.date().isoformat()
+    lock = today_lock(today, now)
+    write_json(LOCK, habits.lock_record(lock, today))
+    return lock
 
 
 def gex_levels(symbol: str, now: dt.datetime) -> dict:
@@ -1150,6 +1161,7 @@ def cmd_option_order(a: argparse.Namespace) -> int:
     for w in c.get("warnings", []):
         print("Warning: " + w)
     header("Risk check (trader-risk)")
+    write_day_lock(clock.now_ny(a.now))
     code, _ = run("risk", now_args(a.now))
     if code != 0:
         print("BLOCKED. Nothing goes to the broker.")

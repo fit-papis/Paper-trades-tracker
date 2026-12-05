@@ -8,8 +8,10 @@ work around the one moment that matters, your yes:
             exact JSON Claude will send to Alpaca's place_stock_order tool.
             A bracket order shows its stop-loss, take-profit and the max loss
             at the stop. An order is READY only if trader-risk passed THIS
-            exact order today (matched by fingerprint) and nobody has decided
-            on it yet.
+            exact order today (matched by fingerprint), nobody has decided
+            on it yet, and, for an entry, the day is not locked (a sit-out,
+            the losing-trades limit or daily loss cap hit since the check,
+            or the tracker's lock in trader/state/lock.json).
   approve   records your explicit yes for ONE order, with your reply word for
             word. It refuses "yes to all", "sure", "ok", a yes that names a
             different stock or amount, and any order that is not READY.
@@ -58,6 +60,9 @@ YES_WORDS = ("yes", "y")
 BATCH_WORDS = {"all", "every", "everything", "rest", "remaining", "them", "both", "batch", "each"}
 DOUBT_WORDS = {"no", "not", "dont", "don't", "wait", "cancel", "stop", "but", "maybe", "later",
                "hold", "unless", "if"}
+HHMM = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+CENT = 0.005
+LOCKOUT_LOSSES = 2           # losing trades in a day that lock it, unless lockout_after_losses says otherwise
 
 
 class TicketError(Exception):
@@ -334,6 +339,59 @@ def parse_yes(reply, order, batch_symbols=()):
     return True, "explicit yes for %s" % plain(order)
 
 
+# ---------------------------------------------------------------- the bad-day lock
+# Same rules as trader-risk/check.py, so a PASS from earlier today is not READY once the day locks.
+
+def closed_today(state, today):
+    """P&L of each trade closed today from the filled records: buys paired FIFO with later sells
+    per symbol, one entry per piece (as the tracker's journal counts them), options x100."""
+    fills = [r for r in (state or {}).get("orders", []) if r.get("status") == "filled" and rec_day(r) == today]
+    open_buys, out = {}, []
+    for r in sorted(fills, key=lambda r: str(r.get("at"))):
+        sym = str(r.get("symbol", "")).upper()
+        qty, price = _f(r.get("qty")) or 0.0, _f(r.get("price"))
+        if price is None:
+            continue
+        lots = open_buys.setdefault(sym, [])
+        if str(r.get("side", "")).lower() == "buy":
+            lots.append([qty, price])
+            continue
+        unit = CONTRACT if OCC.match(sym) else 1
+        while qty > 1e-9 and lots:
+            take = min(qty, lots[0][0])
+            out.append(round((price - lots[0][1]) * take * unit, 2))
+            lots[0][0] -= take
+            qty -= take
+            if lots[0][0] <= 1e-9:
+                lots.pop(0)
+    return out
+
+
+def _until_passed(until, now_et):
+    """True once New York time reaches the lock's "until" (a cool-down's end); False without one."""
+    m = HHMM.match(str(until or "").strip())
+    return bool(m) and now_et.time() >= datetime.time(int(m.group(1)), int(m.group(2)))
+
+
+def day_lock_reasons(cfg, state, today, now_et, sitout=None, day_lock=None):
+    """Why no new entry may be placed today, in plain words, or []. Exits are never locked."""
+    if sitout and sitout.get("date") == today:
+        return ["lock: you chose to sit today out%s. No new trades until tomorrow"
+                % ((": " + str(sitout["reason"])) if sitout.get("reason") else "")]
+    tracker = day_lock if (day_lock or {}).get("date") == today else {}
+    after = int(tracker.get("after") or cfg.get("lockout_after_losses") or LOCKOUT_LOSSES)
+    losses = [p for p in closed_today(state, today) if p < 0]
+    if len(losses) >= after:
+        return ["lock: %d losing trades today (your limit is %d). Done for the day" % (len(losses), after)]
+    cap, loss_usd = _f(cfg.get("max_daily_loss_usd")), -sum(losses)
+    if cap and loss_usd >= cap - CENT:
+        return ["lock: today's closed losses %s reached your %s daily cap. Done for the day"
+                % (_money(loss_usd), _money(cap))]
+    if tracker.get("locked") and not _until_passed(tracker.get("until"), now_et):
+        return ["lock: " + str(tracker.get("why") or "the tracker locked today")]
+    return []
+
+
 # ---------------------------------------------------------------- state
 
 def load_state(path):
@@ -360,8 +418,8 @@ def risk_verdict(risk, fp, today):
     return None, "this exact order was not in the last risk check (it changed or is new); run check.py again"
 
 
-def status_of(order, risk, state, today):
-    """(ready, label, risk_result)"""
+def status_of(order, risk, state, today, locked=()):
+    """(ready, label, risk_result). locked: day_lock_reasons(); an entry is not READY while there are any."""
     fp = fingerprint(order)
     rv, why = risk_verdict(risk, fp, today)
     if rv is None:
@@ -374,6 +432,9 @@ def status_of(order, risk, state, today):
         if st == "approved":
             return False, "APPROVED by you at %s, waiting for the %s call" % (rec.get("at"), tool_name(order)), rv
         return False, "DONE: %s at %s" % (st, rec.get("at")), rv
+    if locked and kind_of(order, rv) == "entry":
+        return False, "LOCKED today, no new entries: " + "; ".join(
+            r[len("lock: "):] if r.startswith("lock: ") else r for r in locked), rv
     return True, "READY: trader-risk PASS, waiting for your yes", rv
 
 
@@ -386,8 +447,8 @@ def kind_of(order, rv):
 
 # ---------------------------------------------------------------- rendering
 
-def render(order, idx, total, cfg, risk, state, today):
-    ready, label, rv = status_of(order, risk, state, today)
+def render(order, idx, total, cfg, risk, state, today, locked=()):
+    ready, label, rv = status_of(order, risk, state, today, locked)
     broker = str(cfg.get("broker", "alpaca")).lower()
     paper = cfg.get("paper", True)
     acct = "PAPER account" if paper else "LIVE ACCOUNT, REAL MONEY"
@@ -416,8 +477,8 @@ def render(order, idx, total, cfg, risk, state, today):
     return "\n".join(lines), ready
 
 
-def ticket_json(order, idx, cfg, risk, state, today):
-    ready, label, rv = status_of(order, risk, state, today)
+def ticket_json(order, idx, cfg, risk, state, today, locked=()):
+    ready, label, rv = status_of(order, risk, state, today, locked)
     loss, stop = max_loss(order)
     return {"index": idx, "ready": ready, "status": label, "plain": plain(order),
             "fingerprint": fingerprint(order), "paper": bool(cfg.get("paper", True)),
@@ -505,7 +566,11 @@ def _load(a):
     risk = read_json(a.risk, "risk check", required=False)
     state = load_state(a.state)
     now, today = _clock(a)
-    return orders, cfg, risk, state, today, now
+    sitout = read_json(a.sitout, "sit-out", required=False)
+    day_lock = read_json(a.lock, "lock", required=False)
+    locked = day_lock_reasons(cfg, state, today, to_eastern(now), sitout if isinstance(sitout, dict) else None,
+                              day_lock if isinstance(day_lock, dict) else None)
+    return orders, cfg, risk, state, today, now, locked
 
 
 def _pick(orders, index):
@@ -517,15 +582,15 @@ def _pick(orders, index):
 
 
 def cmd_show(a):
-    orders, cfg, risk, state, today, now = _load(a)
+    orders, cfg, risk, state, today, now, locked = _load(a)
     picks = [(a.index, _pick(orders, a.index))] if a.index else list(enumerate(orders, 1))
     if a.json:
-        out = [ticket_json(o, i, cfg, risk, state, today) for i, o in picks]
+        out = [ticket_json(o, i, cfg, risk, state, today, locked) for i, o in picks]
         print(json.dumps(out[0] if a.index else out, indent=2))
         return 0 if any(t["ready"] for t in out) else 1
     blocks, any_ready = [], False
     for i, o in picks:
-        text, ready = render(o, i, len(orders), cfg, risk, state, today)
+        text, ready = render(o, i, len(orders), cfg, risk, state, today, locked)
         blocks.append(text)
         any_ready = any_ready or ready
     print("\n\n".join(blocks))
@@ -535,9 +600,9 @@ def cmd_show(a):
 
 
 def cmd_approve(a):
-    orders, cfg, risk, state, today, now = _load(a)
+    orders, cfg, risk, state, today, now, locked = _load(a)
     order = _pick(orders, a.index)
-    ready, label, rv = status_of(order, risk, state, today)
+    ready, label, rv = status_of(order, risk, state, today, locked)
     if not ready:
         raise TicketError("order %d is not ready: %s" % (a.index, label))
     ok, why = parse_yes(a.reply, order, [o.get("symbol", "") for o in orders])
@@ -564,7 +629,7 @@ def cmd_approve(a):
 
 
 def cmd_decline(a):
-    orders, cfg, risk, state, today, now = _load(a)
+    orders, cfg, risk, state, today, now, _ = _load(a)
     order = _pick(orders, a.index)
     rec = {"at": ny_iso(now), "date": today, "index": a.index, "fingerprint": fingerprint(order),
            "symbol": str(order.get("symbol", "")).upper(), "side": order.get("side"),
@@ -576,7 +641,7 @@ def cmd_decline(a):
 
 
 def cmd_result(a):
-    orders, cfg, risk, state, today, now = _load(a)
+    orders, cfg, risk, state, today, now, _ = _load(a)
     order = _pick(orders, a.index)
     fp = fingerprint(order)
     rec = latest(state, fp, today)
@@ -697,6 +762,8 @@ def main(argv=None):
         p.add_argument("--config", default="trader/config.json")
         p.add_argument("--risk", default="trader/state/risk.json")
         p.add_argument("--state", default="trader/state/broker.json")
+        p.add_argument("--sitout", default="trader/sitout.json", help="a day you chose to sit out")
+        p.add_argument("--lock", default="trader/state/lock.json", help="the tracker's bad-day lock for today")
         clock(p)
 
     p = sub.add_parser("show", help="render the tickets")

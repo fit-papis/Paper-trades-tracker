@@ -159,6 +159,15 @@ def lockout(trades_today: list[dict], cfg: dict, sit_out: Optional[dict] = None,
     return out
 
 
+def lock_record(lock: dict, today: str) -> dict:
+    """What trader-risk reads (trader/state/lock.json) to block new entries on a locked day.
+    "until" is a cool-down's end, so the lock lapses by itself; "after" is your losing-trades limit."""
+    rec = {"date": today, "locked": bool(lock.get("locked")), "why": lock.get("why") or "",
+           "after": lock.get("after")}
+    cd = lock.get("cooldown")
+    return {**rec, "until": cd["until"]} if cd and cd.get("until") else rec
+
+
 # ---------------------------------------------------------------- the scorecard
 def _r(trade: dict) -> Optional[float]:
     rk, pnl = risk_usd(trade), trade.get("pnl")

@@ -74,6 +74,7 @@ batch that is fine order by order but breaks a limit together is caught.
 | daily loss | (entries) the max losses at the stops of today's entries, plus this one, over `max_daily_loss_usd` |
 | trades | (entries) `max_trades_per_day` entries already placed today |
 | window | (entries) before `no_entries_before` or after `no_entries_after`, or the market is closed |
+| lock | (entries) a bad day: you chose to sit today out (`trader/sitout.json`); `lockout_after_losses` (default 2) losing trades closed today, or today's closed losses reached `max_daily_loss_usd` (from today's fills in `trader/state/broker.json`, options x100); or the tracker's lock for today (`trader/state/lock.json`: give-back, cool-down) |
 | pdt | (entries, only with `pdt_guard` true) 3 day trades already in the last 5 business days |
 | duplicate | (entries) the same symbol and side twice in one batch, or already placed today |
 | daily limit | (entries) `max_orders_per_day` orders already placed today |

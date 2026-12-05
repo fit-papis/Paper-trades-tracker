@@ -12,6 +12,7 @@ a limit together are caught.
     python3 check.py --now "2026-10-19 10:15"        # pin the clock (New York time)
     python3 check.py --orders trader/orders.json --json
     python3 check.py --no-write                      # check without recording the verdicts
+    python3 check.py --sitout trader/sitout.json --lock trader/state/lock.json   # the bad-day lock files
 
 Entries and exits. An ENTRY opens or adds to a position (a buy, or a sell
 that would go short). An EXIT only reduces what you hold. Getting out must
@@ -53,6 +54,11 @@ What blocks an entry (on top):
                 3 hours earlier too)
   pdt           only with "pdt_guard": true: 3 day trades already in the last
                 5 business days (a 4th would trip the old pattern-day-trader rule)
+  lock          a bad day: you chose to sit today out (trader/sitout.json);
+                lockout_after_losses (default 2) losing trades closed today, or
+                today's closed losses reached max_daily_loss_usd (from today's
+                fills in trader/state/broker.json, options x100); or the tracker's
+                lock for today (trader/state/lock.json: give-back, cool-down)
 
 Exit code 0 when every order passes, 1 when any order is blocked.
 The verdicts go to trader/state/risk.json with a fingerprint of each order,
@@ -73,7 +79,7 @@ DEFAULTS = {
     "max_orders_per_day": 10, "min_reward_risk": 1.0, "require_stop": True,
     "no_entries_before": "09:45", "no_entries_after": "15:30", "flat_by": "15:55",
     "paper": True, "blocked": [], "allow_options": False, "allow_margin": False, "allow_short": False,
-    "pdt_guard": False,
+    "pdt_guard": False, "lockout_after_losses": 2,
 }
 ALPACA_FIELDS = ("symbol", "side", "qty", "notional", "type", "time_in_force", "limit_price",
                  "stop_price", "trail_price", "trail_percent", "extended_hours", "client_order_id",
@@ -375,13 +381,68 @@ def day_trades(state, today):
     return len(hits), hits
 
 
+# ---------------------------------------------------------------- the bad-day lock
+
+def closed_today(state, today):
+    """P&L of each trade closed today from the filled records: buys paired FIFO with later sells
+    per symbol, one entry per piece (as the tracker's journal counts them), options x100."""
+    fills = [r for r in (state or {}).get("orders", []) if r.get("status") == "filled" and rec_day(r) == today]
+    open_buys, out = {}, []
+    for r in sorted(fills, key=lambda r: str(r.get("at"))):
+        sym = str(r.get("symbol", "")).upper()
+        qty, price = _f(r.get("qty")) or 0.0, _f(r.get("price"))
+        if price is None:
+            continue
+        lots = open_buys.setdefault(sym, [])
+        if str(r.get("side", "")).lower() == "buy":
+            lots.append([qty, price])
+            continue
+        unit = CONTRACT if OCC.match(sym) else 1
+        while qty > 1e-9 and lots:
+            take = min(qty, lots[0][0])
+            out.append(round((price - lots[0][1]) * take * unit, 2))
+            lots[0][0] -= take
+            qty -= take
+            if lots[0][0] <= 1e-9:
+                lots.pop(0)
+    return out
+
+
+def _until_passed(until, now_et):
+    """True once New York time reaches the lock's "until" (a cool-down's end); False without one."""
+    m = HHMM.match(str(until or "").strip())
+    return bool(m) and now_et.time() >= datetime.time(int(m.group(1)), int(m.group(2)))
+
+
+def day_lock_reasons(c, state, today, now_et, sitout=None, day_lock=None):
+    """Why no new entry may be placed today, in plain words, or []. Exits are never locked."""
+    if sitout and sitout.get("date") == today:
+        return ["lock: you chose to sit today out%s. No new trades until tomorrow"
+                % ((": " + str(sitout["reason"])) if sitout.get("reason") else "")]
+    tracker = day_lock if (day_lock or {}).get("date") == today else {}
+    after = int(tracker.get("after") or c.get("lockout_after_losses") or DEFAULTS["lockout_after_losses"])
+    losses = [p for p in closed_today(state, today) if p < 0]
+    if len(losses) >= after:
+        return ["lock: %d losing trades today (your limit is %d). Done for the day" % (len(losses), after)]
+    cap, loss_usd = _f(c.get("max_daily_loss_usd")), -sum(losses)
+    if cap and loss_usd >= cap - CENT:
+        return ["lock: today's closed losses %s reached your %s daily cap. Done for the day"
+                % (money(loss_usd), money(cap))]
+    if tracker.get("locked") and not _until_passed(tracker.get("until"), now_et):
+        return ["lock: " + str(tracker.get("why") or "the tracker locked today")]
+    return []
+
+
 # ---------------------------------------------------------------- the check
 
-def check(orders, cfg, portfolio=None, prices=None, state=None, today=None, now=None, price_times=None):
+def check(orders, cfg, portfolio=None, prices=None, state=None, today=None, now=None, price_times=None,
+          sitout=None, day_lock=None):
     """Pure function. Returns {"results": [...], "pass": n, "block": n, "warnings": [...]}.
 
     now          naive UTC (default: the real clock); its New York date is "today"
-    price_times  {SYM: naive UTC time of that price}; None = every price counts as fresh"""
+    price_times  {SYM: naive UTC time of that price}; None = every price counts as fresh
+    sitout       trader/sitout.json ({"date", "reason"}): sitting that day out
+    day_lock     trader/state/lock.json, the tracker's lock ({"date", "locked", "why", "after", "until"})"""
     c = dict(DEFAULTS)
     c.update(cfg or {})
     prices = {str(k).upper(): float(v) for k, v in (prices or {}).items() if _f(v)}
@@ -403,6 +464,7 @@ def check(orders, cfg, portfolio=None, prices=None, state=None, today=None, now=
             loss_today += ml
     placed_keys = {(str(r.get("symbol", "")).upper(), r.get("side")) for r in done_today}
     win_reasons, win_warns = window_check(now_et, c)
+    lock_reasons = day_lock_reasons(c, state, today, now_et, sitout, day_lock)
     pdt_n, pdt_list = day_trades(state, today) if c.get("pdt_guard") else (0, [])
     seen = set()
     results = []
@@ -651,6 +713,7 @@ def check(orders, cfg, portfolio=None, prices=None, state=None, today=None, now=
                 later.append("trades: %d entries placed today plus %d passed earlier in this batch, your limit "
                              "is %d a day" % (len(entries_today), batch_entries, cap_t))
             later.extend(win_reasons)
+            later.extend(lock_reasons)
             if c.get("pdt_guard") and pdt_n >= 3:
                 later.append("pdt: %d day trades in the last 5 business days (%s); a 4th trips the "
                              "pattern-day-trader rule your broker applies (\"pdt_guard\": true)"
@@ -801,6 +864,8 @@ def main(argv=None):
                     help="your account; if missing, a fresh account funded with the budget")
     ap.add_argument("--prices", default="trader/prices.json")
     ap.add_argument("--state", default="trader/state/broker.json", help="what trader-broker placed today")
+    ap.add_argument("--sitout", default="trader/sitout.json", help="a day you chose to sit out")
+    ap.add_argument("--lock", default="trader/state/lock.json", help="the tracker's bad-day lock for today")
     ap.add_argument("--now", help="pretend it is this New York time, e.g. \"2026-10-19 10:15\"")
     ap.add_argument("--today", help="YYYY-MM-DD (default: today in New York)")
     ap.add_argument("--out", default="trader/state/risk.json", help="where the verdicts are recorded")
@@ -820,7 +885,10 @@ def main(argv=None):
         pdoc = read_json(a.prices, "prices", required=False) or {}
         prices, times = load_prices(pdoc)
         state = read_json(a.state, "broker state", required=False)
-        res = check(orders, cfg, portfolio, prices, state, a.today, now, times)
+        sitout = read_json(a.sitout, "sit-out", required=False)
+        day_lock = read_json(a.lock, "lock", required=False)
+        res = check(orders, cfg, portfolio, prices, state, a.today, now, times,
+                    sitout if isinstance(sitout, dict) else None, day_lock if isinstance(day_lock, dict) else None)
         if pdoc.get("as_of"):
             res["prices_as_of"] = pdoc["as_of"]
         if not a.no_write:

@@ -168,6 +168,19 @@ class OrderTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             options.order(options.card("XYZ", "call", "weekly", chain(), SIG_BUY, None, CFG, NOW, True), "NOPE")
 
+    def test_order_refuses_a_card_that_says_dont_place(self):
+        c = options.card("XYZ", "call", "weekly", chain(), SIG_BUY, None, CFG, NOW, True)
+        locked = {**c, "verdict": "DON'T PLACE", "reasons": ["2 losing trades today (your limit is 2). Done for the day."]}
+        with self.assertRaises(ValueError) as e:
+            options.order(locked)
+        self.assertIn("2 losing trades today", str(e.exception))
+
+    def test_order_refuses_a_card_without_a_go(self):
+        c = options.card("XYZ", "call", "weekly", chain(), SIG_BUY, None, CFG, NOW, True)
+        for verdict in ("NO DATA", None):
+            with self.assertRaises(ValueError):
+                options.order({**c, "verdict": verdict, "reasons": []})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -91,6 +91,27 @@ class LockoutTests(unittest.TestCase):
         self.assertFalse(habits.lockout([], CFG, {"date": "2026-11-29"}, "2026-11-30")["locked"])
 
 
+class LockRecordTests(unittest.TestCase):
+    """The lock the tracker writes for trader-risk (trader/state/lock.json)."""
+
+    def test_locked_day_record_says_why(self):
+        day = [trade("2026-11-30", "10:05", 10, 9), trade("2026-11-30", "10:40", 10, 9.5)]
+        rec = habits.lock_record(habits.lockout(day, CFG, None, "2026-11-30"), "2026-11-30")
+        self.assertEqual((rec["date"], rec["locked"], rec["after"]), ("2026-11-30", True, 2))
+        self.assertIn("2 losing trades", rec["why"])
+        self.assertNotIn("until", rec)
+
+    def test_cooldown_record_carries_its_end_time(self):
+        loss = trade("2026-11-30", "10:50", 10, 9.9)
+        rec = habits.lock_record(habits.lockout([loss], CFG, None, "2026-11-30", now_min=10 * 60 + 55), "2026-11-30")
+        self.assertTrue(rec["locked"])
+        self.assertEqual(rec["until"], "11:05")
+
+    def test_open_day_record_is_unlocked(self):
+        rec = habits.lock_record(habits.lockout([], CFG, None, "2026-11-30"), "2026-11-30")
+        self.assertEqual((rec["locked"], rec["why"]), (False, ""))
+
+
 class CooldownAndGivebackTests(unittest.TestCase):
     def loss_at(self, exit_time):
         t = trade("2026-11-30", "10:05", 10, 9)
