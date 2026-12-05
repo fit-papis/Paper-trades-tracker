@@ -78,7 +78,7 @@ class KeyTests(unittest.TestCase):
 
     def test_key_goes_in_header_not_url(self):
         lse.save_key("secret")
-        with mock.patch("urllib.request.urlopen", return_value=FakeResp(CSV_5M)) as op:
+        with mock.patch("tracker.safeurl.urlopen", return_value=FakeResp(CSV_5M)) as op:
             lse.candles("NVDA", "5m", dt.date(2026, 10, 30), dt.date(2026, 10, 30))
         req = op.call_args[0][0]
         self.assertNotIn("secret", req.full_url)
@@ -112,18 +112,18 @@ class RefusalTests(unittest.TestCase):
 
     def test_refusal_carries_code(self):
         err = http_error(429, b'{"code": "calls-exhausted", "message": "60 a minute"}')
-        with mock.patch("urllib.request.urlopen", side_effect=err):
+        with mock.patch("tracker.safeurl.urlopen", side_effect=err):
             with self.assertRaises(lse.LSEError) as cm:
                 lse.candles("NVDA", "5m", dt.date(2026, 10, 30), dt.date(2026, 10, 30))
         self.assertEqual((cm.exception.status, cm.exception.code), (429, "calls-exhausted"))
 
     def test_no_rows_is_empty_not_error(self):
         err = http_error(404, b'{"code": "data-unavailable", "message": "none"}')
-        with mock.patch("urllib.request.urlopen", side_effect=err):
+        with mock.patch("tracker.safeurl.urlopen", side_effect=err):
             self.assertEqual(lse.candles("NVDA", "5m", dt.date(2026, 10, 30), dt.date(2026, 10, 30)), [])
 
     def test_job_answer_is_an_error(self):
-        with mock.patch("urllib.request.urlopen", return_value=FakeResp(b"{}", 202, "application/json")):
+        with mock.patch("tracker.safeurl.urlopen", return_value=FakeResp(b"{}", 202, "application/json")):
             with self.assertRaises(lse.LSEError):
                 lse.candles("NVDA", "5m", dt.date(2026, 10, 30), dt.date(2026, 10, 30))
 

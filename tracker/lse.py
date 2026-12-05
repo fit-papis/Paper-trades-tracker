@@ -112,7 +112,7 @@ def _get(call: str, params: dict) -> tuple[str, bytes]:
 
 def _open(req: urllib.request.Request) -> tuple[str, bytes]:
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:  # nosec B310: URL passed safeurl.check (https allowlist)
+        with safeurl.urlopen(req, timeout=TIMEOUT_S) as resp:
             if resp.status == 202:
                 raise LSEError("LSE queued the file as a job instead of sending it", 202, "job")
             return resp.headers.get("Content-Type", ""), resp.read()

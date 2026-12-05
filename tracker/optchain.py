@@ -34,7 +34,7 @@ class ChainError(RuntimeError):
 
 class _Session:
     def __init__(self) -> None:
-        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        self.opener = safeurl.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
         self.crumb = ""
 
     def get(self, url: str) -> bytes:

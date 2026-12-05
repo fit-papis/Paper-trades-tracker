@@ -73,7 +73,7 @@ def _fetch(symbol: str, rng: str, interval: str, prepost: bool = False) -> dict:
     for attempt in range(2):
         try:
             req = urllib.request.Request(safeurl.check(url), headers=HEADERS)
-            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:  # nosec B310: URL passed safeurl.check (https allowlist)
+            with safeurl.urlopen(req, timeout=TIMEOUT_S) as resp:
                 doc = json.load(resp)
             netguard.ok()
             return doc

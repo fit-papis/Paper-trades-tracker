@@ -95,11 +95,11 @@ def installed(pkg: str) -> Optional[str]:
         return None
 
 
-def osv_query(pkg: str, version: str, opener: Callable = urllib.request.urlopen) -> list[dict]:
+def osv_query(pkg: str, version: str, opener: Optional[Callable] = None) -> list[dict]:
     """Known security problems for one PyPI package version (osv.dev, free, sends only the name and version)."""
     body = json.dumps({"package": {"name": pkg, "ecosystem": "PyPI"}, "version": version}).encode()
     req = urllib.request.Request(safeurl.check(OSV_URL), data=body, headers={"Content-Type": "application/json"})
-    with opener(req, timeout=OSV_TIMEOUT_S) as resp:
+    with (opener or safeurl.urlopen)(req, timeout=OSV_TIMEOUT_S) as resp:
         vulns = json.load(resp).get("vulns") or []
     return [{"id": v.get("id"), "summary": (v.get("summary") or "")[:160]} for v in vulns]
 
