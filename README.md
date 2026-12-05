@@ -467,6 +467,9 @@ See [SECURITY.md](SECURITY.md) for the full checklist and how to report a proble
 python3 -m unittest discover -s tests
 ```
 
+The same command runs on every push and pull request (`.github/workflows/tests.yml`); the tests need no network, no
+keys and no `trader/` folder.
+
 The code is plain Python 3 standard library plus one hash-pinned package (`websockets`) for the live stream. The
 server is `tracker/server.py`; the command line is `track.py`; the browser pages are `tracker/*.html` and `tracker/*.js`
 with no build step.
