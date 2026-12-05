@@ -17,7 +17,9 @@ gut feel, and wants the app to say "no" when a rule is about to be broken.
 <sub>The tracker replaying a past morning in practice mode. Light and dark themes follow your Mac.</sub>
 
 > [!IMPORTANT]
-> **It never places an order.** Everything here is information. You decide and you place every trade yourself.
+> **The app never places an order.** The tracker, the desk and every script in `tracker/` are information only.
+> The one exception is opt-in: if you set up the `trader-broker` skill with Alpaca paper keys, Claude can place a
+> paper order for you, only after a trader-risk PASS, your typed yes and Claude's **Allow once** card.
 > This is education and tooling, not financial advice. Most day traders lose money; these rules help keep losses small,
 > they don't make trades win.
 
@@ -28,7 +30,7 @@ gut feel, and wants the app to say "no" when a rule is about to be broken.
 - **Guardrails:** entry window, chase limit, daily loss cap, max trades a day, a cool-down after a loss and a lock when you give back your gains.
 - **Know what kind of day it is:** 15-minute trend, trend-day vs chop-day, volume spikes and a sector strength board.
 - **Learn from your trades:** a journal with reasons and grades, a P&L calendar, a drawdown chart, a Friday review, and a back-test of two setups on real bars.
-- **Private by design:** the app only listens on your own computer, your trades never leave it, and keys live in the macOS Keychain.
+- **Private by design:** the app only listens on your own computer, your trades never leave it, and its LSE and Schwab keys live in the macOS Keychain.
 
 ## Contents
 
@@ -449,7 +451,12 @@ Set `TRADER_DATA=yahoo` to turn LSE off.
 
 - The app listens only on `localhost`; other computers and pages from other sites can't reach it.
 - Your trades, journal and settings stay in `trader/`, which git ignores. A pre-commit hook blocks keys and trading data.
-- Keys go in the macOS Keychain, never in files in the repo. Nothing prints a key.
+- The app's keys (LSE, Schwab app key and sign-in) go in the macOS Keychain, never in files in the repo. Nothing prints
+  a key. Schwab files from an older version move into the Keychain the first time they are read and are left as
+  `~/.config/trader-tracker/*.json.bak` (private, mode 600): delete those once Schwab works. Alpaca keys for the
+  `trader-broker` skill live in Claude's MCP config, not here.
+- Outbound requests from the app (`tracker/`) go only to an https allow-list, and every redirect is checked against it
+  too. The `trader-*` skills fetch their own public sources directly (Yahoo, SEC, stooq, house.gov, Nasdaq Trader, NYSE).
 - `"notify_privacy": true` in `trader/tracker.json` leaves tickers and prices out of notifications and speech.
 
 See [SECURITY.md](SECURITY.md) for the full checklist and how to report a problem.
@@ -477,3 +484,7 @@ Trade Track Flow is free and always will be. If it saved you from a bad trade, a
 ## License
 
 [MIT](LICENSE). Provided as is, with no warranty. Not financial advice: you are responsible for every trade you make.
+
+**Credits.** Parts of the `trader-*` skills in `skills/` are adapted from
+[day-trader-skill](https://github.com/Jakeschincariol/day-trader-skill). That project's licence has not been confirmed
+yet; see [NOTICE](NOTICE) before reusing those files.

@@ -1,6 +1,11 @@
 # Security
 
-This is a private, information-only tool. It never places orders and needs no broker keys.
+This is a private tool. The app (`track.py` and `tracker/`) is information only: no code path in it places an order,
+and it needs no broker keys. The one way an order can be placed is opt-in and outside the app: the `trader-broker`
+skill, with Alpaca keys you add to Claude's MCP config yourself, lets Claude place a paper order only after a
+trader-risk PASS, your typed yes for that one order, and Claude's own **Allow once** card. Which account that order
+reaches (paper or live) is set by those keys, not by `"paper"` in `trader/config.json`, so the skill checks the
+account with `get_account_info` before every order.
 
 ## What protects you when you run it
 
@@ -21,7 +26,10 @@ This is a private, information-only tool. It never places orders and needs no br
 ## Keeping your data and keys private
 
 - Your `trader/` folder (trades, journal, budget, alerts) and `practice/` stay on your computer: `.gitignore` skips them.
-- The LSE key lives in the macOS Keychain, never in this folder. Tests can't touch the Keychain.
+- The LSE key and the Schwab app key, secret and sign-in tokens live in the macOS Keychain, never in this folder.
+  A Schwab file from an older version moves into the Keychain the first time it is read and stays behind as
+  `~/.config/trader-tracker/schwab*.json.bak` (mode 600); delete it once Schwab works. Without a Keychain (not a Mac)
+  they fall back to private files there. Tests can't touch the Keychain.
 - Everything the app writes is private to you (file mode 600, folders 700); `track.py lockdown` fixes older files.
 - Daily backup at 9:00, kept 14 days, private. The Health page checks FileVault is on.
 - `"notify_privacy": true` in `trader/tracker.json` keeps tickers and prices off the lock screen. Also set
@@ -38,12 +46,12 @@ more of each against the running server; `tests/test_security.py` adds more.
 
 | # | Risk | How this app handles it |
 |---|------|-------------------------|
-| A01 | Broken access control | Listens on 127.0.0.1 only; other host names and other websites are refused; every change needs the startup token and a matching `Origin`. Outbound requests go only to an https allowlist (`tracker/safeurl.py`), so nothing can be pointed at a local file or this Mac's own services. |
+| A01 | Broken access control | Listens on 127.0.0.1 only; other host names and other websites are refused; every change needs the startup token and a matching `Origin`. The app's outbound requests (`tracker/`) go only to an https allowlist (`tracker/safeurl.py`), and every redirect hop is checked against it too; a hop to another host never carries a key or token. So nothing can be pointed at a local file or this Mac's own services. The `trader-*` skills that Claude runs fetch public sources (Yahoo, SEC, stooq, house.gov, Nasdaq Trader, NYSE) directly and are not behind this list. |
 | A02 | Security misconfiguration | Nonce-based CSP, `nosniff`, frame and referrer rules, a `Permissions-Policy` that turns off camera, microphone, location and payments, no versions in the `Server` header, no directory listing, `no-store` caching. |
 | A03 | Software supply chain failures | One outside package, pinned to an exact version and its PyPI hashes (`--require-hashes`); monthly osv.dev check; Dependabot; signed commits; the commit check blocks keys and personal data. |
-| A04 | Cryptographic failures | 32-character random token from `secrets`, compared in constant time; the key sits in the macOS Keychain; FileVault checked on the Health page; all calls out use https. |
+| A04 | Cryptographic failures | 32-character random token from `secrets`, compared in constant time; the LSE and Schwab keys sit in the macOS Keychain; FileVault checked on the Health page; all calls out use https. |
 | A05 | Injection | Every input matches a strict pattern first; commands run as argument lists, never through a shell; pages escape every value and the CSP blocks inline scripts. |
-| A06 | Insecure design | Information only: no order can be placed. Hard limits (3 trades, $300 a day, $1,000 an option, lock after 2 losses) are checked server-side. |
+| A06 | Insecure design | The app is information only: no code path in it places an order (opt-in orders through the `trader-broker` skill are described at the top). Hard limits (3 trades, $300 a day, $1,000 an option, lock after 2 losses) are checked server-side. |
 | A07 | Authentication failures | No accounts or passwords; a new token every start, only on the app's own pages; constant-time check. |
 | A08 | Software or data integrity failures | Only a fixed list of files is served (no paths from the request); request bodies must be JSON objects, at most 8 KB; data files are JSON (never pickle); daily backups. |
 | A09 | Security logging and alerting failures | Every change goes to `trader/audit.jsonl`; refused requests are counted and logged (at most once a minute per reason) and shown on the Health page; notifications when live prices stop. |
