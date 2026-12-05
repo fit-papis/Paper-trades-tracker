@@ -89,6 +89,125 @@ class LockedDayTests(unittest.TestCase):
                              check.day_lock_reasons(c, state, TODAY, NOW_ET, sitout, lock), (state, sitout, lock))
 
 
+class ParseYesTests(unittest.TestCase):
+    """Only an explicit yes for THIS one order counts (H4: the yes-parser had no tests)."""
+
+    SYMS = ["TSLA", "AAPL"]
+
+    def yes(self, reply, order=STOCK_ORDER):
+        return ticket.parse_yes(reply, order, self.SYMS)[0]
+
+    def test_plain_yes_counts(self):
+        for reply in ("yes", "Yes", "y", "yes, place it", "YES TSLA", "yes 8 shares"):
+            self.assertTrue(self.yes(reply), reply)
+
+    def test_other_words_for_ok_do_not_count(self):
+        for reply in ("", "   ", "ok", "sure", "go", "do it", "yep", "place it", "absolutely yes"):
+            self.assertFalse(self.yes(reply), reply)
+
+    def test_a_question_is_not_a_yes(self):
+        self.assertFalse(self.yes("yes?"))
+
+    def test_batch_yes_is_refused(self):
+        for reply in ("yes to all", "yes all of them", "yes both", "yes, do everything", "yes the rest"):
+            self.assertFalse(self.yes(reply), reply)
+
+    def test_a_doubt_or_condition_is_refused(self):
+        for reply in ("yes but wait", "yes if it dips", "yes, maybe", "yes no", "yes unless it gaps"):
+            self.assertFalse(self.yes(reply), reply)
+
+    def test_a_yes_naming_another_stock_in_the_batch_is_refused(self):
+        ok, why = ticket.parse_yes("yes AAPL", STOCK_ORDER, self.SYMS)
+        self.assertFalse(ok)
+        self.assertIn("names AAPL", why)
+
+    def test_a_yes_with_a_different_amount_is_refused(self):
+        ok, why = ticket.parse_yes("yes 10 shares", STOCK_ORDER, self.SYMS)
+        self.assertFalse(ok)
+        self.assertIn("the reply says 10", why)
+
+    def test_a_yes_with_the_orders_own_numbers_counts(self):
+        for reply in ("yes 8", "yes 358.32", "yes, target 370.04"):
+            self.assertTrue(self.yes(reply), reply)
+
+
+class FingerprintAndStatusTests(unittest.TestCase):
+    def test_both_skills_fingerprint_the_same_way(self):
+        for o in (STOCK_ORDER, {"symbol": OPTION, "side": "buy", "qty": "1", "type": "limit", "limit_price": "5.00"}):
+            self.assertEqual(ticket.fingerprint(o), check.fingerprint(o))
+
+    def test_fields_we_never_send_do_not_change_the_fingerprint(self):
+        self.assertEqual(ticket.fingerprint(STOCK_ORDER),
+                         ticket.fingerprint({**STOCK_ORDER, "why": "other", "plan": {"entry": 1}}))
+
+    def test_a_changed_order_is_not_ready(self):
+        risk = risk_for(STOCK_ORDER)
+        changed = {**STOCK_ORDER, "qty": "9"}
+        ready, label, _ = ticket.status_of(changed, risk, {"orders": []}, TODAY)
+        self.assertFalse(ready)
+        self.assertIn("this exact order was not in the last risk check", label)
+
+    def test_a_risk_check_from_another_day_is_not_ready(self):
+        ready, label, _ = ticket.status_of(STOCK_ORDER, risk_for(STOCK_ORDER, date="2026-11-27"), {"orders": []}, TODAY)
+        self.assertFalse(ready)
+        self.assertIn("from 2026-11-27", label)
+
+    def test_no_risk_check_is_not_ready(self):
+        self.assertFalse(ticket.status_of(STOCK_ORDER, None, {"orders": []}, TODAY)[0])
+
+    def test_a_blocked_order_is_not_ready_and_says_why(self):
+        risk = risk_for(STOCK_ORDER, verdict="BLOCK", reasons=["loss: over your cap"])
+        ready, label, _ = ticket.status_of(STOCK_ORDER, risk, {"orders": []}, TODAY)
+        self.assertFalse(ready)
+        self.assertIn("BLOCKED by trader-risk: loss: over your cap", label)
+
+    def test_an_order_decided_today_is_not_ready_again(self):
+        fp = ticket.fingerprint(STOCK_ORDER)
+        for status, word in (("approved", "APPROVED"), ("placed", "DONE"), ("declined", "DONE")):
+            state = {"orders": [{"fingerprint": fp, "date": TODAY, "status": status, "at": "x"}]}
+            ready, label, _ = ticket.status_of(STOCK_ORDER, risk_for(STOCK_ORDER), state, TODAY)
+            self.assertFalse(ready)
+            self.assertTrue(label.startswith(word), label)
+
+    def test_option_max_loss_is_x100(self):
+        o = {"symbol": OPTION, "side": "buy", "qty": "2", "type": "limit", "limit_price": "5.00",
+             "plan": {"stop": 3.5}}
+        self.assertEqual(ticket.max_loss(o), (300.0, 3.5))
+        self.assertEqual(ticket.tool_name(o), "place_option_order")
+        self.assertNotIn("plan", ticket.tool_input(o))
+
+
+class FillTests(unittest.TestCase):
+    """apply_fill writes only the portfolio path it is given (a temp file here)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.pf = str(Path(self.tmp.name) / "portfolio.json")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_stock_buy_then_sell_moves_cash_and_shares(self):
+        pf = ticket.apply_fill(self.pf, {"budget": 1000}, "aapl", "buy", "2", "100", TODAY)
+        self.assertEqual((pf["cash"], pf["positions"][0]["shares"]), (800.0, 2.0))
+        pf = ticket.apply_fill(self.pf, {}, "AAPL", "sell", "2", "110", TODAY)
+        self.assertEqual((pf["cash"], pf["positions"]), (1020.0, []))
+
+    def test_option_fill_costs_x100(self):
+        pf = ticket.apply_fill(self.pf, {"budget": 1000}, OPTION, "buy", "1", "5.00", TODAY)
+        self.assertEqual(pf["cash"], 500.0)
+
+    def test_selling_more_than_held_is_refused(self):
+        ticket.apply_fill(self.pf, {"budget": 1000}, "AAPL", "buy", "1", "100", TODAY)
+        with self.assertRaises(ticket.TicketError):
+            ticket.apply_fill(self.pf, {}, "AAPL", "sell", "2", "100", TODAY)
+
+    def test_bad_qty_or_price_is_refused(self):
+        for qty, price in (("0", "1"), ("1", "-1")):
+            with self.assertRaises(ticket.TicketError):
+                ticket.apply_fill(self.pf, {"budget": 1000}, "AAPL", "buy", qty, price, TODAY)
+
+
 class ApproveUnderLockTests(unittest.TestCase):
     """approve goes through the files in a temp folder: a locked day records no yes."""
 
@@ -130,6 +249,18 @@ class ApproveUnderLockTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("LOCKED", text)
         self.assertFalse((self.d / "broker.json").exists())
+
+    def test_a_yes_to_all_is_not_recorded(self):
+        code, text = self.run_main(self.argv("approve", "--index", "1", "--reply", "yes to all"))
+        self.assertEqual(code, 1)
+        self.assertIn("Not recorded", text)
+        self.assertFalse((self.d / "broker.json").exists())
+
+    def test_a_changed_order_cannot_be_approved(self):
+        self.write("orders.json", {"orders": [{**STOCK_ORDER, "qty": "9"}]})
+        code, text = self.run_main(self.argv("approve", "--index", "1", "--reply", "yes"))
+        self.assertEqual(code, 1)
+        self.assertIn("not ready", text)
 
     def test_tracker_lock_file_makes_show_not_ready(self):
         self.write("lock.json", {"date": TODAY, "locked": True, "why": "Today's losses reached your cap."})

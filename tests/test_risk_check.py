@@ -132,6 +132,93 @@ class BadDayLockTests(unittest.TestCase):
         self.assertIn("lock:", reasons(res))
 
 
+class LimitTests(unittest.TestCase):
+    """The day-trade limits on an entry (H4: these had no tests)."""
+
+    def test_loss_at_the_stop_over_the_per_trade_cap_blocks(self):
+        res = run([buy(qty="60")])                       # 60 x $1 = $60 > $50
+        self.assertIn("loss: 60 shares x 1.00 risk a share = $60", reasons(res))
+
+    def test_option_loss_is_x100_against_the_option_cap(self):
+        o = {"symbol": OPTION, "side": "buy", "qty": "2", "type": "limit", "time_in_force": "day",
+             "limit_price": "5.00", "plan": {"entry": 5.0, "stop": 3.5, "target": 9.0}}
+        res = run([o])                                   # 2 x 1.50 x 100 = $300 > $200
+        r = res["results"][0]
+        self.assertEqual(r["max_loss"], 300.0)
+        self.assertIn("over your $200 max loss per trade", reasons(res))
+
+    def test_option_order_value_is_x100_against_the_option_max(self):
+        o = {"symbol": OPTION, "side": "buy", "qty": "3", "type": "limit", "time_in_force": "day",
+             "limit_price": "4.00", "plan": {"entry": 4.0, "stop": 3.8, "target": 4.5}}
+        res = run([o])                                   # 3 x 4.00 x 100 = $1,200 > $1,000
+        self.assertIn("size: $1,200 is over your $1,000 max for an option trade", reasons(res))
+
+    def test_options_off_blocks_any_option(self):
+        o = {"symbol": OPTION, "side": "buy", "qty": "1", "type": "limit", "time_in_force": "day",
+             "limit_price": "1.00", "plan": {"entry": 1.0, "stop": 0.9, "target": 1.2}}
+        res = run([o], cfg={**CFG, "allow_options": False})
+        self.assertIn("options are off", reasons(res))
+
+    def test_option_market_entry_blocks(self):
+        o = {"symbol": OPTION, "side": "buy", "qty": "1", "type": "market", "time_in_force": "day",
+             "plan": {"entry": 1.0, "stop": 0.9, "target": 1.2}}
+        self.assertIn("use a limit order", reasons(run([o])))
+
+    def test_daily_loss_counts_entries_placed_today(self):
+        placed = {"orders": [{"status": "placed", "date": TODAY, "symbol": "AMD", "side": "buy", "kind": "entry",
+                              "max_loss": 45}] * 1}
+        cfg = {**CFG, "max_daily_loss_usd": 50}
+        res = run([buy()], cfg=cfg, state=placed)        # $45 + $10 > $50
+        self.assertIn("daily loss: $45 already at risk today plus $10", reasons(res))
+
+    def test_daily_loss_adds_up_across_a_batch(self):
+        cfg = {**CFG, "max_daily_loss_usd": 15}
+        res = run([buy("AAPL"), buy("MSFT")], cfg=cfg)
+        self.assertEqual([r["verdict"] for r in res["results"]], ["PASS", "BLOCK"])
+        self.assertIn("daily loss", reasons(res, 1))
+
+    def test_trades_a_day_limit_blocks_the_next_entry(self):
+        placed = {"orders": [{"status": "placed", "date": TODAY, "symbol": s, "side": "buy", "kind": "entry",
+                              "max_loss": 1} for s in ("A", "B", "C")]}
+        self.assertIn("trades: 3 entries placed today", reasons(run([buy()], state=placed)))
+
+    def test_entries_placed_on_other_days_do_not_count(self):
+        placed = {"orders": [{"status": "placed", "date": "2026-11-27", "symbol": s, "side": "buy", "kind": "entry",
+                              "max_loss": 100} for s in ("A", "B", "C")]}
+        self.assertEqual(run([buy()], state=placed)["results"][0]["verdict"], "PASS")
+
+    def test_window_blocks_before_the_first_entry_time(self):
+        res = run([buy()], now=check.parse_now("2026-11-30 09:35"))
+        self.assertIn("window: no new entries before 09:45", reasons(res))
+
+    def test_window_blocks_on_a_weekend_and_a_holiday(self):
+        self.assertIn("weekend", reasons(run([buy()], now=check.parse_now("2026-11-28 10:30"))))
+        self.assertIn("Thanksgiving", reasons(run([buy()], now=check.parse_now("2026-11-26 10:30"))))
+
+    def test_window_blocks_after_the_last_entry_time(self):
+        res = run([buy()], now=check.parse_now("2026-11-30 15:45"))
+        self.assertIn("window: no new entries after 15:30", reasons(res))
+
+    def test_no_stop_blocks_while_a_stop_is_required(self):
+        o = buy()
+        o["plan"] = {"entry": 100.0, "target": 102.0}
+        self.assertIn("stop: no stop", reasons(run([o])))
+
+    def test_reward_risk_under_the_minimum_blocks(self):
+        self.assertIn("reward:risk: 0.50", reasons(run([buy(target=100.5)])))
+
+    def test_blocked_ticker_and_max_order(self):
+        self.assertIn("blocked: GME", reasons(run([buy("GME")], cfg={**CFG, "blocked": ["gme"]})))
+        self.assertIn("size: $5,000 is over your $4,000 max order",
+                      reasons(run([buy(qty="50", stop=99.9, target=101)])))
+
+    def test_fingerprint_changes_when_any_sent_field_changes(self):
+        base = buy()
+        self.assertEqual(check.fingerprint(base), check.fingerprint(dict(base, why="notes are not sent")))
+        for k, v in (("qty", "11"), ("limit_price", "100.01"), ("symbol", "MSFT"), ("side", "sell")):
+            self.assertNotEqual(check.fingerprint(base), check.fingerprint(dict(base, **{k: v})), k)
+
+
 class MainFilesTests(unittest.TestCase):
     """main() reads the sit-out and the tracker's lock from the paths it is given, and writes only --out."""
 
