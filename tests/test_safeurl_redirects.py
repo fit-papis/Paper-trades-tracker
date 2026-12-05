@@ -13,7 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tracker import bars, health, lse, optchain, safeurl, schwab  # noqa: E402
+from tracker import bars, health, lse, optchain, safeurl  # noqa: E402
 
 EVIL = "https://attacker.example/steal"
 YAHOO1 = "https://query1.finance.yahoo.com/v8/finance/chart/SPY"
@@ -82,6 +82,17 @@ class RedirectHandlerTests(unittest.TestCase):
         self.assertEqual(fake.seen[1].get_header("Authorization"), "Bearer t0k")
 
 
+class AllowListTests(unittest.TestCase):
+    def test_only_the_data_hosts_the_app_uses_are_allowed(self):
+        self.assertEqual(safeurl.ALLOWED_HOSTS, frozenset({
+            "query1.finance.yahoo.com", "query2.finance.yahoo.com", "fc.yahoo.com",
+            "download.londonstrategicedge.com", "api.osv.dev"}))
+
+    def test_removed_broker_host_is_refused(self):
+        with self.assertRaises(safeurl.UnsafeURL):
+            safeurl.check("https://api." + "schw" + "abapi.com/marketdata/v1/chains")
+
+
 class CallSitesUseTheSafeOpenerTests(unittest.TestCase):
     """Every module that sends a request out follows redirects only through safeurl's checked opener."""
 
@@ -94,14 +105,6 @@ class CallSitesUseTheSafeOpenerTests(unittest.TestCase):
         req = urllib.request.Request("https://download.londonstrategicedge.com/x", headers={"X-API-Key": "k3y"})
         with patch, self.assertRaises(lse.LSEError):
             lse._open(req)
-        self.assertEqual(len(fake.seen), 1)
-
-    def test_schwab(self):
-        patch, fake = self.patched()
-        req = urllib.request.Request("https://api.schwabapi.com/marketdata/v1/chains", headers={"Authorization": "Bearer t"})
-        with patch:
-            code, _ = schwab._http(req)
-        self.assertEqual(code, 302)
         self.assertEqual(len(fake.seen), 1)
 
     def test_bars(self):

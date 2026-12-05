@@ -23,7 +23,7 @@ import threading
 from pathlib import Path
 from typing import Callable, Optional
 
-from tracker import clock, optchain, schwab
+from tracker import clock, optchain
 from tracker.bars import SYMBOL_RE
 from tracker.skills import TRADER, read_json, write_json
 
@@ -34,7 +34,6 @@ MULTIPLIER = 100            # shares per contract
 MAX_SYMBOLS = 12
 MAX_PASTE = 40            # words read from one paste; the rest are ignored
 POLL_S = 60                 # Yahoo: its data only moves about once a minute
-LIVE_POLL_S = 20            # Schwab: live, and well inside its 120 requests a minute with 12 tickers
 MIN_GAP_S = 10              # two collectors (app + CLI) must not count the same trades twice
 MAX_GAP_S = 3 * POLL_S      # after a longer pause (sleep, restart) the gap can't be pinned to one minute: start over
 CHAIN_MAX_AGE_S = 30        # the collector wants a fresh chain, not the app's 60-second cache
@@ -150,7 +149,7 @@ def record(symbol: str, chain: dict, now: dt.datetime) -> Optional[dict]:
     if prev and gap < MIN_GAP_S:
         return None
     if prev and (gap > MAX_GAP_S or prev.get("source", "yahoo") != cur["source"]):
-        # a long pause, or a switch between live Schwab and 15-minute-old Yahoo: volumes don't line up
+        # a long pause, or a switch of data source: volumes don't line up
         prev = {**prev, "contracts": cur["contracts"]} if lines_path.exists() else None
     traded = diff(prev["contracts"], cur["contracts"]) if prev else {}
     tick = None
@@ -333,7 +332,7 @@ def page(symbol: Optional[str], window_min: int, strikes: int, at: Optional[str]
     if (at and not TIME_RE.fullmatch(at)) or (date and not DATE_RE.fullmatch(date)):
         raise FlowError("bad time or date")
     items = tracked()
-    out = {"symbols": items, "market_open": collecting(now), "windows": list(WINDOWS), "schwab": schwab.status()}
+    out = {"symbols": items, "market_open": collecting(now), "windows": list(WINDOWS)}
     if not items:
         return out
     item = next((i for i in items if i["symbol"] == norm(symbol)), None) if symbol else items[0]
@@ -358,13 +357,7 @@ def page(symbol: Optional[str], window_min: int, strikes: int, at: Optional[str]
 # ---------------------------------------------------------------- the collector
 
 def fetch_chain(symbol: str, expiry: Optional[int], max_age_s: int) -> dict:
-    """Live from Schwab while you're signed in there; otherwise Yahoo (about 15 minutes behind).
-    A Schwab outage is an error to retry, not a reason to mix in delayed numbers."""
-    if schwab.live():
-        try:
-            return schwab.chain(symbol, expiry)
-        except schwab.SignInNeeded:
-            pass   # the page shows the sign-in banner from schwab.status()
+    """The option chain from Yahoo (free, about 15 minutes behind)."""
     return optchain.chain(symbol, expiry, max_age_s)
 
 
@@ -374,7 +367,7 @@ def collecting(now: dt.datetime) -> bool:
 
 
 class Collector:
-    """Polls every tracked ticker during market hours: every 20 seconds on Schwab, once a minute on Yahoo. `errors` holds the last failure per
+    """Polls every tracked ticker during market hours, once a minute. `errors` holds the last failure per
     ticker so the page can show it instead of going quietly stale."""
 
     def __init__(self, fetch: Callable[..., dict] = fetch_chain,
@@ -424,7 +417,7 @@ class Collector:
                         on_poll(wrote)
             except Exception as e:  # noqa: BLE001 - keep collecting; the next minute may work
                 log.warning("flow: collector pass failed: %r", e)
-            self._wake.wait(LIVE_POLL_S if schwab.live() else POLL_S)
+            self._wake.wait(POLL_S)
 
     def start(self, on_poll: Optional[Callable[[list[dict]], None]] = None) -> threading.Event:
         stop = threading.Event()

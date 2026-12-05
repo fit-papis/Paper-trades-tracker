@@ -237,12 +237,7 @@
     }
 
     function drawBody() {
-      const sw = (data && data.schwab) || {state: "off"};
-      const signIn = sw.state === "expired" || sw.state === "login"
-        ? `<p class="fl-warn">Schwab sign-in ${sw.state === "expired" ? "has run out (it lasts 7 days)" : "isn't finished"}, so numbers are from Yahoo, about 15 minutes behind.
-           In Terminal run: <b>python3 track.py schwab login</b></p>`
-        : sw.state === "ok" && sw.days_left <= 1 ? `<p class="fl-note">Schwab sign-in runs out in under a day. To renew: <b>python3 track.py schwab login</b></p>` : "";
-      const warn = signIn + (notice ? `<p class="fl-warn">${esc(notice)}</p>` : "");
+      const warn = notice ? `<p class="fl-warn">${esc(notice)}</p>` : "";
       if (!data || !data.symbols || !data.symbols.length) {
         bodyEl.innerHTML = warn + `<div class="fl-box fl-empty"><b>Add a ticker to start.</b><br>Type one or several above (NVDA, TSLA, SPY) and press Add, or pick from your watchlist.
           While this app is open it reads that ticker's calls and puts every minute from 9:30 AM to 4:20 PM New York time.</div>`;
@@ -271,13 +266,13 @@
         </div>
         <div class="fl-meta"><span>Exp: ${exps ? `<select id="flExp" aria-label="Expiration">${exps}</select>` : `<b>${v.expiry ? expDate(v.expiry) : "–"}</b>`}</span>
           <span>Updated: <b>${esc(clock(v.updated))}</b></span><span>Showing: <b>${WINDOW_WORDS[view.window]}</b></span><span>Tracking since: <b>${esc(clock(v.since))}</b></span>
-          <span>Data: <b>${v.source === "schwab" ? "Schwab, live" : "Yahoo, ~15 min behind"}</b></span>
+          <span>Data: <b>Yahoo, ~15 min behind</b></span>
           <button class="fl-x" data-remove="${esc(v.symbol)}">Stop tracking ${esc(v.symbol)}</button></div>
         <div class="fl-tiles">${tiles(v)}</div>
         <div class="fl-legend"><span><i class="fl-sw buy"></i>Buy</span><b>CALLS ← → PUTS</b><span><i class="fl-sw sell"></i>Sell</span></div>
         <div class="fl-box">${ladder(v)}</div>
         <div class="fl-box"><h3>Running net premium today</h3>${chart(v.series)}</div>
-        <p class="fl-note">${v.source === "schwab" ? "Live from your Schwab account, read every 20 seconds." : `Yahoo's free option data runs about 15 minutes behind, so "Updated" is the time of the newest trade it has shown.`}
+        <p class="fl-note">Yahoo's free option data runs about 15 minutes behind, so "Updated" is the time of the newest trade it has shown.
           Buy means the trade printed near the ask, sell near the bid; that split is an estimate from quotes, not the exchange tape.
           Totals run from when tracking started that day (${esc(clock(v.since))}); keep the app open from 9:30 to catch the open.
           Read-only: nothing here places orders.</p></div>`;

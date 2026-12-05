@@ -10,7 +10,6 @@ from urllib.parse import urlsplit
 ALLOWED_HOSTS = frozenset({
     "query1.finance.yahoo.com", "query2.finance.yahoo.com", "fc.yahoo.com",   # prices and option chains
     "download.londonstrategicedge.com",                                       # LSE backup bars
-    "api.schwabapi.com",                                                      # Schwab (parked)
     "api.osv.dev",                                                            # monthly package check
 })
 

@@ -5,7 +5,7 @@ fail=0
 files=$(git diff --cached --name-only --diff-filter=ACM)
 for f in $files; do
   case "$f" in
-    trader/*|practice/*|*.pem|*.key|.env|.env.*|*schwab.json|*lse_key*)
+    trader/*|practice/*|*.pem|*.key|.env|.env.*|*lse_key*)
       echo "BLOCKED: $f is private data or a key file; it must not be uploaded."; fail=1 ;;
   esac
 done

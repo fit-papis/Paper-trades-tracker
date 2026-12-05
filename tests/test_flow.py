@@ -88,9 +88,7 @@ class TmpFlow(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.patches = [mock.patch.object(flow, "FLOW_DIR", root / "flow"),
-                        mock.patch.object(flow, "LIST_PATH", root / "flow.json"),
-                        mock.patch.object(flow.schwab, "APP_FILE", root / "schwab.json"),      # never the real sign-in
-                        mock.patch.object(flow.schwab, "TOKEN_FILE", root / "schwab_token.json")]
+                        mock.patch.object(flow, "LIST_PATH", root / "flow.json")]
         for p in self.patches:
             p.start()
 
@@ -330,6 +328,29 @@ class ServerFlowTests(TmpFlow):
     def test_page_numbers_must_be_numbers(self):
         with self.assertRaises(server.BadInput):
             server.flow_page({"window": "3; x"})
+
+
+class YahooOnlyTests(TmpFlow):
+    """Broker sign-in was removed: option chains come only from the free Yahoo source."""
+
+    def test_fetch_chain_reads_the_yahoo_option_chain(self):
+        with mock.patch.object(flow.optchain, "chain", return_value={"expiry": 1}) as yahoo:
+            self.assertEqual(flow.fetch_chain("NVDA", 123, 30), {"expiry": 1})
+        yahoo.assert_called_once_with("NVDA", 123, 30)
+
+    def test_page_carries_no_broker_sign_in_state(self):
+        out = flow.page(None, 3, 7, None, None, at(10, 3))
+        self.assertEqual(set(out), {"symbols", "market_open", "windows"})
+
+    def test_no_broker_module_ships(self):
+        import importlib.util
+        self.assertIsNone(importlib.util.find_spec("tracker." + "schw" + "ab"))
+        self.assertFalse(hasattr(flow, "LIVE_POLL_S"))
+
+    def test_cli_has_no_broker_sign_in_command(self):
+        import track
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            track.build_parser().parse_args(["schw" + "ab", "status"])
 
 
 if __name__ == "__main__":

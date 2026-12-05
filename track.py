@@ -1520,38 +1520,6 @@ def cmd_flow(a: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_schwab(a: argparse.Namespace) -> int:
-    """Connect your Schwab account for live option data (market data only; it cannot trade)."""
-    import getpass
-    import webbrowser
-    from tracker import schwab
-    try:
-        if a.scmd == "setup":
-            print("From developer.schwab.com > Dashboard > Apps > your app (status must be Ready For Use).")
-            key = getpass.getpass("Paste the App Key (hidden): ")
-            secret = getpass.getpass("Paste the Secret (hidden): ")
-            callback = input("Callback URL [%s]: " % schwab.DEFAULT_CALLBACK)
-            print("Saved to %s (only you can read it). Next: python3 track.py schwab login" % schwab.save_app(key, secret, callback))
-            return 0
-        if a.scmd == "login":
-            url = schwab.login_url()
-            print("1. Your browser opens Schwab. Sign in and approve.\n"
-                  "2. Schwab then sends you to a page that won't load (an address starting https://127.0.0.1). That's expected.\n"
-                  "3. Copy that whole address from the address bar and paste it here.\n")
-            if not webbrowser.open(url):
-                print("Open this yourself: %s" % url)
-            schwab.finish_login(input("Paste the address: "))
-        st = schwab.status()
-        words = {"off": "Not set up. Run: python3 track.py schwab setup", "login": "App saved. Run: python3 track.py schwab login",
-                 "expired": "Sign-in ran out. Run: python3 track.py schwab login",
-                 "ok": "Signed in; option flow is live. Sign in again in %s day(s)." % st["days_left"]}
-        print("Schwab: %s" % words[st["state"]])
-        return 0 if st["state"] == "ok" else 1
-    except (ValueError, schwab.SchwabError) as e:
-        print("Schwab: %s" % e)
-        return 1
-
-
 def cmd_lse_key(a: argparse.Namespace) -> int:
     import getpass
     from tracker import lse
@@ -1726,9 +1694,6 @@ def build_parser() -> argparse.ArgumentParser:
     nw = sub.add_parser("news-page", help="the News page's data (JSON): headlines, filings, moves, earnings")
     nw.add_argument("--refresh", action="store_true", help="skip the 5-minute cache")
     nw.set_defaults(fn=cmd_news_page)
-    sw = sub.add_parser("schwab", help="connect Schwab for live option flow (market data only)")
-    sw.add_argument("scmd", choices=("setup", "login", "status"))
-    sw.set_defaults(fn=cmd_schwab)
     fl = sub.add_parser("flow", help="call and put premium flow by strike for tickers you track")
     fl.add_argument("fcmd", choices=("add", "remove", "list", "show", "watch"))
     fl.add_argument("symbol", nargs="?", default="")

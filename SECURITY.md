@@ -26,10 +26,9 @@ account with `get_account_info` before every order.
 ## Keeping your data and keys private
 
 - Your `trader/` folder (trades, journal, budget, alerts) and `practice/` stay on your computer: `.gitignore` skips them.
-- The LSE key and the Schwab app key, secret and sign-in tokens live in the macOS Keychain, never in this folder.
-  A Schwab file from an older version moves into the Keychain the first time it is read and stays behind as
-  `~/.config/trader-tracker/schwab*.json.bak` (mode 600); delete it once Schwab works. Without a Keychain (not a Mac)
-  they fall back to private files there. Tests can't touch the Keychain.
+- The repo ships no keys, accounts or contact details. Each user adds their own (see "Connect your own API" in the
+  README). The LSE key lives in the macOS Keychain, never in this folder; without a Keychain (not a Mac) it falls back
+  to a private file in `~/.config/trader-tracker/`. Tests can't touch the Keychain.
 - Everything the app writes is private to you (file mode 600, folders 700); `track.py lockdown` fixes older files.
 - Daily backup at 9:00, kept 14 days, private. The Health page checks FileVault is on.
 - `"notify_privacy": true` in `trader/tracker.json` keeps tickers and prices off the lock screen. Also set
@@ -49,7 +48,7 @@ more of each against the running server; `tests/test_security.py` adds more.
 | A01 | Broken access control | Listens on 127.0.0.1 only; other host names and other websites are refused; every change needs the startup token and a matching `Origin`. The app's outbound requests (`tracker/`) go only to an https allowlist (`tracker/safeurl.py`), and every redirect hop is checked against it too; a hop to another host never carries a key or token. So nothing can be pointed at a local file or this Mac's own services. The `trader-*` skills that Claude runs fetch public sources (Yahoo, SEC, stooq, house.gov, Nasdaq Trader, NYSE) directly and are not behind this list. |
 | A02 | Security misconfiguration | Nonce-based CSP, `nosniff`, frame and referrer rules, a `Permissions-Policy` that turns off camera, microphone, location and payments, no versions in the `Server` header, no directory listing, `no-store` caching. |
 | A03 | Software supply chain failures | One outside package, pinned to an exact version and its PyPI hashes (`--require-hashes`); monthly osv.dev check; Dependabot; signed commits; the commit check blocks keys and personal data. |
-| A04 | Cryptographic failures | 32-character random token from `secrets`, compared in constant time; the LSE and Schwab keys sit in the macOS Keychain; FileVault checked on the Health page; all calls out use https. |
+| A04 | Cryptographic failures | 32-character random token from `secrets`, compared in constant time; the LSE key sits in the macOS Keychain; FileVault checked on the Health page; all calls out use https. |
 | A05 | Injection | Every input matches a strict pattern first; commands run as argument lists, never through a shell; pages escape every value and the CSP blocks inline scripts. |
 | A06 | Insecure design | The app is information only: no code path in it places an order (opt-in orders through the `trader-broker` skill are described at the top). Hard limits (3 trades, $300 a day, $1,000 an option, lock after 2 losses) are checked server-side. |
 | A07 | Authentication failures | No accounts or passwords; a new token every start, only on the app's own pages; constant-time check. |

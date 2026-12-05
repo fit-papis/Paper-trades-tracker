@@ -30,7 +30,7 @@ gut feel, and wants the app to say "no" when a rule is about to be broken.
 - **Guardrails:** entry window, chase limit, daily loss cap, max trades a day, a cool-down after a loss and a lock when you give back your gains.
 - **Know what kind of day it is:** 15-minute trend, trend-day vs chop-day, volume spikes and a sector strength board.
 - **Learn from your trades:** a journal with reasons and grades, a P&L calendar, a drawdown chart, a Friday review, and a back-test of two setups on real bars.
-- **Private by design:** the app only listens on your own computer, your trades never leave it, and its LSE and Schwab keys live in the macOS Keychain.
+- **Private by design:** the app only listens on your own computer, your trades never leave it, and and any key you add is your own, kept in your macOS Keychain.
 
 ## Contents
 
@@ -48,6 +48,7 @@ gut feel, and wants the app to say "no" when a rule is about to be broken.
 - [Placing trades](#placing-trades)
 - [More tools](#more-tools)
 - [Market data](#market-data)
+- [Connect your own API](#connect-your-own-api)
 - [Privacy and security](#privacy-and-security)
 - [Development](#development)
 - [Support the project](#support-the-project)
@@ -412,16 +413,6 @@ and the last 72 hours of Yahoo headlines and SEC 8-K filings.
 9:30 to 16:20, with 10 days of history and a time slider. Yahoo's free option data is about 15 minutes behind, and the
 buy/sell split is estimated from the bid and ask.
 
-<details>
-<summary>Optional: live flow from a Schwab account</summary>
-
-1. At https://developer.schwab.com, create an app with only **Market Data Production** (so the key can never trade) and the callback URL `https://127.0.0.1`. Wait for **Ready For Use**.
-2. `python3 track.py schwab setup` and paste the App Key and Secret (hidden as you type).
-3. `python3 track.py schwab login`, sign in, then paste the address of the page that fails to load (`https://127.0.0.1/?code=...`).
-
-Schwab makes you sign in again every 7 days; until then the Flow page falls back to Yahoo.
-</details>
-
 **Health** (http://localhost:8765/health or `track.py health`). Live prices, Yahoo, cached data, FileVault, folder
 privacy, the last backup, the package check and recent warnings. At 9:00 each market day the app backs up `trader/`
 (kept 14 days), runs a self-test, and once a month checks its package against osv.dev. If prices stop for 60 seconds
@@ -447,14 +438,27 @@ python3 track.py lse status   # checks the key
 
 Set `TRADER_DATA=yahoo` to turn LSE off.
 
+## Connect your own API
+
+Everything works without an account. The optional services below use **your own** key or details: the repo ships
+none, and there is no shared or default key to fall back on.
+
+| Service | What it adds | Where to get it | How to connect |
+|---|---|---|---|
+| London Strategic Edge | backup bars and longer history | your own account at londonstrategicedge.com | `python3 track.py lse key` (hidden, saved to your Keychain), or `export LSE_KEY=...`; check with `python3 track.py lse status` |
+| SEC EDGAR | 8-K filings on News, company facts | no key: SEC asks for your name and email | `"sec_user_agent": "Your Name you@example.com"` in `trader/config.json`, or `export SEC_USER_AGENT=...` |
+| Alpaca (paper) | Claude can place paper orders | your own paper keys at https://alpaca.markets | the Terminal command in [Placing trades](#placing-trades); keys go to Claude's MCP config |
+
+Your keys and `trader/config.json` stay on your Mac (`trader/` is git-ignored and the pre-commit hook blocks key files).
+To remove a key: `security delete-generic-password -s trader-tracker -a lse_key`, or `claude mcp remove alpaca`.
+
 ## Privacy and security
 
 - The app listens only on `localhost`; other computers and pages from other sites can't reach it.
 - Your trades, journal and settings stay in `trader/`, which git ignores. A pre-commit hook blocks keys and trading data.
-- The app's keys (LSE, Schwab app key and sign-in) go in the macOS Keychain, never in files in the repo. Nothing prints
-  a key. Schwab files from an older version move into the Keychain the first time they are read and are left as
-  `~/.config/trader-tracker/*.json.bak` (private, mode 600): delete those once Schwab works. Alpaca keys for the
-  `trader-broker` skill live in Claude's MCP config, not here.
+- The app ships with no keys, accounts or contact details. The LSE key you add goes in your macOS Keychain, never in
+  files in the repo, and nothing prints a key. Alpaca keys for the `trader-broker` skill live in your own Claude MCP
+  config, not here.
 - Outbound requests from the app (`tracker/`) go only to an https allow-list, and every redirect is checked against it
   too. The `trader-*` skills fetch their own public sources directly (Yahoo, SEC, stooq, house.gov, Nasdaq Trader, NYSE).
 - `"notify_privacy": true` in `trader/tracker.json` leaves tickers and prices out of notifications and speech.
