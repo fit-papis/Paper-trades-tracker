@@ -493,5 +493,5 @@ Trade Track Flow is free and always will be. If it saved you from a bad trade, a
 [MIT](LICENSE). Provided as is, with no warranty. Not financial advice: you are responsible for every trade you make.
 
 **Credits.** Parts of the `trader-*` skills in `skills/` are adapted from
-[day-trader-skill](https://github.com/Jakeschincariol/day-trader-skill). That project's licence has not been confirmed
-yet; see [NOTICE](NOTICE) before reusing those files.
+[day-trader-skill](https://github.com/Jakeschincariol/day-trader-skill). It is MIT-licensed;
+its copyright and licence notice are kept in [NOTICE](NOTICE).
