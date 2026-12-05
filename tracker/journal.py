@@ -1,7 +1,7 @@
 """Trade journal: did I chase, did I trade the open, did I respect the stop?
 
 Trades come from two places:
-  - trader/state/broker.json fills (trader-broker), paired buy -> sell per symbol per day,
+  - trader/state/broker.json fills (trader-broker), paired buy -> sell per symbol (FIFO, across days),
     matched to the plan archived in trader/history/plans.jsonl;
   - trades typed in by hand (journal add), e.g. ones placed in another app.
 Pure functions here; the CLI in track.py does the file IO.
@@ -160,28 +160,32 @@ def _time_of(iso: Any) -> Optional[str]:
 
 
 def trades_from_broker(broker_state: dict, plans: list[dict]) -> list[dict]:
-    """Pair buy fills with later sell fills, FIFO per symbol per day.
+    """Pair buy fills with later sell fills, FIFO per symbol across days, so a position held overnight
+    (a LEAPS option, a swing) still becomes a trade. The trade's date is the day it was SOLD (when the
+    profit or loss is made, which is what today's loss cap and lockout count); entry_date is the buy day,
+    and the plan is the one archived for that day.
     Each piece of a buy (a scale-out sells it in parts) is its own trade with its own id:
-    date-symbol-buy time-sell time. An option contract (OCC symbol) is marked kind "option" so its P&L is x100."""
+    sell date-symbol-buy time-sell time. An option contract (OCC symbol) is marked kind "option" so its P&L is x100."""
     fills = [o for o in (broker_state or {}).get("orders", []) if o.get("status") == "filled"]
     open_buys: dict = defaultdict(list)
     trades = []
     for f in sorted(fills, key=lambda o: str(o.get("at"))):
-        key = (f.get("symbol"), f.get("date"))
+        symbol, day = f.get("symbol"), f.get("date")
         qty = float(f.get("qty") or 0)
         if f.get("side") == "buy":
-            open_buys[key].append({"qty": qty, "price": float(f["price"]), "at": f.get("at")})
+            open_buys[symbol].append({"qty": qty, "price": float(f["price"]), "at": f.get("at"), "date": day})
             continue
-        while qty > 1e-9 and open_buys[key]:
-            buy = open_buys[key][0]
+        while qty > 1e-9 and open_buys[symbol]:
+            buy = open_buys[symbol][0]
             take = min(qty, buy["qty"])
-            plan = _plan_for(plans, key[0], key[1])
+            plan = _plan_for(plans, symbol, buy["date"])
             trades.append({
-                "id": _piece_id(trades, "%s-%s-%s-%s" % (key[1], key[0], buy["at"], f.get("at"))),
+                "id": _piece_id(trades, "%s-%s-%s-%s" % (day, symbol, buy["at"], f.get("at"))),
                 "source": "tracker",
-                "date": key[1],
-                "symbol": key[0],
-                "kind": "option" if OCC.match(str(key[0] or "")) else "stock",
+                "date": day,
+                "entry_date": buy["date"],
+                "symbol": symbol,
+                "kind": "option" if OCC.match(str(symbol or "")) else "stock",
                 "qty": take,
                 "entry": buy["price"],
                 "entry_time": _time_of(buy["at"]),
@@ -195,7 +199,7 @@ def trades_from_broker(broker_state: dict, plans: list[dict]) -> list[dict]:
             buy["qty"] -= take
             qty -= take
             if buy["qty"] <= 1e-9:
-                open_buys[key].pop(0)
+                open_buys[symbol].pop(0)
     return trades
 
 

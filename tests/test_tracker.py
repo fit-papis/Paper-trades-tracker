@@ -98,6 +98,38 @@ class BrokerPairingTests(unittest.TestCase):
         trades = journal.trades_from_broker(state, [])
         self.assertEqual([t["qty"] for t in trades], [4, 6])
 
+    def test_position_held_overnight_becomes_a_trade_on_the_sell_day(self):
+        state = {"orders": [
+            {"status": "filled", "symbol": "MU271217C00700000", "side": "buy", "qty": "1", "price": 40.0,
+             "date": "2026-11-30", "at": "2026-11-30T10:05:00-05:00"},
+            {"status": "filled", "symbol": "MU271217C00700000", "side": "sell", "qty": "1", "price": 35.0,
+             "date": "2026-12-03", "at": "2026-12-03T11:00:00-05:00"},
+        ]}
+        plans = [{"symbol": "MU271217C00700000", "date": "2026-11-30", "stop": 30.0, "entry": 39.5}]
+        trades = journal.trades_from_broker(state, plans)
+        self.assertEqual(len(trades), 1)
+        t = trades[0]
+        self.assertEqual((t["date"], t["entry_date"]), ("2026-12-03", "2026-11-30"))
+        self.assertEqual(journal.pnl(t), -500.0)
+        self.assertEqual((t["stop"], t["trigger"]), (30.0, 39.5))  # the plan from the day it was bought
+
+    def test_overnight_pairing_is_fifo_across_days(self):
+        state = {"orders": [
+            {"status": "filled", "symbol": "X", "side": "buy", "qty": "1", "price": 10, "date": "2026-12-01", "at": "2026-12-01T10:00"},
+            {"status": "filled", "symbol": "X", "side": "buy", "qty": "1", "price": 12, "date": "2026-12-02", "at": "2026-12-02T10:00"},
+            {"status": "filled", "symbol": "X", "side": "sell", "qty": "2", "price": 11, "date": "2026-12-02", "at": "2026-12-02T11:00"},
+        ]}
+        trades = journal.trades_from_broker(state, [])
+        self.assertEqual([(t["entry"], t["entry_date"], t["date"]) for t in trades],
+                         [(10.0, "2026-12-01", "2026-12-02"), (12.0, "2026-12-02", "2026-12-02")])
+
+    def test_same_day_trade_id_is_unchanged_by_overnight_pairing(self):
+        state = {"orders": [
+            {"status": "filled", "symbol": "X", "side": "buy", "qty": "1", "price": 10, "date": "d", "at": "d1"},
+            {"status": "filled", "symbol": "X", "side": "sell", "qty": "1", "price": 11, "date": "d", "at": "d2"},
+        ]}
+        self.assertEqual(journal.trades_from_broker(state, [])[0]["id"], "d-X-d1-d2")
+
     def test_option_fill_is_marked_option_and_counts_x100(self):
         state = {"orders": [
             {"status": "filled", "symbol": "MU261202C00650000", "side": "buy", "qty": "2", "price": 5.0,
