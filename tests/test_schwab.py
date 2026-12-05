@@ -124,6 +124,59 @@ class SignInTests(TmpSchwab):
         self.assertEqual(schwab.login_url(), schwab.AUTH_URL + "?client_id=key&redirect_uri=https%3A%2F%2F127.0.0.1")
 
 
+class FakeKeychain:
+    """Stands in for tracker.secure's Keychain calls; the real Keychain is never touched."""
+
+    def __init__(self, works=True):
+        self.items, self.works = {}, works
+
+    def get(self, name):
+        return self.items.get(name)
+
+    def set(self, name, value):
+        if not self.works:
+            return False
+        self.items[name] = value
+        return True
+
+
+class KeychainTests(TmpSchwab):
+    def setUp(self):
+        super().setUp()
+        self.kc = FakeKeychain()
+        for p in (mock.patch.object(schwab.secure, "keychain_get", side_effect=self.kc.get),
+                  mock.patch.object(schwab.secure, "keychain_set", side_effect=self.kc.set)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_app_key_and_sign_in_go_to_the_keychain_not_files(self):
+        self.sign_in(Fake())
+        self.assertEqual(set(self.kc.items), {schwab.KEYCHAIN_APP, schwab.KEYCHAIN_TOKEN})
+        self.assertFalse(schwab.APP_FILE.exists())
+        self.assertFalse(schwab.TOKEN_FILE.exists())
+        self.assertEqual(schwab.status(NOW)["state"], "ok")
+        self.assertEqual(schwab.access_token(Fake(), NOW + 60), "acc-1")
+
+    def test_old_plain_files_move_into_the_keychain_once_and_stay_as_private_bak(self):
+        schwab._write_private(schwab.APP_FILE, {"app_key": "key", "app_secret": "secret", "callback": "https://127.0.0.1"})
+        schwab._write_private(schwab.TOKEN_FILE, {"refresh_token": "ref-1", "refresh_expires": NOW + 86400,
+                                                 "access_token": "acc-0", "access_expires": NOW + 1800})
+        self.assertEqual(schwab.status(NOW)["state"], "ok")
+        self.assertEqual(set(self.kc.items), {schwab.KEYCHAIN_APP, schwab.KEYCHAIN_TOKEN})
+        for path in (schwab.APP_FILE, schwab.TOKEN_FILE):
+            bak = path.with_name(path.name + ".bak")
+            self.assertFalse(path.exists())
+            self.assertTrue(bak.exists())
+            self.assertEqual(stat.S_IMODE(bak.stat().st_mode), 0o600)
+        self.assertEqual(schwab.access_token(Fake(), NOW + 60), "acc-0")   # now read back from the Keychain
+
+    def test_without_a_keychain_the_private_files_are_used(self):
+        self.kc.works = False
+        self.sign_in(Fake())
+        self.assertEqual(self.kc.items, {})
+        self.assertTrue(schwab.APP_FILE.exists() and schwab.TOKEN_FILE.exists())
+
+
 class ChainTests(TmpSchwab):
     def test_nearest_expiration_in_the_shape_flow_reads(self):
         fake = Fake()

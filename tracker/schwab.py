@@ -26,12 +26,15 @@ from typing import Callable, Optional
 
 from zoneinfo import ZoneInfo
 
+from tracker import secure
 from tracker.bars import SYMBOL_RE
 from tracker.optchain import ChainError
 
 CONFIG_DIR = Path.home() / ".config" / "trader-tracker"
 APP_FILE = CONFIG_DIR / "schwab.json"
 TOKEN_FILE = CONFIG_DIR / "schwab_token.json"
+KEYCHAIN_APP = "schwab_app"         # Keychain names (service trader-tracker) for the app key and the sign-in
+KEYCHAIN_TOKEN = "schwab_token"
 AUTH_URL = "https://api.schwabapi.com/v1/oauth/authorize"
 TOKEN_URL = "https://api.schwabapi.com/v1/oauth/token"
 CHAINS_URL = "https://api.schwabapi.com/marketdata/v1/chains"
@@ -72,18 +75,57 @@ def _write_private(path: Path, doc: dict) -> None:
     os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
 
 
-def save_app(app_key: str, app_secret: str, callback: str = DEFAULT_CALLBACK) -> Path:
+# The app key, secret and sign-in tokens live in the macOS Keychain. Where there is no Keychain (not a Mac, or
+# under the tests) they fall back to the private files above. A file left from an older version moves into the
+# Keychain the first time it is read, and stays behind renamed .bak (mode 600) until you delete it.
+
+def _load(name: str, path: Path) -> dict:
+    raw = secure.keychain_get(name)
+    if raw:
+        try:
+            doc = json.loads(base64.b64decode(raw.encode()).decode())
+        except ValueError:
+            doc = None
+        if isinstance(doc, dict):
+            return doc
+    doc = _read(path)
+    if doc and path.exists() and _keychain_save(name, doc):
+        _retire(path)
+    return doc
+
+
+def _save(name: str, path: Path, doc: dict) -> str:
+    """Where it went: "the macOS Keychain" or the private file's path."""
+    if _keychain_save(name, doc):
+        if path.exists():
+            _retire(path)
+        return "the macOS Keychain"
+    _write_private(path, doc)
+    return str(path)
+
+
+def _keychain_save(name: str, doc: dict) -> bool:
+    return secure.keychain_set(name, base64.b64encode(json.dumps(doc).encode()).decode())
+
+
+def _retire(path: Path) -> None:
+    bak = path.with_name(path.name + ".bak")
+    os.replace(path, bak)
+    os.chmod(bak, stat.S_IRUSR | stat.S_IWUSR)
+
+
+def save_app(app_key: str, app_secret: str, callback: str = DEFAULT_CALLBACK) -> str:
+    """Saves the app key and secret; returns where they went (the Keychain, or the private file without one)."""
     key, secret, callback = app_key.strip(), app_secret.strip(), callback.strip() or DEFAULT_CALLBACK
     if not key or not secret or any(c.isspace() for c in key + secret):
         raise ValueError("that doesn't look like an app key and secret")
     if not callback.startswith("https://"):
         raise ValueError("the callback URL must start with https://")
-    _write_private(APP_FILE, {"app_key": key, "app_secret": secret, "callback": callback})
-    return APP_FILE
+    return _save(KEYCHAIN_APP, APP_FILE, {"app_key": key, "app_secret": secret, "callback": callback})
 
 
 def _app() -> dict:
-    app = _read(APP_FILE)
+    app = _load(KEYCHAIN_APP, APP_FILE)
     if not app.get("app_key") or not app.get("app_secret"):
         raise SignInNeeded("Schwab isn't set up yet. Run: python3 track.py schwab setup")
     return app
@@ -92,9 +134,9 @@ def _app() -> dict:
 def status(now: Optional[float] = None) -> dict:
     """{"state": "off" | "login" | "expired" | "ok", "days_left"}: off = no app key saved."""
     now = time.time() if now is None else now
-    if not _read(APP_FILE).get("app_key"):
+    if not _load(KEYCHAIN_APP, APP_FILE).get("app_key"):
         return {"state": "off", "days_left": 0}
-    token = _read(TOKEN_FILE)
+    token = _load(KEYCHAIN_TOKEN, TOKEN_FILE)
     if not token.get("refresh_token"):
         return {"state": "login", "days_left": 0}
     left = float(token.get("refresh_expires") or 0) - now
@@ -165,7 +207,7 @@ def finish_login(pasted: str, http: Http = _http, now: Optional[float] = None) -
     token = _token_request({"grant_type": "authorization_code", "code": code, "redirect_uri": app["callback"]}, http, now)
     if not token["refresh_token"]:
         raise SignInNeeded("Schwab sent no sign-in token; try the login again")
-    _write_private(TOKEN_FILE, {**token, "refresh_expires": now + REFRESH_LIFE_S})
+    _save(KEYCHAIN_TOKEN, TOKEN_FILE, {**token, "refresh_expires": now + REFRESH_LIFE_S})
     return status(now)
 
 
@@ -173,13 +215,13 @@ def access_token(http: Http = _http, now: Optional[float] = None) -> str:
     """A working 30-minute token, renewed from the 7-day one when it's about to run out."""
     now = time.time() if now is None else now
     with _lock:
-        token = _read(TOKEN_FILE)
+        token = _load(KEYCHAIN_TOKEN, TOKEN_FILE)
         if not token.get("refresh_token") or float(token.get("refresh_expires") or 0) <= now:
             raise SignInNeeded("Schwab sign-in has run out. Run: python3 track.py schwab login")
         if token.get("access_token") and float(token.get("access_expires") or 0) - ACCESS_MARGIN_S > now:
             return token["access_token"]
         fresh = _token_request({"grant_type": "refresh_token", "refresh_token": token["refresh_token"]}, http, now)
-        _write_private(TOKEN_FILE, {**token, **fresh, "refresh_token": fresh["refresh_token"] or token["refresh_token"]})
+        _save(KEYCHAIN_TOKEN, TOKEN_FILE, {**token, **fresh, "refresh_token": fresh["refresh_token"] or token["refresh_token"]})
         return fresh["access_token"]
 
 
