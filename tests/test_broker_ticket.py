@@ -270,5 +270,23 @@ class ApproveUnderLockTests(unittest.TestCase):
         self.assertNotIn("Reply \"yes\"", text)
 
 
+class AccountLabelTests(unittest.TestCase):
+    """The paper/live label comes from trader/config.json, so it never claims the broker confirmed it."""
+
+    def test_paper_ticket_says_config_paper_not_verified(self):
+        text, _ = ticket.render(STOCK_ORDER, 1, 1, CFG, risk_for(STOCK_ORDER), {"orders": []}, TODAY)
+        first = text.splitlines()[0]
+        self.assertIn("paper per your config, not verified with the broker", first)
+        self.assertNotIn("PAPER account,", first)
+
+    def test_live_config_still_says_live_real_money(self):
+        text, _ = ticket.render(STOCK_ORDER, 1, 1, {**CFG, "paper": False}, risk_for(STOCK_ORDER), {"orders": []}, TODAY)
+        self.assertIn("LIVE ACCOUNT, REAL MONEY", text.splitlines()[0])
+
+    def test_ticket_json_marks_paper_as_unverified(self):
+        j = ticket.ticket_json(STOCK_ORDER, 1, CFG, risk_for(STOCK_ORDER), {"orders": []}, TODAY)
+        self.assertEqual((j["paper"], j["paper_verified"]), (True, False))
+
+
 if __name__ == "__main__":
     unittest.main()

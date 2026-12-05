@@ -146,8 +146,13 @@ that draft orders to Needs approval too.
    If it prints "Not recorded", the reply was not an explicit yes for this
    order (for example "sure", "yes to all", or a yes that names a different
    stock or amount). Ask again. Never turn a reply into a yes yourself.
-4. Only after "Recorded your yes", call `place_stock_order` with exactly the
-   JSON the ticket printed. Claude's card appears: Allow once or Deny.
+4. Only after "Recorded your yes", check the account: call `get_account_info`
+   (read only). The ticket's "paper per your config" comes from
+   `trader/config.json`, not from Alpaca, so this is the real check. If the
+   account info shows a live account, or doesn't show that it is the paper
+   account, don't place anything: tell the user what it showed and stop.
+   Then call `place_stock_order` with exactly the JSON the ticket printed.
+   Claude's card appears: Allow once or Deny.
 5. Record what happened: `ticket.py result --index N --status placed
    --broker-id <id> --filled-qty Q --filled-price P` (the fill from the
    response or `get_open_position`), or `--status denied`, or `--status failed`
@@ -170,12 +175,13 @@ that draft orders to Needs approval too.
   5. The bracket's stop-loss and take-profit still hold those shares, so
      Alpaca rejects a new sell until they are canceled: `get_orders` (status
      open, nested true) shows them; `cancel_order_by_id` each one (Needs
-     approval). Then `place_stock_order` with the ticket, then `result`.
+     approval). Then `get_account_info` as in the entry step 4, then
+     `place_stock_order` with the ticket, then `result`.
 
 ## Example: the reel
 
 ```
-ORDER 1 of 1, PAPER account, Alpaca
+ORDER 1 of 1, paper per your config, not verified with the broker, Alpaca
   BUY 8 TSLA, market, good for today
   stop-loss 358.32
   take-profit 370.04
@@ -205,6 +211,8 @@ buttons: Allow once, Deny. Allow once sends it to the paper account. The
 
 - Education and tooling, not financial advice. A PASS is a rules check, not a recommendation.
 - Paper trading by default (`"paper": true`). Going live is the user's own decision, in their own config.
+  That setting is only a label for the tickets and trader-risk; which account an order reaches is decided by
+  the keys and `ALPACA_PAPER_TRADE` in the Alpaca MCP setup, so `get_account_info` is checked before every order.
 - Nothing in this pack places an order except trader-broker, and only when all three hold: trader-risk
   passed that exact order today, the user typed an explicit yes for that one order in the chat, and the
   user clicked Allow once on Claude's own card because the order tool is set to "Needs approval"

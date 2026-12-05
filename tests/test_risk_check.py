@@ -255,5 +255,12 @@ class MainFilesTests(unittest.TestCase):
         self.assertIn("lock: 2 losing trades", " ".join(res["results"][0]["reasons"]))
 
 
+class AccountLabelTests(unittest.TestCase):
+    def test_report_says_paper_comes_from_the_config_and_is_not_verified(self):
+        out = check.report(run([buy()]))
+        self.assertIn("paper per your config, not verified with the broker", out)
+        self.assertFalse(run([buy()])["paper_verified"])
+
+
 if __name__ == "__main__":
     unittest.main()

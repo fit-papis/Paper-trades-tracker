@@ -119,7 +119,7 @@ def cmd_status(a: argparse.Namespace) -> int:
     print(sentence)
     print("Today: %d of %d trades, $%.2f of $%.0f daily loss at risk. Max loss a trade $%.0f. Alpaca %s."
           % (use["entries"], cfg["max_trades_per_day"], use["loss_at_risk"], cfg["max_daily_loss_usd"],
-             cfg["max_loss_per_trade_usd"], "paper" if cfg.get("paper", True) else "LIVE"))
+             cfg["max_loss_per_trade_usd"], "paper per config (not verified)" if cfg.get("paper", True) else "LIVE"))
     if use["entries"] >= cfg["max_trades_per_day"]:
         print("You are at your trade limit for today. trader-risk will block any new entry.")
     plan = read_json(TRADER / "plan.json")
@@ -1176,8 +1176,8 @@ def cmd_option_order(a: argparse.Namespace) -> int:
                            "--note", "%s hit: sell the %s %s" % (what, plan["underlying"], a.kind)])
     header("Ticket (trader-broker)")
     run("broker", ["show"] + now_args(a.now))
-    print("\nTo place it on your PAPER account: in Claude, say \"place order 1\". You reply yes, then click"
-          " Allow once. This tool never places orders.")
+    print("\nTo place it on your paper account (paper per your config; Claude checks the Alpaca account first):"
+          " in Claude, say \"place order 1\". You reply yes, then click Allow once. This tool never places orders.")
     return 0
 
 

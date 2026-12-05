@@ -447,11 +447,20 @@ def kind_of(order, rv):
 
 # ---------------------------------------------------------------- rendering
 
+# "paper" is what trader/config.json says, not what the broker reports: Alpaca's MCP server can be set up with
+# live keys or ALPACA_PAPER_TRADE=false. Claude checks the real account with get_account_info before each order
+# (SKILL.md, the entry step 4), so the ticket never claims more than the config.
+PAPER_LABEL = "paper per your config, not verified with the broker"
+
+
+def account_label(cfg):
+    return PAPER_LABEL if cfg.get("paper", True) else "LIVE ACCOUNT, REAL MONEY"
+
+
 def render(order, idx, total, cfg, risk, state, today, locked=()):
     ready, label, rv = status_of(order, risk, state, today, locked)
     broker = str(cfg.get("broker", "alpaca")).lower()
-    paper = cfg.get("paper", True)
-    acct = "PAPER account" if paper else "LIVE ACCOUNT, REAL MONEY"
+    acct = account_label(cfg)
     lines = ["ORDER %d of %d, %s, %s" % (idx, total, acct, "Interactive Brokers" if broker == "ibkr" else "Alpaca")]
     for part in plain_parts(order):
         lines.append("  " + part)
@@ -481,7 +490,7 @@ def ticket_json(order, idx, cfg, risk, state, today, locked=()):
     ready, label, rv = status_of(order, risk, state, today, locked)
     loss, stop = max_loss(order)
     return {"index": idx, "ready": ready, "status": label, "plain": plain(order),
-            "fingerprint": fingerprint(order), "paper": bool(cfg.get("paper", True)),
+            "fingerprint": fingerprint(order), "paper": bool(cfg.get("paper", True)), "paper_verified": False,
             "broker": cfg.get("broker", "alpaca"), "tool": tool_name(order),
             "tool_input": tool_input(order), "why": order.get("why", ""),
             "bracket": is_bracket(order), "max_loss": loss, "stop": stop}

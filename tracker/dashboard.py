@@ -67,7 +67,7 @@ def section_today(now: dt.datetime, cfg: dict) -> str:
              '<li>Flat by <b>%s</b>, no overnight holds</li><li>Reward:risk at least <b>%s</b></li>'
              '<li>Account <b>%s</b>, budget %s</li></ul>'
              % (money(cfg["max_loss_per_trade_usd"]), e(cfg["no_entries_before"]), e(cfg["no_entries_after"]),
-                e(cfg["flat_by"]), e(cfg["min_reward_risk"]), "PAPER" if cfg.get("paper", True) else "LIVE",
+                e(cfg["flat_by"]), e(cfg["min_reward_risk"]), "paper (per config, not verified)" if cfg.get("paper", True) else "LIVE",
                 money(cfg["budget"])))
     return card("Today", body, "trader-risk limits")
 
