@@ -80,12 +80,26 @@
       `<div class="kl-row small"><span>${px(em.low)}</span><span>by ${esc(em.expiry)} (straddle)</span><span>${px(em.high)}</span></div>` +
       (off.length ? `<div class="small">Outside the band: ${off.map((r) => esc(NAMES[r.key]) + " " + px(r.price)).join(" · ")}</div>` : "") + `</div>`;
   }
+  /** One sentence for screen readers (and the card's title): the regime and the nearest levels. */
+  function summary(L) {
+    const n = L.nearest || {}, lv = (L.ladder || []).filter((r) => r.key !== "spot").length;
+    const one = (r) => r ? `${NAMES[r.key]} ${px(r.price)}, ${pct(r.pct)}` : "none";
+    return `${L.symbol} ${px(L.spot)}. ${L.regime ? L.regime + " gamma. " : ""}${lv} levels. Nearest above: ${one(n.above)}. Nearest below: ${one(n.below)}.`;
+  }
+  function lastSession(L) {
+    const f = L.freshness || {};
+    if (f.state !== "stale" || !f.as_of) return "";
+    const day = new Date(f.as_of).toLocaleDateString("en-US", {timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric"});
+    return `<div class="kl-last">Last session · ${esc(day)}</div>`;
+  }
+  const SKELETON = `<div class="kl-skel" aria-busy="true" aria-label="Loading key levels">${"<i></i>".repeat(7)}</div>`;
   function render(body, L) {
     if (!L || L.error) {
-      body.innerHTML = (L ? freshLine(L) : "") + `<p class="small">${esc((L && L.error) || "Levels unavailable.")}</p>`;
+      body.innerHTML = (L && L.freshness ? freshLine(L) : "") +
+        `<div class="kl-err"><span class="small">${esc((L && L.error) || "Levels unavailable.")}</span><button type="button" class="kl-retry">Retry</button></div>`;
       return;
     }
-    body.innerHTML = freshLine(L) + regime(L) + corridor(L) + nearest(L) + ladder(L) + band(L);
+    body.innerHTML = `<p class="kl-sr">${esc(summary(L))}</p>` + lastSession(L) + freshLine(L) + regime(L) + corridor(L) + nearest(L) + ladder(L) + band(L);
   }
 
   function mount(card) {
@@ -97,13 +111,14 @@
     const body = card.querySelector(".kl-body");
     const load = (refresh) => {
       card.querySelectorAll("[data-sym]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.sym === sym)));
-      if (refresh) body.insertAdjacentHTML("afterbegin", `<div class="small">Reading option chains…</div>`);
+      if (refresh || !body.children.length) body.innerHTML = SKELETON;
       fetch(`/api/levels?symbol=${encodeURIComponent(sym)}${refresh ? "&refresh=1" : ""}`)
         .then((r) => r.json()).then((L) => render(body, L))
         .catch(() => render(body, {error: "Couldn't reach the tracker for levels."}));
     };
     card.querySelectorAll("[data-sym]").forEach((b) => b.addEventListener("click", () => { sym = b.dataset.sym; store.set("levelsSym", sym); load(false); }));
     card.querySelector(".kl-refresh").addEventListener("click", () => load(true));
+    body.addEventListener("click", (e) => { if (e.target.closest(".kl-retry")) load(true); });
     load(false);
     setInterval(() => { if (document.visibilityState === "visible") load(false); }, POLL_MS);
   }

@@ -143,6 +143,14 @@ body.v-desk #view-desk,body.v-flow #view-flow,body.v-plays #view-plays{display:f
 .kl-bar.beyond{--c:var(--muted);background:repeating-linear-gradient(90deg,var(--c) 0 5px,transparent 5px 9px)}
 .kl-bar.beyond.call_wall{--c:var(--buy)}.kl-bar.beyond.put_wall{--c:var(--sell)}.kl-bar.beyond.flip{--c:var(--warn)}
 .kl-meta{margin-top:2px}
+.kl-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.kl-last{font-size:11.5px;font-weight:650;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.kl-err{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.kl-retry{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:4px 10px;cursor:pointer;min-height:28px}
+.kl-skel{display:flex;flex-direction:column;gap:8px}.kl-skel i{display:block;height:12px;border-radius:6px;background:var(--soft)}
+.kl-skel i:nth-child(odd){width:70%}
+@media (prefers-reduced-motion:no-preference){.kl-skel i{animation:klpulse 1.2s ease-in-out infinite alternate}}
+@keyframes klpulse{to{opacity:.45}}
 
 /* ---------- steps rail */
 .rail{padding:12px 10px;flex:1}

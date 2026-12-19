@@ -123,6 +123,8 @@
       ${nxt ? `<div class="hd-bar" title="From what you paid to the next sell step"><i style="width:${prog || 0}%"></i></div>
         <div class="hd-next">Next: sell ${nxt.sell_qty || "some"} at <b class="num">${money(nxt.at_px)}</b> (+${nxt.pct}%) · ${prog == null ? "" : prog + "% of the way"}</div>`
         : `<div class="hd-next">All sell steps done: trail the rest under the stop.</div>`}
+      <div class="hd-ms num">${(p.milestones || []).map((m) => `<span class="${m.hit ? "hit" : ""}" title="+${m.pct}% ${m.hit ? "reached" : "not reached"}">${m.hit ? "●" : "○"} +${m.pct}%</span>`).join("")}
+        <span>best ${p.best_pct == null ? "–" : signed(p.best_pct) + "%"}</span><span>in trade ${p.held_min == null ? "–" : mins(p.held_min)}</span></div>
       ${p.pace ? `<div class="hd-pace ${esc(p.pace.tone)}"><b>${esc(p.pace.tag)}</b> ${esc(p.pace.text)}</div>` : ""}
       ${p.realized ? `<div class="hd-next">Banked so far: <b class="num ${p.realized >= 0 ? "up" : "down"}">${money(p.realized)}</b></div>` : ""}
       ${warn}

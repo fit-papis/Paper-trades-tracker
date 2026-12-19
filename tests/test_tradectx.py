@@ -71,8 +71,13 @@ class BadgeTests(unittest.TestCase):
                                TODAY.isoformat(), TODAY)
         self.assertEqual([t["tag"] for t in tags], ["ROOM TIGHT", "STRETCHED", "COUNTER-TREND", "EXP TODAY"])
 
-    def test_nothing_applies(self):
-        self.assertEqual(tradectx.badges("call", 100.0, 100.0, {}, 4.0, {"lean": "calls"}, "2026-12-24", TODAY), [])
+    def test_good_tags_when_inside_and_with_lean(self):
+        tags = tradectx.badges("call", 101.0, 100.0, {}, 4.0, {"lean": "calls", "rule": "r"}, "2026-12-24", TODAY)
+        self.assertEqual([t["tag"] for t in tags], ["INSIDE EM", "WITH LEAN"])
+        self.assertIn("25%", tags[0]["why"])
+
+    def test_nothing_applies_without_data(self):
+        self.assertEqual(tradectx.badges("call", 100.0, None, {}, None, {"lean": None}, "2026-12-24", TODAY), [])
 
 
 class PaceTests(unittest.TestCase):
@@ -102,3 +107,15 @@ class PaceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HeldPlanTests(unittest.TestCase):
+    def test_milestones_best_and_time_in_trade(self):
+        rec = {"id": "a", "symbol": "NVDA", "label": "NVDA 142C", "kind": "call", "entry": 1.00, "qty_left": 8,
+               "qty_start": 8, "sells": [], "high": None, "peak": 1.60, "opened": "2026-12-21T10:05-05:00"}
+        cfg = {"options_take_profit_pct": 30, "options_scale_step_pct": 25, "options_scale_step_share": 0.25}
+        now = dt.datetime(2026, 12, 21, 10, 27, tzinfo=NY)
+        out = held.plan(rec, 1.41, cfg, now, "15:55")
+        self.assertEqual([m["hit"] for m in out["milestones"]], [True, True, False])
+        self.assertEqual([m["pct"] for m in out["milestones"]], [30, 55, 80])
+        self.assertEqual((out["best_pct"], out["held_min"]), (60.0, 22))

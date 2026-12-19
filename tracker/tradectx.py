@@ -53,6 +53,21 @@ def stretched(spot: Optional[float], prev_close: Optional[float], move1d: Option
                 "already be done." % (spot, lo, hi))
 
 
+def inside_band(spot: Optional[float], prev_close: Optional[float], move1d: Optional[float]) -> Optional[dict]:
+    """The stock is still inside its expected 1-day range: room left for the move."""
+    if not spot or not prev_close or not move1d or not prev_close - move1d <= spot <= prev_close + move1d:
+        return None
+    used = abs(spot - prev_close) / move1d * 100
+    return _tag("INSIDE EM", "good", "$%.2f has used %.0f%% of today's expected move ($%.2f)." % (spot, used, move1d))
+
+
+def with_lean(kind: str, lean: dict) -> Optional[dict]:
+    side = (lean or {}).get("lean")
+    if (kind == "call" and side == "calls") or (kind == "put" and side == "puts"):
+        return _tag("WITH LEAN", "good", "Same side as the index lean (%s)." % lean.get("rule", "").rstrip("."))
+    return None
+
+
 def _side(sig: Optional[dict]) -> Optional[str]:
     """up / down / mixed for one index from its signal row; None before the opening range is set."""
     rng, px, vw = (sig or {}).get("range") or {}, (sig or {}).get("price"), (sig or {}).get("vwap")
@@ -99,5 +114,6 @@ def badges(kind: str, spot: Optional[float], prev_close: Optional[float], walls:
            lean: dict, expiry_iso: Optional[str], today: dt.date) -> list[dict]:
     """Every tag that applies, most important first."""
     found = [room_tight(kind, spot, (walls or {}).get("call_wall"), (walls or {}).get("put_wall"), move1d),
-             stretched(spot, prev_close, move1d), counter_trend(kind, lean), exp_today(expiry_iso, today)]
+             stretched(spot, prev_close, move1d) or inside_band(spot, prev_close, move1d),
+             counter_trend(kind, lean) or with_lean(kind, lean), exp_today(expiry_iso, today)]
     return [b for b in found if b]

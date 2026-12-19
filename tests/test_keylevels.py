@@ -1,6 +1,7 @@
 """Key levels: max pain, corridor, flip distance, ladder, expected-move expiry, freshness and the daily store."""
 
 import datetime as dt
+import json
 import sys
 import tempfile
 import unittest
@@ -27,10 +28,12 @@ def leg(strike, oi, iv=0.2, bid=None, ask=None):
 E0, E1, E7 = exp(TODAY), exp(TODAY + dt.timedelta(days=1)), exp(TODAY + dt.timedelta(days=7))
 
 
-def chain(expiry, spot=100.0):
+FIXTURE = json.loads((Path(__file__).resolve().parent / "fixtures" / "index_chain.json").read_text())
+
+
+def chain(expiry, spot=FIXTURE["spot"]):
     return {"expiry": expiry, "expirations": [E0, E1, E7], "quote": {"regularMarketPrice": spot},
-            "calls": [leg(100, 200, bid=1.9, ask=2.1), leg(101, 9000, bid=0.9, ask=1.1), leg(105, 500)],
-            "puts": [leg(100, 150, bid=1.9, ask=2.1), leg(99, 8000, bid=0.4, ask=0.6), leg(95, 600)]}
+            "calls": FIXTURE["calls"], "puts": FIXTURE["puts"]}
 
 
 class MaxPainTests(unittest.TestCase):

@@ -203,7 +203,11 @@
     box.querySelectorAll("canvas.cndl").forEach((cv) => {
       const a = agents[+cv.dataset.i], c = candleBy[a.symbol], pl = plan(a);
       const merged = c ? Candles.merge(c.bars, live ? a.ticks : []) : [];
-      Candles.draw(cv, {bars: Candles.group(merged, tf), sec: tf, live, price: a.price, lines: chartLines(a, pl),
+      const lines = chartLines(a, pl);
+      cv.setAttribute("role", "img");
+      cv.setAttribute("aria-label", `${a.symbol} ${tf / 60}-minute candles${a.price != null ? ", price " + Number(a.price).toFixed(2) : ""}. ` +
+        lines.filter((l) => l.price != null && isFinite(l.price)).map((l) => `${l.label} ${Number(l.price).toFixed(2)}`).join(", ") + ".");
+      Candles.draw(cv, {bars: Candles.group(merged, tf), sec: tf, live, price: a.price, lines,
         band: pl.sellFrom != null && pl.target != null ? {lo: pl.sellFrom, hi: pl.target, color: "--buy"} : null,
         empty: c && c.err ? c.err : "Loading candles…"});
     });

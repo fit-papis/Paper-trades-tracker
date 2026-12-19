@@ -17,7 +17,7 @@
 .oc-warn{background:color-mix(in srgb,var(--warn) 16%,transparent);border:1px solid var(--warn);border-radius:10px;padding:7px 10px;font-size:12.5px}
 .oc-tags{display:flex;flex-wrap:wrap;gap:6px}
 .oc-tag{font-size:11.5px;font-weight:700;letter-spacing:.02em;padding:2px 9px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--muted)}
-.oc-tag.warn{color:var(--warn);border-color:var(--warn)}.oc-tag.info{color:var(--hold);border-color:color-mix(in srgb,var(--hold) 50%,transparent)}
+.oc-tag.warn{color:var(--warn);border-color:var(--warn)}.oc-tag.good{color:var(--buy);border-color:color-mix(in srgb,var(--buy) 55%,transparent)}.oc-tag.info{color:var(--hold);border-color:color-mix(in srgb,var(--hold) 50%,transparent)}
 .oc-pick{display:flex;flex-direction:column;gap:5px}
 .oc-row{display:grid;grid-template-columns:auto 1fr auto;gap:2px 10px;align-items:center;text-align:left;padding:7px 10px;border-radius:10px;background:var(--bg);border:2px solid transparent}
 .oc-row.on{border-color:var(--accent)}.oc-row .k{font-weight:750;font-size:14px}
@@ -135,7 +135,7 @@
       ? `<span class="oc-tag info" title="${esc(d.index_lean.rule)}">Index lean: ${esc(d.index_lean.lean)}${d.index_lean.posture === "sit_aside" ? " · sit aside" : ""}</span>` : "";
     if (!tags.length && !lean) return "";
     return `<div class="oc-tags">${tags.map((t) => `<span class="oc-tag ${esc(t.tone)}" title="${esc(t.why)}">${esc(t.tag)}</span>`).join("")}${lean}</div>` +
-      tags.map((t) => `<div class="tc-note"><b>${esc(t.tag)}</b>: ${esc(t.why)}</div>`).join("");
+      tags.filter((t) => t.tone !== "good").map((t) => `<div class="tc-note"><b>${esc(t.tag)}</b>: ${esc(t.why)}</div>`).join("");
   }
 
   function render(d, sel) {

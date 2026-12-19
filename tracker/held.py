@@ -199,6 +199,10 @@ def plan(rec: dict, mark: Optional[float], cfg: dict, now: dt.datetime, flat_by:
                    hit_stop=mark <= stop_px,
                    progress=None if not nxt else round(max(0.0, min(1.0, (mark - entry) / (nxt["at_px"] - entry))), 2),
                    pace=pace(entry, mark, rec.get("peak"), rec["opened"], now))
+    best = max(rec.get("peak") or entry, mark or entry)
+    out.update(best_pct=round((best / entry - 1) * 100, 1),
+               held_min=max(0, int((now - dt.datetime.fromisoformat(rec["opened"])).total_seconds() // 60)),
+               milestones=[{"pct": step["pct"], "hit": best >= step["at_px"]} for step in ladder[:3]])
     return out
 
 

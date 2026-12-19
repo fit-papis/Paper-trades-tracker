@@ -1,0 +1,14 @@
+{
+  "_note": "Made-up option chain around a $100 price: a call wall at 101, a put wall at 99, an at-the-money straddle of $4.00. Used by test_keylevels.",
+  "spot": 100.0,
+  "calls": [
+    {"strike": 100, "openInterest": 200, "impliedVolatility": 0.2, "bid": 1.9, "ask": 2.1},
+    {"strike": 101, "openInterest": 9000, "impliedVolatility": 0.2, "bid": 0.9, "ask": 1.1},
+    {"strike": 105, "openInterest": 500, "impliedVolatility": 0.2, "bid": null, "ask": null}
+  ],
+  "puts": [
+    {"strike": 100, "openInterest": 150, "impliedVolatility": 0.2, "bid": 1.9, "ask": 2.1},
+    {"strike": 99, "openInterest": 8000, "impliedVolatility": 0.2, "bid": 0.4, "ask": 0.6},
+    {"strike": 95, "openInterest": 600, "impliedVolatility": 0.2, "bid": null, "ask": null}
+  ]
+}
