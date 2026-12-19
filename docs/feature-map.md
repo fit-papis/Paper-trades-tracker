@@ -12,7 +12,7 @@ nothing here places orders. "Free" data is Yahoo's delayed feed unless noted.
 | 5 | Expected-move tag: STRETCHED / INSIDE EM | `tradectx.py` | previous close + 1-day move | Done |
 | 6 | Gamma regime chip, read with the trend/chop chip | extends `liveapi.py`, `deskextra.js` | key levels + `regime.py` | Done (desk strip + per stock) |
 | 7 | Badges: COUNTER-TREND / WITH LEAN, EXP TODAY | `tradectx.py` | SPY/QQQ vs VWAP and opening range | Done. Flow-based badges left out: options flow stays information-only |
-| 8 | Pace notes on the held card: drawdown, air-pocket, press zone, time-stop; milestones, best %, time in trade | extends `held.py`, `deskextra.js` | held option mark (mid) | Done |
+| 8 | Pace notes on the held card: drawdown, air-pocket, press zone, time-stop; milestones, best %, time in trade | extends `held.py`, `deskextra.js` | held option at the bid | Done |
 | 9 | Index lean timeline + reads | new `leanline.py`, `lean.js`; rules in `tradectx.py`; Live Desk card | SPY/QQQ 5-min bars | Done |
 | 10 | Peak milestones per trade (fill-realistic) | extend `journal.py` / `plays.py` math | journal + option marks | Planned |
 | 11 | Results stats with Wilson 95% CI, breakdowns | extend `insights.py`, `results.js` | journal | Planned |
