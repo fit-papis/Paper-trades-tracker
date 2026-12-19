@@ -86,9 +86,7 @@
   function drawCards() {
     WsCards.renderSignals($("signals"), $("sigMeta"), state.live, state.today, drawCards);
     WsCards.renderWatchlist($("watchlist"), $("wlMeta"), state.live, (sym) => {
-      const sel = document.querySelector("#orb .osel");
-      if (sel && [...sel.options].some((o) => o.value === sym)) { sel.value = sym; sel.dispatchEvent(new Event("change")); }
-      else { const b = document.querySelector(`#orb [data-osym="${sym}"]`); if (b) b.click(); }
+      chart.show(sym);
       $("orb").scrollIntoView({behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
     });
     $("heldCard").hidden = !state.held.length;
@@ -122,6 +120,24 @@
   }
   window.addEventListener("hashchange", route);
   route();
+
+  // ---------------------------------------------------------------- command palette
+  const go = (href) => () => { location.href = href; };
+  const PLACES = [["Desk", "#desk", "this page"], ["Results", "#results", "hit rates and trades"], ["Session recap", "#recap", "the day after 4:05 PM"],
+    ["Tracker (old)", "/#tracker", "old screens"], ["Options flow", "/#flow", "old screens"], ["News", "/news", "headlines"], ["Health", "/health", "data feeds"]];
+  const palette = WsPalette.mount({
+    places: () => PLACES.map(([label, href, hint]) => ({label, hint, go: go(href)})),
+    tickers: () => ["SPY", "QQQ", "IWM"].concat((state.live.agents || []).map((a) => a.symbol)),
+    openTicker(sym) {
+      if (location.hash.slice(1) !== "desk" && location.hash) location.hash = "#desk";
+      chart.show(sym);
+      const box = $("orb");
+      box.scrollIntoView({behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+      box.querySelector("svg").focus({preventScroll: true});
+    },
+  });
+  $("palBtn").addEventListener("click", () => palette.open());
+  WsAlerts.mount($("alertsBtn"));
 
   WsCards.wireActions(document.body, () => state, () => { loadHeld(); loadLive(); loadToday(); });
   tick(); setInterval(tick, 1000);

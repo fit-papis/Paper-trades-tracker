@@ -66,12 +66,12 @@
 
   function render(box, d, f) {
     const filt = `<div class="rf">${FILTERS.map(([key, label, opts]) =>
-      `<div class="seg" role="group" aria-label="${label}">${opts.map(([v, t]) => `<button type="button" data-f="${key}" data-v="${v}" aria-pressed="${f[key] === v}">${t}</button>`).join("")}</div>`).join("")}</div>`;
+      `<div class="seg" role="group" aria-label="${label}">${opts.map(([v, t]) => `<button type="button" data-f="${key}" data-v="${v}" aria-pressed="${f[key] === v && !(key === "sessions" && f.day)}">${t}</button>`).join("")}</div>`).join("")}</div>`;
     if (!d) { box.innerHTML = filt + `<section class="card"><span class="skel" style="width:50%"></span></section>`; return; }
     if (d.error) { box.innerHTML = filt + `<section class="card err">${esc(d.error)} <button class="btn" type="button" data-rretry>Retry</button></section>`; return; }
     const s = d.stats;
     if (!s.trades) {
-      box.innerHTML = filt + `<div class="empty"><b>No option trades in this range yet.</b> Results start with the next trade you
+      box.innerHTML = filt + `<div class="empty"><b>${f.day ? "No option trades on " + esc(new Date(f.day + "T12:00:00Z").toLocaleDateString("en-US", {timeZone: "UTC", weekday: "short", month: "short", day: "numeric"})) + "." : "No option trades in this range yet."}</b> Results start with the next trade you
         mark taken on the Desk: from then the tracker records the option's bid once a minute until 4:00 PM, so it can show the peak,
         the low before the peak and which sell steps it reached. Trades added another way show here as "unpriced".</div>`;
       return;
@@ -91,33 +91,44 @@
   }
 
   function mount(box, onOpen) {
-    let f = store.get("resFilters", {sessions: "20", side: "all", scope: "all", grade: "all"}), data = null, token = 0;
+    let refocus = null;   // the filter button that was pressed, so focus stays on it after the redraw
+    let f = {...store.get("resFilters", {sessions: "20", side: "all", scope: "all", grade: "all"}), day: ""}, data = null, token = 0;
+    const keep = ({day, ...rest}) => rest;   // the picked day isn't remembered between visits
+    box.innerHTML = `<div class="rs-strip"></div><div class="rs-body"></div>`;
+    const body = box.querySelector(".rs-body");
+    const strip = WsDays.mount(box.querySelector(".rs-strip"), {name: "Show one session", clearable: true, onPick(d) { f = {...f, day: d || ""}; load(); }});
     async function load() {
       const my = ++token;
-      data = null; render(box, data, f);
+      data = null; render(body, data, f);
       try {
-        const r = await fetch("/api/results-stats?" + new URLSearchParams(f), {cache: "no-store"});
+        const r = await fetch("/api/results-stats?" + new URLSearchParams(f.day ? f : keep(f)), {cache: "no-store"});
         const d = await r.json();
         if (my === token) data = r.ok ? d : {error: d.error || "Results unavailable."};
       } catch (e) { if (my === token) data = {error: "Tracker not responding."}; }
-      if (my === token) render(box, data, f);
+      if (my === token) render(body, data, f);
+      if (my === token && refocus) { const b = body.querySelector(`[data-f="${refocus[0]}"][data-v="${refocus[1]}"]`); if (b) b.focus(); refocus = null; }
     }
     box.addEventListener("click", (e) => {
       const b = e.target.closest("[data-f]");
-      if (b) { f = {...f, [b.dataset.f]: b.dataset.v}; store.set("resFilters", f); load(); return; }
+      if (b) {
+        if (b.dataset.f === "sessions" && f.day) strip.select(null);
+        refocus = [b.dataset.f, b.dataset.v];
+        f = {...f, [b.dataset.f]: b.dataset.v, day: b.dataset.f === "sessions" ? "" : f.day};
+        store.set("resFilters", keep(f)); load(); return;
+      }
       if (e.target.closest("[data-rretry]")) { load(); return; }
       const row = e.target.closest("[data-trade]");
-      if (row) onOpen(row.dataset.trade, row, f);
+      if (row) onOpen(row.dataset.trade, row, f.day ? f : keep(f));
     });
     box.addEventListener("keydown", (e) => {
       const row = e.target.closest("[data-trade]");
-      if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(row.dataset.trade, row, f); }
+      if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(row.dataset.trade, row, f.day ? f : keep(f)); }
     });
     return {load};
   }
 
   const STYLES = `
-.rf{display:flex;flex-wrap:wrap;gap:8px}
+.rf{display:flex;flex-wrap:wrap;gap:8px}.rs-body{display:flex;flex-direction:column;gap:16px}
 .rgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px}
 @media (max-width:900px){.rgrid{grid-template-columns:1fr}}
 .rr{display:grid;grid-template-columns:110px 64px 56px minmax(80px,1fr) 170px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:13.5px}

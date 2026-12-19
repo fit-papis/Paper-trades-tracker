@@ -133,6 +133,16 @@ class GatherTests(unittest.TestCase):
         self.assertEqual(len(ts.pick(rows, fri, grade="A")), 1)
         self.assertEqual(ts.sessions_back(dt.date(2026, 12, 21), 2), {"2026-12-21", "2026-12-18"})
 
+    def test_one_day_filter_and_day_strip(self):
+        rows = self.rows()
+        fri = dt.date(2026, 12, 18)
+        self.assertEqual({r["date"] for r in ts.pick(rows, fri, sessions=1, day="2026-12-17")}, {"2026-12-17"})
+        strip = ts.day_strip(rows, dt.date(2026, 12, 28), n=7)
+        self.assertEqual([d["day"] for d in strip][0], "2026-12-18")          # weekends skipped, oldest first
+        self.assertEqual(strip[-1]["day"], "2026-12-28")
+        self.assertEqual([d["day"] for d in strip if d["closed"]], ["2026-12-25"])
+        self.assertEqual(strip[0]["trades"], sum(1 for r in rows if r["date"] == "2026-12-18"))
+
     def test_time_buckets(self):
         self.assertEqual(ts.time_bucket("10:05"), "10:00–10:30")
         self.assertEqual(ts.time_bucket("15:29"), "15:00–15:30")

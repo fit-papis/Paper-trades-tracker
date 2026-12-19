@@ -97,7 +97,7 @@ class MonitorArgsTests(unittest.TestCase):
                 server.build_args("option_order", {"symbol": "SOFI", **bad})
 
     def test_only_whitelisted_static_files(self):
-        self.assertEqual(set(server.STATIC), {"board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js", "levels.js", "lean.js", "orbchart.js", "wscards.js", "ws.js", "wsutil.js", "wsresults.js", "wsdrawer.js", "wsrecap.js"})
+        self.assertEqual(set(server.STATIC), {"board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js", "levels.js", "lean.js", "orbchart.js", "wscards.js", "ws.js", "wsutil.js", "wsresults.js", "wsdrawer.js", "wsrecap.js", "wspalette.js", "wsdays.js", "wsalerts.js"})
 
 
 class WorkspaceTests(unittest.TestCase):
@@ -119,6 +119,11 @@ class ResultsInputTests(unittest.TestCase):
         self.assertEqual(server.results_page({"grade": "Z"})[0], 400)
         self.assertEqual(server.trade_page({"id": "../../x"})[0], 400)
         self.assertEqual(server.recap_page({"day": "tomorrow"})[0], 400)
+        self.assertEqual(server.results_page({"day": "2026-13-45"})[0], 400)
+        self.assertEqual(server.results_page({"day": "12/18"})[0], 400)
+        self.assertEqual(server.days_page({"end": "<script>"})[0], 400)
+        code, out = server.days_page({"end": "2026-12-18"})
+        self.assertEqual((code, len(out["days"]), out["days"][-1]["day"]), (200, 10, "2026-12-18"))
 
 
 if __name__ == "__main__":

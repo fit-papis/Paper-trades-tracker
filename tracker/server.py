@@ -38,7 +38,7 @@ WORKSPACE_HTML = Path(__file__).resolve().parent / "workspace.html"
 HEALTH_HTML = Path(__file__).resolve().parent / "health.html"
 LIVE = None   # the live watcher (set by serve); the Live Desk reads its snapshot
 PAGES = {"/": APP_HTML, "/news": NEWS_HTML, "/flow": FLOW_HTML, "/desk": DESK_HTML, "/health": HEALTH_HTML, "/workspace": WORKSPACE_HTML}
-STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js", "levels.js", "lean.js", "orbchart.js", "wscards.js", "ws.js", "wsutil.js", "wsresults.js", "wsdrawer.js", "wsrecap.js")}
+STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js", "levels.js", "lean.js", "orbchart.js", "wscards.js", "ws.js", "wsutil.js", "wsresults.js", "wsdrawer.js", "wsrecap.js", "wspalette.js", "wsdays.js", "wsalerts.js")}
 TRACK = APP_ROOT / "track.py"
 PRACTICE_ROOT = APP_ROOT / "practice"
 SEED_FILES = ("config.json", "tracker.json", "focus.json", "watchlist.json", "universe.txt",
@@ -297,7 +297,15 @@ TRADE_ID_RE = re.compile(r"^[A-Za-z0-9_.:+-]{1,80}$")   # journal ids carry date
 
 
 def _choices(q) -> dict:
-    out = {}
+    out = {"day": None}
+    day = q.get("day") or None
+    if day:
+        try:
+            if not DATE_RE.fullmatch(day):
+                raise ValueError
+            out["day"] = dt.date.fromisoformat(day).isoformat()
+        except ValueError:
+            raise BadInput("day must look like 2026-12-18") from None
     for k, allowed in RESULT_CHOICES.items():
         v = q.get(k) or "all"
         if v not in allowed:
@@ -314,7 +322,7 @@ def results_page(q) -> tuple[int, dict]:
         return 400, {"error": str(e)}
     cfg, now = rules(), clock.now_ny()
     rows = tradestats.pick(tradestats.gather(cfg), now.date(), None if f["sessions"] == "all" else int(f["sessions"]),
-                           f["side"], f["scope"], f["grade"])
+                           f["side"], f["scope"], f["grade"], f["day"])
     return 200, {"filters": f, "stats": tradestats.stats(rows, cfg), "basis": "In at what you paid, out at the bid.",
                  "as_of": now.isoformat(timespec="seconds"),
                  "trades": [{**r, "outcome": recap._short(r["outcome"])} for r in reversed(rows)]}
@@ -330,9 +338,37 @@ def trade_page(q) -> tuple[int, dict]:
         return 400, {"error": str(e)}
     cfg, now = rules(), clock.now_ny()
     rows = tradestats.pick(tradestats.gather(cfg), now.date(), None if f["sessions"] == "all" else int(f["sessions"]),
-                           f["side"], f["scope"], f["grade"])
+                           f["side"], f["scope"], f["grade"], f["day"])
     d = tradestats.detail(list(reversed(rows)), pid)
     return (200, d) if d else (404, {"error": "unknown trade"})
+
+
+def alerts_page(q) -> tuple[int, dict]:
+    """Alerts sent on a day (default today), newest first, with delivery and the live feed's state now."""
+    day = q.get("day") or None
+    try:
+        if day and not DATE_RE.fullmatch(day):
+            raise ValueError
+        if day:
+            dt.date.fromisoformat(day)
+    except ValueError:
+        return 400, {"error": "day must look like 2026-12-18"}
+    from tracker import alertlog, livestream
+    stream = health.stream_health(LIVE.status, livestream.market_open(clock.now_ny())) if LIVE else {"level": "off", "line": "Live alerts are off (the app's watcher isn't running)"}
+    return 200, alertlog.page(day, livestream.ALERT_LOG, stream)
+
+
+def days_page(q) -> tuple[int, dict]:
+    """The day strip: the 10 weekdays up to `end` (default today) with your option trade count on each."""
+    end = q.get("end") or None
+    try:
+        if end and not DATE_RE.fullmatch(end):
+            raise ValueError
+        today = clock.now_ny().date()
+        last = min(dt.date.fromisoformat(end), today) if end else today
+    except ValueError:
+        return 400, {"error": "end must look like 2026-12-18"}
+    return 200, {"days": tradestats.day_strip(tradestats.gather(rules()), last), "today": today.isoformat()}
 
 
 def recap_page(q) -> tuple[int, dict]:
@@ -631,6 +667,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(*liveapi.context(q))
             if url.path == "/api/strikes":
                 return self._json(*liveapi.strikes_page(q, rules()))
+            if url.path == "/api/alerts":
+                return self._json(*alerts_page(q))
+            if url.path == "/api/days":
+                return self._json(*days_page(q))
             if url.path == "/api/brief":
                 return self._json(200, liveapi.brief_page(rules()))
             if url.path in ("/api/results-stats", "/api/trade", "/api/recap"):

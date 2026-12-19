@@ -154,11 +154,17 @@
     }
     box.addEventListener("click", (e) => {
       const s = e.target.closest("[data-osym]"), st = e.target.closest("[data-style]");
-      if (s) { sym = s.dataset.osym; sel.value = ""; store.set("orbSym", sym); data = null; cursor = null; paint(); load(); }
+      if (s) show(s.dataset.osym);
       if (st) { style = st.dataset.style; store.set("orbStyle", style); paint(); }
       if (e.target.closest("[data-oretry]")) load();
     });
-    sel.addEventListener("change", () => { if (sel.value) { sym = sel.value; store.set("orbSym", sym); data = null; cursor = null; paint(); load(); } });
+    function show(next) {
+      sym = next; store.set("orbSym", sym); data = null; cursor = null;
+      if (![...sel.options].some((o) => o.value === sym)) sel.value = "";
+      else sel.value = INDEXES.includes(sym) ? "" : sym;
+      paint(); load();
+    }
+    sel.addEventListener("change", () => { if (sel.value) show(sel.value); });
     svg.addEventListener("keydown", (e) => {
       const n = (data && data.candles || []).length;
       if (!n || !["ArrowLeft", "ArrowRight", "Home", "End", "Escape"].includes(e.key)) return;
@@ -182,6 +188,7 @@
     paint(); load();
     setInterval(() => { if (document.visibilityState === "visible") load(); }, (opts && opts.pollMs) || 30000);
     return {
+      show,   // any symbol: /api/orb takes it even when it isn't on the board
       setLean(l) { lean = l; if (data) paint(); },
       setBoard(symbols) {
         const cur = sel.value;

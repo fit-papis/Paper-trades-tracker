@@ -155,9 +155,26 @@ def sessions_back(today: dt.date, n: int) -> set:
     return set(days)
 
 
+STRIP_DAYS = 10
+
+
+def day_strip(rows: list[dict], end: dt.date, n: int = STRIP_DAYS) -> list[dict]:
+    """The n weekdays up to end (oldest first) with your trade count on each; market holidays are marked closed."""
+    count = defaultdict(int)
+    for r in rows:
+        count[r["date"]] += 1
+    days, d = [], end
+    while len(days) < n:
+        if d.weekday() < 5:
+            iso = d.isoformat()
+            days.append({"day": iso, "trades": count.get(iso, 0), "closed": events.closed_all_day(iso)})
+        d -= dt.timedelta(days=1)
+    return days[::-1]
+
+
 def pick(rows: list[dict], today: dt.date, sessions: Optional[int] = None, side: str = "all",
-         scope: str = "all", grade: str = "all") -> list[dict]:
-    keep = sessions_back(today, sessions) if sessions else None
+         scope: str = "all", grade: str = "all", day: Optional[str] = None) -> list[dict]:
+    keep = {day} if day else sessions_back(today, sessions) if sessions else None
     return [r for r in rows
             if (keep is None or r["date"] in keep)
             and (side == "all" or r["side"] == side)

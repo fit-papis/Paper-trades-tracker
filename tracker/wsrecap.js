@@ -1,14 +1,9 @@
-// Session recap view (from 4:05 PM; any past day with ‹ ›): stat tiles, your trades grouped by how far they ran
+// Session recap view (from 4:05 PM; any past day from the day strip): stat tiles, your trades grouped by how far they ran
 // with their path at the bid, the SPY levels price touched, and the index lean for the latest session.
 "use strict";
 (function () {
   const {esc, money, pct, time12, spark, dots} = window.WsUtil;
 
-  function shiftDay(iso, by) {
-    const d = new Date(iso + "T12:00:00Z");
-    do { d.setUTCDate(d.getUTCDate() + by); } while (d.getUTCDay() === 0 || d.getUTCDay() === 6);
-    return d.toISOString().slice(0, 10);
-  }
   const nice = (iso) => new Date(iso + "T12:00:00Z").toLocaleDateString("en-US", {timeZone: "UTC", weekday: "short", month: "short", day: "numeric"});
 
   function render(box, d, latest) {
@@ -16,7 +11,6 @@
     const head = box.querySelector(".rc-day");
     if (d.error) { box.querySelector(".rc-body").innerHTML = `<section class="card err">${esc(d.error)} <button class="btn" type="button" data-cretry>Retry</button></section>`; return; }
     head.textContent = `${nice(d.day)}${d.final ? " · through 4:00 PM ET" : " · session still open"}`;
-    box.querySelector("[data-cday='1']").disabled = d.day >= latest;
     const t = d.tiles, steps = (d.ladder || []).map((r) => r.step);
     const tiles = `<div class="tiles"><div class="card tile"><span>Trades</span><b>${t.trades}</b><small>${t.closed} with sells</small></div>` +
       `<div class="card tile"><span>Won</span><b>${t.wins}/${t.closed}</b><small>trades with a profit on what you sold</small></div>` +
@@ -40,10 +34,10 @@
   }
 
   function mount(box, onOpen) {
-    box.innerHTML = `<div class="chead rc-head"><h2 class="rc-title">Session recap</h2><button class="iconbtn" type="button" data-cday="-1" aria-label="Earlier day">‹</button>` +
-      `<span class="rc-day meta">…</span><button class="iconbtn" type="button" data-cday="1" aria-label="Later day">›</button></div>` +
-      `<div class="rc-body"></div><section class="card rc-lean" id="recapLean" aria-label="Index lean"></section>`;
+    box.innerHTML = `<div class="chead rc-head"><h2 class="rc-title">Session recap</h2><span class="rc-day meta">…</span></div>` +
+      `<div class="rc-strip"></div><div class="rc-body"></div><section class="card rc-lean" id="recapLean" aria-label="Index lean"></section>`;
     let day = null, latest = null, leanOn = false, token = 0;
+    const strip = WsDays.mount(box.querySelector(".rc-strip"), {name: "Pick a session", onPick(d) { if (d) { day = d; load(); } }});
     async function load() {
       const my = ++token;
       render(box, null, latest);
@@ -54,13 +48,11 @@
         if (!r.ok) d = {error: d.error || "Recap unavailable."};
       } catch (e) { d = {error: "Tracker not responding."}; }
       if (my !== token) return;
-      if (!d.error) { day = d.day; latest = latest || d.day; }
+      if (!d.error) { day = d.day; latest = latest || d.day; strip.select(day); }
       render(box, d, latest);
       if (!leanOn && window.LeanLine && !d.error) { LeanLine.mount(box.querySelector("#recapLean")); leanOn = true; }
     }
     box.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-cday]");
-      if (b && day) { day = shiftDay(day, Number(b.dataset.cday)); load(); return; }
       if (e.target.closest("[data-cretry]")) { load(); return; }
       const row = e.target.closest("[data-trade]");
       if (row) onOpen(row.dataset.trade, row);
@@ -73,7 +65,7 @@
   }
 
   const STYLES = `
-.rc-head{gap:8px}.rc-title{margin-right:8px}.rc-head .iconbtn:disabled{opacity:.35;cursor:default}
+.rc-head{gap:8px}.rc-title{margin-right:8px}
 .tbl .rc-band th{font-size:13.5px;color:var(--ink);padding-top:16px;border-bottom:1px solid var(--line)}
 .touch{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
 .touch li{border:1px solid var(--line);border-radius:12px;padding:8px 12px;display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-size:13px;color:var(--muted)}

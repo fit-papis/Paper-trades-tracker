@@ -96,18 +96,21 @@ def play(sound: str, times: int = 1) -> None:
         log.warning("live: sound failed: %r", e)
 
 
-def notify(alert: livealert.Alert) -> None:
+def notify(alert: livealert.Alert) -> bool:
     """A macOS notification. Text goes in as arguments, never into the script, so nothing in it can run.
-    BUY and SELL also play their own sound out loud; the rest use the soft notification sound."""
+    BUY and SELL also play their own sound out loud; the rest use the soft notification sound.
+    True when macOS took the banner (it can still be hidden by Focus or notification settings)."""
     loud = SOUNDS.get(alert.kind) if alert.loud else None
     banner_sound = "" if loud else SOUND_SOFT
+    ok = False
     try:
-        subprocess.run(["osascript"] + NOTIFY_SCRIPT + [alert.title, alert.body, banner_sound],
-                       check=False, timeout=10, capture_output=True)
+        ok = subprocess.run(["osascript"] + NOTIFY_SCRIPT + [alert.title, alert.body, banner_sound],
+                            check=False, timeout=10, capture_output=True).returncode == 0
     except (OSError, subprocess.SubprocessError) as e:
         log.warning("live: notification failed: %r", e)
     if loud:
         play(loud, SOUND_REPEAT)
+    return ok
 
 
 SPOKEN = {"GO": "%s, buy call", "PUTGO": "%s, buy put", "SELL": "%s, sell", "CHASE": "%s, too far, don't chase"}
@@ -123,12 +126,14 @@ def spoken(alert: livealert.Alert, hide: bool = False) -> Optional[str]:
     return line % sym
 
 
-def speak(text: str) -> None:
-    """Say it with the Mac's built-in voice. The text is an argument, never shell input."""
+def speak(text: str) -> bool:
+    """Say it with the Mac's built-in voice. The text is an argument, never shell input. True when the voice started."""
     try:
         subprocess.Popen([SAY, text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
     except OSError as e:
         log.warning("live: speech failed: %r", e)
+        return False
 
 
 def clock_min(hhmm: str) -> int:
@@ -394,11 +399,12 @@ class Watcher:
         tcfg = self._cfg()[1]
         hide, talk = bool(tcfg.get("notify_privacy")), tcfg.get("speak_alerts", True)
         for a in alerts:
-            self._send(private(a) if hide and a.kind != "HEALTH" else a)
+            sent = self._send(private(a) if hide and a.kind != "HEALTH" else a)
             words = spoken(a, hide) if talk else None
-            if words:
-                speak(words)
-            rec = {"date": today, "at": dt.datetime.now(clock.NY).strftime("%H:%M:%S"), **a._asdict()}
+            said = speak(words) if words else None
+            # what happened, for the alerts list: banner True/False (None = not known), spoken None when not spoken
+            rec = {"date": today, "at": dt.datetime.now(clock.NY).strftime("%H:%M:%S"), **a._asdict(),
+                   "banner": sent if isinstance(sent, bool) else None, "spoken": said}
             append_jsonl(ALERT_LOG, rec)
             self._alert_id += 1
             self.alerts.append({**rec, "id": self._alert_id})

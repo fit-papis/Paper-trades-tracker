@@ -30,6 +30,8 @@ button{cursor:pointer}
 .mkt{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--mid);flex:none}.dot.open{background:var(--buy)}.dot.closed{background:var(--mid)}.dot.warn{background:var(--warn)}
 .iconbtn{min-width:44px;min-height:44px;border:1px solid var(--line);background:var(--card);border-radius:12px;display:grid;place-items:center}
+.palbtn{min-height:44px;background:var(--card);display:flex;align-items:center;gap:8px}
+.palbtn kbd{font:11px var(--mono);border:1px solid var(--line);border-radius:6px;padding:1px 5px}
 .toplink{font-size:13px;color:var(--muted);text-decoration:none;border:1px solid var(--line);border-radius:12px;padding:8px 12px}
 
 /* shell */
@@ -90,6 +92,8 @@ body.wide .rail{display:none}
   <span class="brand">Trader Tracker</span>
   <span class="mkt" id="mkt"><i class="dot"></i><span id="mktText">…</span><span class="full" id="clock"></span></span>
   <span class="spacer"></span>
+  <button class="toplink palbtn" id="palBtn" type="button" aria-label="Go to a screen or ticker (⌘K or /)">Go to… <kbd>⌘K</kbd></button>
+  <button class="iconbtn" id="alertsBtn" type="button" aria-label="Alerts today">🔔</button>
   <button class="iconbtn" id="themeBtn" type="button" aria-label="Colours"></button>
   <a class="toplink" href="/">Old screens</a>
 </header>
@@ -139,9 +143,12 @@ body.wide .rail{display:none}
 <script nonce="__NONCE__" src="/static/wscards.js"></script>
 <script nonce="__NONCE__" src="/static/lean.js"></script>
 <script nonce="__NONCE__" src="/static/wsutil.js"></script>
+<script nonce="__NONCE__" src="/static/wsdays.js"></script>
 <script nonce="__NONCE__" src="/static/wsresults.js"></script>
 <script nonce="__NONCE__" src="/static/wsdrawer.js"></script>
 <script nonce="__NONCE__" src="/static/wsrecap.js"></script>
+<script nonce="__NONCE__" src="/static/wspalette.js"></script>
+<script nonce="__NONCE__" src="/static/wsalerts.js"></script>
 <script nonce="__NONCE__" src="/static/ws.js"></script>
 </body>
 </html>
