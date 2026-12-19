@@ -143,6 +143,25 @@ def note_peak(pid: str, mark: float, now: dt.datetime, path=FILE) -> None:
                                        for r in book["open"]]})
 
 
+def set_context(pid: str, ctx: dict, path=FILE) -> None:
+    """Save the market context worked out when the position was added (entryctx.snapshot)."""
+    book = load(path)
+    _find(book, pid)
+    write_json(path, {**book, "open": [{**r, "context": ctx} if r["id"] == pid else r for r in book["open"]]})
+
+
+def find_any(pid: str, path=FILE) -> Optional[tuple[dict, bool]]:
+    """(record, closed?) for an open or closed position, or None."""
+    if not ID_RE.fullmatch(str(pid)):
+        return None
+    book = load(path)
+    for closed, rows in ((False, book["open"]), (True, book["closed"])):
+        for r in rows:
+            if r["id"] == pid:
+                return r, closed
+    return None
+
+
 # Pace notes on the held card (information only; your stop and sell ladder still decide the exits)
 PACE_DRAWDOWN_PCT = -10.0       # Drawdown watch: at or below this
 PACE_AIR_PEAK_PCT = 20.0        # Air-pocket watch: was up this much ...
@@ -214,7 +233,7 @@ def _minutes_left(now: dt.datetime, flat_by: str) -> int:
 DEFAULT_STOP_PCT = 15.0   # options_stop_loss_pct when your rules don't set it (as in plan())
 
 
-def as_trade(rec: dict, stop_pct: float = DEFAULT_STOP_PCT) -> dict:
+def as_trade(rec: dict, stop_pct: float = DEFAULT_STOP_PCT, outcome: Optional[dict] = None) -> dict:
     """A closed position as a journal trade: average sell price, option P&L x100, the reason and the grade.
     The stop is your options_stop_loss_pct off what you paid, so R-multiples match your rules."""
     sold = sum(x["qty"] for x in rec["sells"])
@@ -223,12 +242,16 @@ def as_trade(rec: dict, stop_pct: float = DEFAULT_STOP_PCT) -> dict:
             "qty": sold, "entry": rec["entry"], "entry_time": rec["opened"][11:16], "exit": avg,
             "exit_time": rec["sells"][-1]["at"][11:16], "stop": round(rec["entry"] * (1 - float(stop_pct) / 100), 2), "trigger": None,
             "note": rec.get("why") or "", "why": rec.get("why") or "", "grade": rec.get("grade"),
-            "setup": None, "kind": "option", "side": rec["kind"], "contract": rec["contract"]}
+            "setup": None, "kind": "option", "side": rec["kind"], "contract": rec["contract"],
+            "label": rec.get("label"), "expiry": rec.get("expiry"), "qty_start": rec.get("qty_start"),
+            "sells": rec.get("sells") or [], "opened": rec.get("opened"), "context": rec.get("context"),
+            **({"outcome": outcome} if outcome else {})}
 
 
-def to_journal(rec: dict, path=JOURNAL, stop_pct: float = DEFAULT_STOP_PCT) -> dict:
-    """Add (or replace) the closed position's trade in your journal, so limits, cool-down and results see it."""
-    t = as_trade(rec, stop_pct)
+def to_journal(rec: dict, path=JOURNAL, stop_pct: float = DEFAULT_STOP_PCT, outcome: Optional[dict] = None) -> dict:
+    """Add (or replace) the closed position's trade in your journal, so limits, cool-down and results see it.
+    outcome: the peak / low / milestones summary (tradestats.outcome), saved so results outlive the path file."""
+    t = as_trade(rec, stop_pct, outcome)
     trades = [x for x in (read_json(path) or {}).get("trades", []) if x.get("id") != t["id"]] + [t]
     write_json(path, {"trades": sorted(trades, key=lambda x: (x["date"], x.get("entry_time") or ""))})
     return t

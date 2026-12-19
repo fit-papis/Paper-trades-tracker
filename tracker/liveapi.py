@@ -9,7 +9,7 @@ import threading
 import time
 from typing import Optional
 
-from tracker import bars, clock, events, health, held, indicators, insights, optchain, regime, secure
+from tracker import bars, clock, entryctx, events, health, held, indicators, insights, optchain, regime, secure, tradepath
 from tracker.skills import TRADER, read_json
 
 log = logging.getLogger("liveapi")
@@ -259,6 +259,7 @@ def held_page(cfg: dict) -> dict:
         if mark:
             held.note_high(rec["id"], mark)
             held.note_peak(rec["id"], mark, now)
+            tradepath.add_point(rec["id"], now.timestamp(), mark)
             rec = next((r for r in held.load()["open"] if r["id"] == rec["id"]), rec)
         out.append(held.plan(rec, mark, cfg, now, flat))
     return {"held": out, "flat_by": flat}
@@ -270,6 +271,7 @@ def held_change(body: dict, cfg: Optional[dict] = None) -> dict:
     if op == "add":
         rec = held.add(body, now)
         secure.audit("held add", {"contract": rec["contract"], "qty": rec["qty_start"], "price": rec["entry"]})
+        _save_context(rec, cfg or {}, now)
         return {"ok": True, "id": rec["id"]}
     if op == "sell":
         rec = held.sell(str(body.get("id")), body.get("qty"), body.get("price"), now, grade=body.get("grade"))
@@ -283,6 +285,30 @@ def held_change(body: dict, cfg: Optional[dict] = None) -> dict:
         secure.audit("held remove", {"id": body.get("id")})
         return {"ok": True}
     raise ValueError("unknown change")
+
+
+def _save_context(rec: dict, cfg: dict, now) -> None:
+    """The entry snapshot and the first path point (the trade is already saved; this only adds to it)."""
+    try:
+        held.set_context(rec["id"], entryctx.snapshot(rec, cfg, now))
+    except Exception as e:  # noqa: BLE001 - never lose the trade over its context
+        log.warning("held: context for %s: %r", rec["contract"], e)
+    mark = _mark(rec)
+    if mark:
+        tradepath.add_point(rec["id"], now.timestamp(), mark)
+
+
+def record_paths(now) -> int:
+    """One bid a minute for each open position, and for ones closed today until 4:00 PM. Returns points saved."""
+    book, saved = held.load(), 0
+    for closed, rows in ((False, book["open"]), (True, book["closed"])):
+        for rec in rows:
+            if not tradepath.recording(rec, now, closed):
+                continue
+            mark = _mark(rec)
+            if mark and tradepath.add_point(rec["id"], now.timestamp(), mark):
+                saved += 1
+    return saved
 
 
 # ---------------------------------------------------------------- skips

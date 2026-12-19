@@ -225,6 +225,7 @@ class Watcher:
         self.summary_day: Optional[str] = None
         self.selftest_day: Optional[str] = None
         self.stale_alarmed = False      # sent the "no live prices" notification; waiting for prices to return
+        self.path_minute: Optional[int] = None   # last minute the held options' prices were recorded
 
     def morning_summary(self, now: dt.datetime) -> None:
         """Once a weekday between 9:00 and the open: which board stocks gap the most."""
@@ -334,8 +335,21 @@ class Watcher:
         self.status = {**self.status, "last_tick": tick["epoch_s"]}
         self._fire(alerts + put_alerts, today)
 
+    def record_paths(self, now: dt.datetime) -> None:
+        """Once a minute: the bid of each option you hold (and ones sold today) for your results."""
+        minute = int(now.timestamp() // 60)
+        if self.path_minute == minute:
+            return
+        self.path_minute = minute
+        from tracker import liveapi   # here, not at the top: liveapi reads this module too
+        try:
+            liveapi.record_paths(now)
+        except Exception as e:  # noqa: BLE001 - recording must never stop the live alerts
+            log.warning("live: trade paths: %r", e)
+
     def tick_clock(self, window_open: bool, today: str) -> None:
         now = clock.now_ny()
+        self.record_paths(now)
         flat = clock_min(events.flat_by(today, self._cfg()[0].get("flat_by", "15:55")))
         self.check_health()
         for sym, ex in self.exits.items():
