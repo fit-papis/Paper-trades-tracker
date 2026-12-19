@@ -38,7 +38,7 @@ WORKSPACE_HTML = Path(__file__).resolve().parent / "workspace.html"
 HEALTH_HTML = Path(__file__).resolve().parent / "health.html"
 LIVE = None   # the live watcher (set by serve); the Live Desk reads its snapshot
 PAGES = {"/": APP_HTML, "/news": NEWS_HTML, "/flow": FLOW_HTML, "/desk": DESK_HTML, "/health": HEALTH_HTML, "/workspace": WORKSPACE_HTML}
-STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js", "levels.js", "lean.js", "orbchart.js", "wscards.js", "ws.js", "wsutil.js", "wsresults.js", "wsdrawer.js", "wsrecap.js", "wspalette.js", "wsdays.js", "wsalerts.js", "wsbrief.js", "wsadd.js")}
+STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js", "levels.js", "lean.js", "orbchart.js", "wscards.js", "ws.js", "wsutil.js", "wsresults.js", "wsdrawer.js", "wsrecap.js", "wspalette.js", "wsdays.js", "wsalerts.js", "wsbrief.js", "wsadd.js", "wsjournal.js")}
 TRACK = APP_ROOT / "track.py"
 PRACTICE_ROOT = APP_ROOT / "practice"
 SEED_FILES = ("config.json", "tracker.json", "focus.json", "watchlist.json", "universe.txt",
@@ -387,6 +387,23 @@ def trade_add_change(path: str, body: dict) -> tuple[int, dict]:
         return 400, {"error": str(e)}
 
 
+def journal_page() -> tuple[int, dict]:
+    from tracker import held, journalview
+    return 200, journalview.page(held.JOURNAL, rules())
+
+
+def trade_remove_change(body: dict) -> tuple[int, dict]:
+    """Take a trade you added by hand (or from a CSV) out of your journal."""
+    from tracker import held, journalview
+    tid = body.get("id")
+    if not isinstance(tid, str) or not TRADE_ID_RE.fullmatch(tid):
+        return 400, {"error": "unknown trade"}
+    try:
+        return 200, journalview.remove(tid, held.JOURNAL)
+    except ValueError as e:
+        return 400, {"error": str(e)}
+
+
 def days_page(q) -> tuple[int, dict]:
     """The day strip: the 10 weekdays up to `end` (default today) with your option trade count on each."""
     end = q.get("end") or None
@@ -703,6 +720,8 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/trade-template":
                 from tracker import tradeadd
                 return self._json(200, {"columns": tradeadd.COLUMNS, "csv": tradeadd.TEMPLATE, "max_rows": tradeadd.MAX_ROWS})
+            if url.path == "/api/journal":
+                return self._json(*journal_page())
             if url.path == "/api/days":
                 return self._json(*days_page(q))
             if url.path == "/api/brief":
@@ -797,6 +816,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(400 if "error" in data else 200, data)
             if self.path in ("/api/trade-add", "/api/trade-import"):
                 return self._json(*trade_add_change(self.path, body))
+            if self.path == "/api/trade-remove":
+                return self._json(*trade_remove_change(body))
             if self.path == "/api/flow":
                 return self._json(200, flow_change(body))
             if self.path == "/api/plays":

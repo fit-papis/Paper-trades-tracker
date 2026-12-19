@@ -107,8 +107,8 @@
   // ---------------------------------------------------------------- views: Desk / Results / Session recap
   const drawer = WsDrawer.create();
   const open = (id, from, filters) => drawer.open(id, from, filters);
-  const views = {results: WsResults.mount($("view-results"), open), recap: WsRecap.mount($("view-recap"), open), brief: WsBrief.mount($("view-brief"))};
-  const NAMES = {desk: "Desk", results: "Results", recap: "Session recap", brief: "Morning brief"};
+  const views = {results: WsResults.mount($("view-results"), open), recap: WsRecap.mount($("view-recap"), open), brief: WsBrief.mount($("view-brief")), journal: WsJournal.mount($("view-journal"), open)};
+  const NAMES = {desk: "Desk", results: "Results", journal: "Journal", recap: "Session recap", brief: "Morning brief"};
   const loaded = {};
   function route() {
     const name = Object.keys(NAMES).includes(location.hash.slice(1)) ? location.hash.slice(1) : "desk";
@@ -130,7 +130,7 @@
 
   // ---------------------------------------------------------------- command palette
   const go = (href) => () => { location.href = href; };
-  const PLACES = [["Desk", "#desk", "this page"], ["Results", "#results", "hit rates and trades"], ["Session recap", "#recap", "the day after 4:05 PM"], ["Morning brief", "#brief", "before the open"],
+  const PLACES = [["Desk", "#desk", "this page"], ["Results", "#results", "hit rates and trades"], ["Journal", "#journal", "every trade, newest first"], ["Session recap", "#recap", "the day after 4:05 PM"], ["Morning brief", "#brief", "before the open"],
     ["Tracker (old)", "/#tracker", "old screens"], ["Options flow", "/#flow", "old screens"], ["News", "/news", "headlines"], ["Health", "/health", "data feeds"]];
   const palette = WsPalette.mount({
     places: () => PLACES.map(([label, href, hint]) => ({label, hint, go: go(href)}))

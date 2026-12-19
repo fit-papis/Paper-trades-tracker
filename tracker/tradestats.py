@@ -112,7 +112,39 @@ def gather(cfg: dict, load_journal: Callable = None, load_held: Callable = held.
     for r in load_held()["open"]:
         path = load_path(r["id"])
         rows.append({**_row(r, r["id"], "open"), "outcome": outcome(r, path, cfg), "pnl": pnl(r)})
-    return fold(sorted(rows, key=lambda x: x["opened"]))
+    return number(fold(sorted(rows, key=lambda x: x["opened"])))
+
+
+def number(rows: list[dict]) -> list[dict]:
+    """Each trade's place in its day (1st, 2nd, ...), counted before any filter, oldest first in."""
+    seen: dict = defaultdict(int)
+    out = []
+    for r in rows:
+        seen[r["date"]] += 1
+        out.append({**r, "nth": seen[r["date"]]})
+    return out
+
+
+def nth_label(n: Optional[int]) -> str:
+    return "trade 3+ of the day" if (n or 0) >= 3 else "trade %d of the day" % (n or 1)
+
+
+def money(rows: list[dict]) -> dict:
+    """Running P&L on closed trades, oldest first: the biggest drop from a high (and the day it bottomed) and
+    losing trades in a row. Open positions are left out (a partial sell isn't a result yet); repeats count."""
+    peak = total = 0.0
+    worst, low_on, run, most = 0.0, None, 0, 0
+    for r in rows:
+        if r["status"] != "closed" or r["pnl"] is None:
+            continue
+        total += r["pnl"]
+        peak = max(peak, total)
+        if total - peak < worst:
+            worst, low_on = total - peak, r["date"]
+        run = run + 1 if r["pnl"] < 0 else 0
+        most = max(most, run)
+    return {"running": round(total, 2), "max_drop": round(worst, 2), "drop_low_on": low_on,
+            "below_high": round(total - peak, 2), "losses_now": run, "losses_most": most}
 
 
 def _row(t: dict, pid: Optional[str], status: str) -> dict:
@@ -224,7 +256,8 @@ def stats(rows: list[dict], cfg: dict) -> dict:
             mix[band(r["outcome"], steps)] += 1
     groups = {"by_time": lambda r: time_bucket(r["entry_time"]), "by_side": lambda r: r["side"] or "not marked",
               "by_ticker": lambda r: r["symbol"], "by_grade": lambda r: "grade " + r["grade"] if r["grade"] else "not graded",
-              "by_scope": lambda r: "index" if r["symbol"] in INDEXES else "single names"}
+              "by_scope": lambda r: "index" if r["symbol"] in INDEXES else "single names",
+              "by_number": lambda r: nth_label(r.get("nth"))}
     out = {}
     for name, key in groups.items():
         g = defaultdict(list)
@@ -242,7 +275,7 @@ def stats(rows: list[dict], cfg: dict) -> dict:
             "stop_cut_winner": sum(1 for x in o if x["stop_cut_winner"]),
             "median_to_peak_min": _median([x["to_peak_min"] for x in o if x["peak_pct"] > 0]),
             "median_ratio": _median([x["ratio"] for x in o]),
-            "overall": _slice(rows, steps), **out}
+            "overall": _slice(rows, steps), "money": money(rows), **out}
 
 
 # ---------------------------------------------------------------- one trade in detail

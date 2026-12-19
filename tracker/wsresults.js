@@ -11,7 +11,7 @@
     ["grade", "Grade", [["all", "All"], ["A", "A"], ["B", "B"], ["C", "C"]]],
   ];
   const BREAKDOWNS = [["by_time", "Time of day (entry, ET)"], ["by_side", "Side"], ["by_scope", "Index or single name"],
-    ["by_ticker", "Ticker"], ["by_grade", "Grade (how well you followed the plan)"]];
+    ["by_ticker", "Ticker"], ["by_number", "Trade number of the day"], ["by_grade", "Grade (how well you followed the plan)"]];
   const MIX_COLOR = {stopped: "var(--sell)", unpriced: "var(--line)"};
   const store = {
     get(k, d) { try { const v = localStorage.getItem("tt-" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -64,6 +64,19 @@
       }).join("") + `</tbody></table></div></section>`;
   }
 
+  /** Running P&L, biggest drop from a high and losing streaks: closed trades in this view, oldest first. */
+  function moneyTiles(m) {
+    if (!m) return "";
+    const tone = (v) => v > 0 ? "up" : v < 0 ? "down" : "";
+    const day = m.drop_low_on ? new Date(m.drop_low_on + "T12:00:00Z").toLocaleDateString("en-US", {timeZone: "UTC", month: "short", day: "numeric"}) : "";
+    return `<div class="tiles" aria-label="Running P&amp;L for the trades in this view">` +
+
+      `<div class="card tile"><span>Biggest drop from a high</span><b class="${tone(m.max_drop)}">${money(m.max_drop)}</b><small>${day ? "running P&amp;L bottomed " + esc(day) : "no drop yet in this view"}</small></div>` +
+      `<div class="card tile"><span>Below your high now</span><b class="${tone(m.below_high)}">${money(m.below_high)}</b><small>${m.below_high < 0 ? "still climbing back" : "at your high"}</small></div>` +
+      `<div class="card tile"><span>Losses in a row now</span><b class="${m.losses_now >= 2 ? "down" : ""}">${m.losses_now}</b><small>closed trades, newest back</small></div>` +
+      `<div class="card tile"><span>Longest losing run</span><b>${m.losses_most}</b><small>in this view</small></div></div>`;
+  }
+
   function render(box, d, f) {
     const filt = `<div class="rf">${FILTERS.map(([key, label, opts]) =>
       `<div class="seg" role="group" aria-label="${label}">${opts.map(([v, t]) => `<button type="button" data-f="${key}" data-v="${v}" aria-pressed="${f[key] === v && !(key === "sessions" && f.day)}">${t}</button>`).join("")}</div>`).join("")}` +
@@ -88,7 +101,7 @@
       `<div class="card tile"><span>Median time to peak</span><b>${s.median_to_peak_min == null ? "–" : s.median_to_peak_min + " min"}</b><small>priced trades that went up</small></div>` +
       `<div class="card tile"><span>Median peak ÷ dip</span><b>${s.median_ratio == null ? "–" : s.median_ratio + "×"}</b><small>gain to the peak over the dip before it</small></div>` +
       `<div class="card tile"><span>P&amp;L</span><b class="${s.overall.pnl > 0 ? "up" : s.overall.pnl < 0 ? "down" : ""}">${money(s.overall.pnl)}</b><small>${s.overall.wins} won of ${s.overall.closed} with sells</small></div></div>` +
-      tradeRows(d.trades, s.steps) + BREAKDOWNS.map(([k, t]) => breakdown(s[k], t)).join("");
+      moneyTiles(s.money) + tradeRows(d.trades, s.steps) + BREAKDOWNS.map(([k, t]) => breakdown(s[k], t)).join("");
   }
 
   function mount(box, onOpen) {

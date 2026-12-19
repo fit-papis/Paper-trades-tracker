@@ -160,3 +160,29 @@ class GatherTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MoneyTests(unittest.TestCase):
+    def row(self, day, pnl, status="closed", t="10:00"):
+        return {"date": day, "opened": "%sT%s" % (day, t), "pnl": pnl, "status": status}
+
+    def test_drop_streaks_and_open_left_out(self):
+        rows = [self.row("2026-12-14", 100), self.row("2026-12-15", -40), self.row("2026-12-15", -80, t="11:00"),
+                self.row("2026-12-16", 50), self.row("2026-12-17", -10), self.row("2026-12-18", 300, status="open"),
+                self.row("2026-12-18", None)]
+        m = ts.money(rows)
+        self.assertEqual(m["running"], 20)
+        self.assertEqual((m["max_drop"], m["drop_low_on"]), (-120, "2026-12-15"))
+        self.assertEqual(m["below_high"], -80)
+        self.assertEqual((m["losses_now"], m["losses_most"]), (1, 2))
+
+    def test_empty(self):
+        self.assertEqual(ts.money([]), {"running": 0, "max_drop": 0, "drop_low_on": None, "below_high": 0,
+                                        "losses_now": 0, "losses_most": 0})
+
+    def test_trade_number_counted_per_day_before_filters(self):
+        rows = ts.number([{"date": "2026-12-17"}, {"date": "2026-12-18"}, {"date": "2026-12-18"},
+                          {"date": "2026-12-18"}, {"date": "2026-12-18"}])
+        self.assertEqual([r["nth"] for r in rows], [1, 1, 2, 3, 4])
+        self.assertEqual([ts.nth_label(r["nth"]) for r in rows[1:]],
+                         ["trade 1 of the day", "trade 2 of the day", "trade 3+ of the day", "trade 3+ of the day"])
