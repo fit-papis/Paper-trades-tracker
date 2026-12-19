@@ -192,7 +192,7 @@
   }
 
   const CSS = `
-.osel{min-height:40px;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:0 10px}
+.osel{min-height:44px;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:0 10px}
 .ochart{width:100%;height:auto;display:block;border-radius:12px}
 .ochart .grid{stroke:var(--line);stroke-width:1}
 .ochart .or-band{fill:color-mix(in srgb,var(--accent) 9%,transparent)}

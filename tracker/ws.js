@@ -77,15 +77,14 @@
     const v = c && c.vix;
     out.push(v ? `<span class="pill ${v.mood === "nervous" || v.mood === "fear" ? "warn" : ""}">VIX ${Number(v.value).toFixed(2)} · ${esc(v.mood)}</span>` : `<span class="pill">VIX unavailable</span>`);
     $("regime").innerHTML = out.join("");
-    $("regAsOf").textContent = state.ctxAt ? "as of " + new Date(state.ctxAt).toLocaleTimeString("en-US", {timeZone: "America/New_York", hour: "numeric", minute: "2-digit"}) + " ET" : "";
+    $("regAsOf").textContent = state.ctxAt ? "checked " + new Date(state.ctxAt).toLocaleTimeString("en-US", {timeZone: "America/New_York", hour: "numeric", minute: "2-digit"}) + " ET" : "";
   }
 
   // ---------------------------------------------------------------- feeds
   const chart = OrbChart.mount($("orb"));
   if (window.KeyLevels) KeyLevels.mount($("levelsCard"));
-  const locked = () => !!(state.today && state.today.lock && state.today.lock.locked);
   function drawCards() {
-    WsCards.renderSignals($("signals"), $("sigMeta"), state.live, locked(), drawCards);
+    WsCards.renderSignals($("signals"), $("sigMeta"), state.live, state.today, drawCards);
     WsCards.renderWatchlist($("watchlist"), $("wlMeta"), state.live, (sym) => {
       const sel = document.querySelector("#orb .osel");
       if (sel && [...sel.options].some((o) => o.value === sym)) { sel.value = sym; sel.dispatchEvent(new Event("change")); }

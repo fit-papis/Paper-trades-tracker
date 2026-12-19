@@ -10,7 +10,20 @@
   const px = (v) => v == null ? "–" : Number(v).toFixed(2);
   const signed = (v, d = 1) => v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(d);
   const mins = (n) => n >= 60 ? Math.floor(n / 60) + "h " + (n % 60) + "m" : n + "m";
-  const ACTIVE = {BUY: "call", CHASE: "call", CROSSING: "call", "BUY PUT": "put", BREAKING: "put"};
+  // Same reading as the old Live Desk: the put side lives in put_state. Only BUY / BUY PUT can be marked taken;
+  // CHASE is past the chase limit (skip it); CROSSING / BREAKING haven't closed the bar yet, so they stay listed.
+  const CARD = {BUY: "call", "BUY PUT": "put", CHASE: "call"};
+  function shown(a) {
+    if (a.put_state === "BUY PUT") return "BUY PUT";
+    if (a.state === "BUY" || a.state === "CHASE") return a.state;
+    if (a.put_state === "BREAKING") return "BREAKING";
+    return a.state;
+  }
+  function watchNote(a, st) {
+    if (st === "CROSSING") return `over ${px(a.level)} right now: calls only on the 5-min close`;
+    if (st === "BREAKING") return `under ${px(a.put_level)} right now: puts only on the 5-min close`;
+    return (a.level != null ? `call over ${px(a.level)}` : "range building") + (a.put_level != null ? ` · put under ${px(a.put_level)}` : "");
+  }
   const opts = {};   // symbol -> {at, data}
 
   async function post(path, body) {
@@ -62,8 +75,8 @@
     const lean = o.index_lean && o.index_lean.lean ? [{tag: "Lean: " + o.index_lean.lean + (o.index_lean.weight === "half" ? " (half)" : ""), tone: "info", why: o.index_lean.rule}] : [];
     return (o.badges || []).concat(lean).map((t) => `<span class="pill ${esc(t.tone)}" title="${esc(t.why)}">${esc(t.tag)}</span>`).join(" ");
   }
-  function signalCard(a, locked, redraw) {
-    const kind = ACTIVE[a.state];
+  function signalCard(a, gate, redraw) {
+    const st = shown(a), kind = CARD[st];
     const c = opts[a.symbol];
     if (!c) loadOpts(a.symbol, redraw);
     const o = c && c.data && !c.data.error ? c.data[kind] : null;
@@ -74,28 +87,38 @@
     const fits = !!(o && o.contract && qty > 0);
     const why = o && o.contract && !qty ? `${contractLabel(a.symbol, o, kind)} costs ${money(o.cost_each, 0)} a contract: more than your ${money(c.data.limits && c.data.limits.max_order, 0)} a trade.`
       : (o && (o.reasons || [])[0]) || (c && c.data && c.data.error) || "No contract fits your limits.";
-    const contract = !c || c.busy ? `<span class="skel" style="width:60%"></span>`
+    const contract = st === "CHASE" ? `<span class="small">Past the ${money(a.chase_limit)} chase limit. Don't buy it up here.</span>`
+      : !c || c.busy ? `<span class="skel" style="width:60%"></span>`
       : !fits ? `<span class="small">${esc(why)}</span>`
       : `<div class="sc-row"><b>${esc(contractLabel(a.symbol, o, kind))}</b><span>ask ${money(o.ask)}</span><span>${qty || 0} contracts = ${money(o.cost_each != null ? o.cost_each * (qty || 0) : null, 0)}</span>` +
         `<span>max loss ${loss == null ? "–" : money(-loss, 0)}</span></div><div class="sc-tags">${tagPills(o)}</div>`;
     const side = kind === "call" ? "call" : "put";
-    const actions = locked ? `<span class="pill bad">LOCKED · no new trades today</span>`
-      : `<button class="btn primary" type="button" data-take="${esc(a.symbol)}" data-kind="${side}" ${fits ? "" : "disabled"}>Mark as taken</button>` +
+    const canTake = gate.ok && fits && st !== "CHASE";
+    const actions = (gate.ok ? "" : `<span class="pill ${gate.locked ? "bad" : "warn"}">${esc(gate.why)}</span>`) +
+        (st === "CHASE" ? "" : `<button class="btn primary" type="button" data-take="${esc(a.symbol)}" data-kind="${side}" ${canTake ? "" : "disabled"}>Mark as taken</button>`) +
         `<button class="btn" type="button" data-skip="${esc(a.symbol)}" data-kind="${side}" data-price="${a.price}" data-level="${kind === "call" ? a.level : a.put_level}">Skip + reason</button>`;
-    return `<article class="sc ${side}"><div class="sc-head"><b class="sc-sym">${esc(a.symbol)}</b><span class="pill ${side === "call" ? "good" : "bad"}">${esc(a.state)}</span>` +
+    return `<article class="sc ${side}"><div class="sc-head"><b class="sc-sym">${esc(a.symbol)}</b><span class="pill ${st === "CHASE" ? "warn" : side === "call" ? "good" : "bad"}">${esc(st)}</span>` +
       `<span class="small">${esc(trig)}</span></div>${contract}<div class="sc-act">${actions}</div></article>`;
   }
   function watchRow(a) {
-    const call = a.level != null ? `call over ${px(a.level)}` : "range building", put = a.put_level != null ? ` · put under ${px(a.put_level)}` : "";
-    return `<li class="sc-watch"><b>${esc(a.symbol)}</b><span class="small">${esc(a.state)} · ${esc(call + put)}</span><span class="num">${px(a.price)}</span></li>`;
+    const st = shown(a);
+    return `<li class="sc-watch"><b>${esc(a.symbol)}</b><span class="small">${esc(st)} · ${esc(watchNote(a, st))}</span><span class="num">${px(a.price)}</span></li>`;
   }
-  function renderSignals(box, meta, live, locked, redraw) {
+  /** Whether a new trade may be marked now: inside the entry window and not locked. */
+  function entryGate(today) {
+    const t = today || {}, lock = t.lock || {};
+    if (lock.locked) return {ok: false, locked: true, why: "LOCKED · no new trades today"};
+    if (t.window !== "open") return {ok: false, why: t.window ? "Outside your entry window" : "Entry window unknown"};
+    return {ok: true};
+  }
+  function renderSignals(box, meta, live, today, redraw) {
+    const gate = entryGate(today);
     const agents = (live && live.agents) || [];
     if (live && live.error && !agents.length) { box.innerHTML = `<div class="err">${esc(live.error)}</div>`; return; }
     if (!agents.length) { box.innerHTML = `<p class="small">No stocks on the board yet. Run morning prep on the old Tracker screen, or add tickers to your watchlist.</p>`; meta.textContent = ""; return; }
-    const hot = agents.filter((a) => ACTIVE[a.state]), rest = agents.filter((a) => !ACTIVE[a.state] && a.state !== "HOLDING" && a.state !== "SELL");
+    const hot = agents.filter((a) => CARD[shown(a)]), rest = agents.filter((a) => !CARD[shown(a)] && a.state !== "HOLDING" && a.state !== "SELL");
     meta.textContent = `${hot.length} at a trigger · ${rest.length} watching`;
-    box.innerHTML = (hot.length ? hot.map((a) => signalCard(a, locked, redraw)).join("") : `<p class="small">No stock is at a trigger right now.</p>`) +
+    box.innerHTML = (hot.length ? hot.map((a) => signalCard(a, gate, redraw)).join("") : `<p class="small">No stock is at a trigger right now.</p>`) +
       (rest.length ? `<ul class="sc-list">${rest.map(watchRow).join("")}</ul>` : "");
   }
 
@@ -130,7 +153,7 @@
     if (!rows.length) { ul.innerHTML = `<li class="small">Nothing on the board yet.</li>`; return; }
     ul.innerHTML = rows.map((a) => {
       const chg = a.prev_close ? (a.price / a.prev_close - 1) * 100 : null;
-      return `<li><button type="button" data-pick="${esc(a.symbol)}">${esc(a.symbol)}</button><span>${px(a.price)}</span>` +
+      return `<li><button type="button" class="wl-pick" data-pick="${esc(a.symbol)}">${esc(a.symbol)}</button><span>${px(a.price)}</span>` +
         `<span class="${chg == null ? "" : chg >= 0 ? "up" : "down"}">${chg == null ? "–" : signed(chg, 2) + "%"}</span></li>`;
     }).join("");
     ul.onclick = (e) => { const b = e.target.closest("[data-pick]"); if (b) onPick(b.dataset.pick); };
