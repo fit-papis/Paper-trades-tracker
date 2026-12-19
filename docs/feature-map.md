@@ -14,9 +14,9 @@ nothing here places orders. "Free" data is Yahoo's delayed feed unless noted.
 | 7 | Badges: COUNTER-TREND / WITH LEAN, EXP TODAY | `tradectx.py` | SPY/QQQ vs VWAP and opening range | Done. Flow-based badges left out: options flow stays information-only |
 | 8 | Pace notes on the held card: drawdown, air-pocket, press zone, time-stop; milestones, best %, time in trade | extends `held.py`, `deskextra.js` | held option at the bid | Done |
 | 9 | Index lean timeline + reads | new `leanline.py`, `lean.js`; rules in `tradectx.py`; Live Desk card | SPY/QQQ 5-min bars | Done |
-| 10 | Peak milestones per trade (fill-realistic) | extend `journal.py` / `plays.py` math | journal + option marks | Planned |
-| 11 | Results stats with Wilson 95% CI, breakdowns | extend `insights.py`, `results.js` | journal | Planned |
-| 12 | Session recap at 4:05 | new card | journal + bars | Planned |
+| 10 | Peak milestones per trade (fill-realistic) | extend `journal.py` / `plays.py` math | held-option bid path (recorded from now on) | Done: `tradepath.py`, `entryctx.py`, `tradestats.py` |
+| 11 | Results stats with Wilson 95% CI, breakdowns | extend `insights.py`, `results.js` | journal + paths | Done: Results view, Wilson ranges, breakdowns, stop-cut-a-winner |
+| 12 | Session recap at 4:05 | `recap.py`, `wsrecap.js` | journal + paths + SPY bars | Done (any past day too) |
 | 13 | Command palette (Cmd-K, /) | new script on both pages | none | Planned |
 | 14 | Day strip for past sessions | Results / journal / recap | journal | Planned |
 | 15 | Alerts drawer | extends live alerts log `trader/live_alerts.jsonl` | local log | Planned |

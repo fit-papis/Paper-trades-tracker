@@ -1,0 +1,53 @@
+// Small helpers shared by the workspace's Results, trade drawer and Recap views.
+"use strict";
+(function () {
+  const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+  const money = (v, d = 0) => v == null || !isFinite(v) ? "–" : (v < 0 ? "−$" : "$") + Math.abs(v).toFixed(d);
+  const px = (v) => v == null ? "–" : "$" + Number(v).toFixed(2);
+  const pct = (v, d = 0) => v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(d) + "%";
+  const time12 = (hhmm) => {
+    if (!hhmm) return "–";
+    const [h, m] = hhmm.split(":").map(Number);
+    return `${h > 12 ? h - 12 : h}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
+  };
+
+  /** The option's path at the bid as a small line: green above the entry, red below, dotted entry line, peak dot. */
+  function spark(values, entry, w = 120, h = 28) {
+    if (!values || values.length < 2 || !entry) return `<span class="small">no path</span>`;
+    const lo = Math.min(entry, ...values), hi = Math.max(entry, ...values), span = hi - lo || 1;
+    const X = (k) => (k / (values.length - 1) * (w - 4) + 2).toFixed(1), Y = (v) => (h - 3 - (v - lo) / span * (h - 6)).toFixed(1);
+    const pts = values.map((v, k) => `${X(k)},${Y(v)}`).join(" ");
+    const top = values.indexOf(Math.max(...values));
+    const up = values[values.length - 1] >= entry;
+    return `<svg class="spk" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true">` +
+      `<line x1="2" x2="${w - 2}" y1="${Y(entry)}" y2="${Y(entry)}" class="spk-e"/>` +
+      `<polyline points="${pts}" class="spk-l ${up ? "up" : "down"}"/>` +
+      `<circle cx="${X(top)}" cy="${Y(values[top])}" r="2.6" class="spk-p"/></svg>`;
+  }
+  /** One dot per sell-ladder step, filled when the trade reached it. */
+  function dots(o, steps) {
+    if (!o) return "";
+    return `<span class="sdots" aria-label="Steps reached: ${o.best_step ? "+" + o.best_step + "%" : "none"}">` +
+      steps.map((s) => `<i class="${o.best_step != null && o.best_step >= s ? "on" : ""}" title="+${s}%"></i>`).join("") + `</span>`;
+  }
+
+  const STYLES = `
+.spk{display:block}.spk-e{stroke:var(--mid);stroke-dasharray:2 3;stroke-width:1}
+.spk-l{fill:none;stroke-width:1.6}.spk-l.up{stroke:var(--buy)}.spk-l.down{stroke:var(--sell)}.spk-p{fill:var(--ink)}
+.sdots{display:inline-flex;gap:3px;vertical-align:middle}.sdots i{width:7px;height:7px;border-radius:50%;border:1.5px solid var(--mid)}
+.sdots i.on{background:var(--buy);border-color:var(--buy)}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{text-align:left;font-weight:600;font-size:12px;color:var(--muted);padding:8px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:8px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+.tbl tr:last-child td{border-bottom:none}.tbl .num{text-align:right;font-variant-numeric:tabular-nums}
+.tbl tbody tr.click{cursor:pointer}.tbl tbody tr.click:hover{background:var(--soft)}
+.tbl tbody tr.click:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.scroller{overflow-x:auto}
+.empty{padding:18px;border:1px dashed var(--line);border-radius:16px;color:var(--muted);font-size:13.5px}
+.empty b{color:var(--ink)}`;
+  const st = document.createElement("style");
+  st.textContent = STYLES;
+  document.head.appendChild(st);
+
+  window.WsUtil = {esc, money, px, pct, time12, spark, dots};
+})();

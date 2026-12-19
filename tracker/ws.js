@@ -106,6 +106,23 @@
     try { state.ctx = await getJSON("/api/desk-context?symbols=SPY"); state.ctxAt = Date.now(); } catch (e) { state.ctx = null; }
     drawRegime();
   }
+  // ---------------------------------------------------------------- views: Desk / Results / Session recap
+  const drawer = WsDrawer.create();
+  const open = (id, from) => drawer.open(id, from);
+  const views = {results: WsResults.mount($("view-results"), open), recap: WsRecap.mount($("view-recap"), open)};
+  const loaded = {};
+  function route() {
+    const name = ["results", "recap"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "desk";
+    ["desk", "results", "recap"].forEach((v) => { $("view-" + v).hidden = v !== name; });
+    document.querySelectorAll("[data-nav]").forEach((a) => a.dataset.nav === name ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+    document.body.classList.toggle("wide", name !== "desk");
+    document.title = "Trader Tracker · " + {desk: "Desk", results: "Results", recap: "Session recap"}[name];
+    drawer.close();
+    if (views[name] && !loaded[name]) { loaded[name] = true; views[name].load(); }
+  }
+  window.addEventListener("hashchange", route);
+  route();
+
   WsCards.wireActions(document.body, () => state, () => { loadHeld(); loadLive(); loadToday(); });
   tick(); setInterval(tick, 1000);
   loadToday(); loadLive(); loadHeld(); loadLean(); loadCtx();

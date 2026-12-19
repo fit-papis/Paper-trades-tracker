@@ -42,9 +42,12 @@ body.collapsed .shell{grid-template-columns:64px minmax(0,1fr) 340px}
 body.collapsed .nav span{display:none}
 .collapse{margin-top:auto;border:none;background:none;color:var(--muted);min-height:44px;text-align:left;padding:0 12px;border-radius:12px}
 .main{padding:20px 24px 40px;display:flex;flex-direction:column;gap:16px;min-width:0}
+.view{display:flex;flex-direction:column;gap:16px;min-width:0}.view[hidden]{display:none}
+body.wide .shell{grid-template-columns:244px minmax(0,1fr)}body.wide.collapsed .shell{grid-template-columns:64px minmax(0,1fr)}
+body.wide .rail{display:none}
 .rail{border-left:1px solid var(--line);padding:20px 16px;display:flex;flex-direction:column;gap:16px;min-width:0}
-@media (max-width:1100px){.shell,body.collapsed .shell{grid-template-columns:64px minmax(0,1fr)}.rail{grid-column:2;border-left:none;padding:0 24px 40px}.nav span{display:none}.collapse{display:none}}
-@media (max-width:760px){.pill{white-space:normal}.shell,body.collapsed .shell{grid-template-columns:1fr}.side{position:fixed;inset:auto 0 0 0;top:auto;height:auto;flex-direction:row;justify-content:space-around;border-right:none;border-top:1px solid var(--line);z-index:30;padding:4px}
+@media (max-width:1100px){.shell,body.collapsed .shell,body.wide .shell,body.wide.collapsed .shell{grid-template-columns:64px minmax(0,1fr)}.rail{grid-column:2;border-left:none;padding:0 24px 40px}.nav span{display:none}.collapse{display:none}}
+@media (max-width:760px){.pill{white-space:normal}.shell,body.collapsed .shell,body.wide .shell,body.wide.collapsed .shell{grid-template-columns:1fr}.side{position:fixed;inset:auto 0 0 0;top:auto;height:auto;flex-direction:row;justify-content:space-around;border-right:none;border-top:1px solid var(--line);z-index:30;padding:4px}
   .rail{grid-column:1}.main{padding:14px 14px 90px}.top{padding:0 12px;gap:8px}.mkt .full{display:none}}
 
 /* cards */
@@ -92,14 +95,17 @@ body.collapsed .nav span{display:none}
 </header>
 <div class="shell">
   <nav class="side" aria-label="Main">
-    <a class="nav" href="/workspace" aria-current="page"><i aria-hidden="true">▣</i><span>Desk</span></a>
-    <a class="nav" href="/#tracker"><i aria-hidden="true">☰</i><span>Tracker &amp; results</span></a>
+    <a class="nav" href="#desk" data-nav="desk"><i aria-hidden="true">▣</i><span>Desk</span></a>
+    <a class="nav" href="#results" data-nav="results"><i aria-hidden="true">◔</i><span>Results</span></a>
+    <a class="nav" href="#recap" data-nav="recap"><i aria-hidden="true">◷</i><span>Session recap</span></a>
+    <a class="nav" href="/#tracker"><i aria-hidden="true">☰</i><span>Tracker (old)</span></a>
     <a class="nav" href="/#flow"><i aria-hidden="true">≋</i><span>Options flow</span></a>
     <a class="nav" href="/news"><i aria-hidden="true">✎</i><span>News</span></a>
     <a class="nav" href="/health"><i aria-hidden="true">♥</i><span>Health</span></a>
     <button class="collapse" id="collapseBtn" type="button" aria-expanded="true">⇤ <span>Collapse</span></button>
   </nav>
   <main class="main" id="main">
+   <div class="view" id="view-desk">
     <section class="card rails" id="rails" aria-label="Today's guardrails"><span class="skel" style="width:60%"></span></section>
     <div class="window" id="window" role="status">…</div>
     <section class="card" aria-labelledby="regH">
@@ -115,6 +121,9 @@ body.collapsed .nav span{display:none}
       <div class="chead"><h2 id="heldH">Holding</h2><span class="spacer"></span><span class="meta">Priced at the bid</span></div>
       <div id="held"></div>
     </section>
+   </div>
+   <div class="view" id="view-results" hidden></div>
+   <div class="view" id="view-recap" hidden></div>
   </main>
   <aside class="rail" aria-label="Levels and watchlist">
     <section class="card klcard" id="levelsCard" aria-labelledby="klH"></section>
@@ -128,6 +137,11 @@ body.collapsed .nav span{display:none}
 <script nonce="__NONCE__" src="/static/levels.js"></script>
 <script nonce="__NONCE__" src="/static/orbchart.js"></script>
 <script nonce="__NONCE__" src="/static/wscards.js"></script>
+<script nonce="__NONCE__" src="/static/lean.js"></script>
+<script nonce="__NONCE__" src="/static/wsutil.js"></script>
+<script nonce="__NONCE__" src="/static/wsresults.js"></script>
+<script nonce="__NONCE__" src="/static/wsdrawer.js"></script>
+<script nonce="__NONCE__" src="/static/wsrecap.js"></script>
 <script nonce="__NONCE__" src="/static/ws.js"></script>
 </body>
 </html>

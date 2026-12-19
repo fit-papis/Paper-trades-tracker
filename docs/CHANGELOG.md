@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### Results, trade detail and session recap (phase 4)
+- **Recording (starts with your next trade):** from the moment you mark a trade taken on the Desk, the option's bid
+  is saved once a minute until 4:00 PM on the day of your last sell (`trader/trade_paths/`, kept 45 days). The
+  live watcher records all session, so no Desk tab needs to be open. When you mark it taken the server also saves
+  the context: session window, SPY gamma regime, index lean and its rule, the stock's opening range and chase
+  limits, nearest walls, and the cost against your per-trade limit. Anything it can't read is listed as missing.
+- **Per trade, at the bid:** peak, low before the peak, time to peak, which of your sell-ladder steps it reached
+  (+30 / +55 / +80, from your rules), whether the −15% stop came first, and whether the stop cut a winner (it
+  dipped to the stop, then ran past the first step by 4:00 PM). Saved into the journal at the close and again
+  after 4:00 PM, so results outlive the path files.
+- **Results view** (`/workspace#results`): steps reached and stopped, each with k/n and a Wilson 95% range
+  (6/9 → 35.4–87.9%), a small-sample flag under 10 trades, outcome mix, stop-cut-a-winner count, median time to
+  peak, median peak ÷ dip, P&L, the trade list with each path, and breakdowns by 30-minute entry bucket, side,
+  index vs single name, ticker and grade. Filters: today / 5 / 20 sessions / all, side, index or single, grade.
+  The same contract again within 15 minutes counts once.
+- **Trade drawer:** milestone track, playback (entry, low before peak, steps, peak, each sell), why and grade,
+  context at entry, and your rules checked at that moment (window, cost, chase limit, with the lean).
+- **Session recap** (`/workspace#recap`, from 4:05 PM; ‹ › for earlier days): tiles (trades, won, P&L, rules
+  broken), trades grouped by how far they ran, SPY levels touched and when, and the index lean.
+- Known gaps: trades from before this change, broker imports and manual trades have no path, so they show as
+  "unpriced" (counted, never as a 0% peak). Option bids come from free, delayed Yahoo chains, about a minute
+  apart. SPY levels in a recap use the saved levels, and SPY bars exist only for the last few sessions. No
+  1-minute stock chart in the drawer yet.
+
 ### New Desk page (wireframe B1, alongside the old screens)
 - **`/workspace`**: one page with a top bar (market open / closed, ET clock, colours), a sidebar that collapses,
   today's guardrails (trades, day P&L against the lock, losses in a row, per-trade limits) and the session window.
