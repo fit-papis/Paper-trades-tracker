@@ -66,7 +66,8 @@
 
   function render(box, d, f) {
     const filt = `<div class="rf">${FILTERS.map(([key, label, opts]) =>
-      `<div class="seg" role="group" aria-label="${label}">${opts.map(([v, t]) => `<button type="button" data-f="${key}" data-v="${v}" aria-pressed="${f[key] === v && !(key === "sessions" && f.day)}">${t}</button>`).join("")}</div>`).join("")}</div>`;
+      `<div class="seg" role="group" aria-label="${label}">${opts.map(([v, t]) => `<button type="button" data-f="${key}" data-v="${v}" aria-pressed="${f[key] === v && !(key === "sessions" && f.day)}">${t}</button>`).join("")}</div>`).join("")}` +
+      `<span class="spacer"></span><button class="btn rf-add" type="button" data-addtrade>+ Add a trade</button></div>`;
     if (!d) { box.innerHTML = filt + `<section class="card"><span class="skel" style="width:50%"></span></section>`; return; }
     if (d.error) { box.innerHTML = filt + `<section class="card err">${esc(d.error)} <button class="btn" type="button" data-rretry>Retry</button></section>`; return; }
     const s = d.stats;
@@ -124,11 +125,11 @@
       const row = e.target.closest("[data-trade]");
       if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(row.dataset.trade, row, f.day ? f : keep(f)); }
     });
-    return {load};
+    return {load, refresh() { strip.reload(); load(); }};
   }
 
   const STYLES = `
-.rf{display:flex;flex-wrap:wrap;gap:8px}.rs-body{display:flex;flex-direction:column;gap:16px}
+.rf{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.rf .spacer{flex:1}.rf-add{min-height:44px}.rs-body{display:flex;flex-direction:column;gap:16px}
 .rgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px}
 @media (max-width:900px){.rgrid{grid-template-columns:1fr}}
 .rr{display:grid;grid-template-columns:110px 64px 56px minmax(80px,1fr) 170px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:13.5px}

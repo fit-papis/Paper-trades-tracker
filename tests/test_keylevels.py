@@ -160,6 +160,14 @@ class StoreTests(unittest.TestCase):
         keylevels.get("SPY", NOW, refresh=True, fetch=self.fetch, price=self.price)
         self.assertGreater(self.calls, n)
 
+    def test_card_saved_by_an_older_version_is_worked_out_again(self):
+        from tracker.skills import write_json
+        write_json(keylevels._path(NOW.date().isoformat()), {"QQQ": {"symbol": "QQQ", "call_wall": 1.0, "freshness": {}}})
+        self.calls = 0
+        out = keylevels.get("QQQ", NOW, fetch=self.fetch, price=self.price)
+        self.assertGreater(self.calls, 0)
+        self.assertIn("built", out)
+
     def test_saved_card_is_measured_from_the_live_price(self):
         self.calls = 0
         keylevels.get("SPY", NOW, fetch=self.fetch, price=self.price)

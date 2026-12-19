@@ -61,7 +61,7 @@
       const row = e.target.closest("[data-trade]");
       if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(row.dataset.trade, row); }
     });
-    return {load};
+    return {load, refresh() { strip.reload(); load(); }};
   }
 
   const STYLES = `

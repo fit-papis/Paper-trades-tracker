@@ -38,12 +38,13 @@ WORKSPACE_HTML = Path(__file__).resolve().parent / "workspace.html"
 HEALTH_HTML = Path(__file__).resolve().parent / "health.html"
 LIVE = None   # the live watcher (set by serve); the Live Desk reads its snapshot
 PAGES = {"/": APP_HTML, "/news": NEWS_HTML, "/flow": FLOW_HTML, "/desk": DESK_HTML, "/health": HEALTH_HTML, "/workspace": WORKSPACE_HTML}
-STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js", "levels.js", "lean.js", "orbchart.js", "wscards.js", "ws.js", "wsutil.js", "wsresults.js", "wsdrawer.js", "wsrecap.js", "wspalette.js", "wsdays.js", "wsalerts.js")}
+STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js", "levels.js", "lean.js", "orbchart.js", "wscards.js", "ws.js", "wsutil.js", "wsresults.js", "wsdrawer.js", "wsrecap.js", "wspalette.js", "wsdays.js", "wsalerts.js", "wsbrief.js", "wsadd.js")}
 TRACK = APP_ROOT / "track.py"
 PRACTICE_ROOT = APP_ROOT / "practice"
 SEED_FILES = ("config.json", "tracker.json", "focus.json", "watchlist.json", "universe.txt",
               "news_latest.json", "pelosi_latest.json", "metrics.json", "accounts.json")
 MAX_BODY = 8192
+IMPORT_MAX_BODY = 128 * 1024   # a CSV of past trades (tradeadd.MAX_ROWS rows at most)
 REQUEST_TIMEOUT_S = 30
 OFFSET_RE = re.compile(r"^\d{1,6}$")
 PERMISSIONS = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), clipboard-read=()"
@@ -358,6 +359,34 @@ def alerts_page(q) -> tuple[int, dict]:
     return 200, alertlog.page(day, livestream.ALERT_LOG, stream)
 
 
+def catalysts_page() -> tuple[int, dict]:
+    """The brief's catalysts: next release from the calendar, earnings this week on your board with implied moves."""
+    from tracker import briefcat
+    today = clock.now_ny().date().isoformat()
+    try:
+        syms = [s for s, _ in monitor.board_symbols(today, monitor.positions(today))]
+    except (OSError, ValueError) as e:
+        log.warning("catalysts: board: %s", e)
+        syms = []
+    return 200, briefcat.page(syms)
+
+
+def trade_add_change(path: str, body: dict) -> tuple[int, dict]:
+    """Add a closed option trade by hand, or import a CSV of them, to your journal (only trades not already there)."""
+    from tracker import held, tradeadd
+    stop = float(rules().get("options_stop_loss_pct") or 15)
+    try:
+        if path == "/api/trade-add":
+            if not isinstance(body.get("trade"), dict):
+                raise ValueError("expected a trade")
+            return 200, tradeadd.add_one(body["trade"], held.JOURNAL, stop)
+        if not isinstance(body.get("csv"), str):
+            raise ValueError("expected the CSV's text")
+        return 200, tradeadd.import_csv(body["csv"], held.JOURNAL, stop)
+    except ValueError as e:
+        return 400, {"error": str(e)}
+
+
 def days_page(q) -> tuple[int, dict]:
     """The day strip: the 10 weekdays up to `end` (default today) with your option trade count on each."""
     end = q.get("end") or None
@@ -669,6 +698,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(*liveapi.strikes_page(q, rules()))
             if url.path == "/api/alerts":
                 return self._json(*alerts_page(q))
+            if url.path == "/api/catalysts":
+                return self._json(*catalysts_page())
+            if url.path == "/api/trade-template":
+                from tracker import tradeadd
+                return self._json(200, {"columns": tradeadd.COLUMNS, "csv": tradeadd.TEMPLATE, "max_rows": tradeadd.MAX_ROWS})
             if url.path == "/api/days":
                 return self._json(*days_page(q))
             if url.path == "/api/brief":
@@ -739,7 +773,7 @@ class Handler(BaseHTTPRequestHandler):
         if not raw_len.isdigit():
             return self._json(400, {"error": "bad length"})
         length = int(raw_len)
-        if length > MAX_BODY:
+        if length > (IMPORT_MAX_BODY if self.path == "/api/trade-import" else MAX_BODY):
             return self._json(413, {"error": "too large"})
         try:
             body = json.loads(self.rfile.read(length) or b"{}")
@@ -761,6 +795,8 @@ class Handler(BaseHTTPRequestHandler):
                 out = run_quick(callout_args(body), self._practice_now(body.get("now")))
                 data = json.loads(out) if out.strip() else {"error": "levels unavailable"}
                 return self._json(400 if "error" in data else 200, data)
+            if self.path in ("/api/trade-add", "/api/trade-import"):
+                return self._json(*trade_add_change(self.path, body))
             if self.path == "/api/flow":
                 return self._json(200, flow_change(body))
             if self.path == "/api/plays":
@@ -809,6 +845,8 @@ def audit_post(path: str, body: dict) -> None:
     params = body.get("params") if isinstance(body.get("params"), dict) else {}
     if path == "/api/run":
         detail = {"action": body.get("action"), **params}
+    elif path == "/api/trade-import":
+        detail = {"csv_lines": str(body.get("csv") or "").count("\n")}
     else:
         detail = {k: v for k, v in body.items() if k != "now"}
     try:

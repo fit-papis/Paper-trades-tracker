@@ -107,26 +107,34 @@
   // ---------------------------------------------------------------- views: Desk / Results / Session recap
   const drawer = WsDrawer.create();
   const open = (id, from, filters) => drawer.open(id, from, filters);
-  const views = {results: WsResults.mount($("view-results"), open), recap: WsRecap.mount($("view-recap"), open)};
+  const views = {results: WsResults.mount($("view-results"), open), recap: WsRecap.mount($("view-recap"), open), brief: WsBrief.mount($("view-brief"))};
+  const NAMES = {desk: "Desk", results: "Results", recap: "Session recap", brief: "Morning brief"};
   const loaded = {};
   function route() {
-    const name = ["results", "recap"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "desk";
-    ["desk", "results", "recap"].forEach((v) => { $("view-" + v).hidden = v !== name; });
+    const name = Object.keys(NAMES).includes(location.hash.slice(1)) ? location.hash.slice(1) : "desk";
+    Object.keys(NAMES).forEach((v) => { $("view-" + v).hidden = v !== name; });
     document.querySelectorAll("[data-nav]").forEach((a) => a.dataset.nav === name ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
     document.body.classList.toggle("wide", name !== "desk");
-    document.title = "Trader Tracker · " + {desk: "Desk", results: "Results", recap: "Session recap"}[name];
+    document.title = "Trader Tracker · " + NAMES[name];
     drawer.close();
-    if (views[name] && !loaded[name]) { loaded[name] = true; views[name].load(); }
+    if (views[name] && (!loaded[name] || name === "brief")) { loaded[name] = true; views[name].load(); }   // the brief is re-read each visit
   }
+  const adder = WsAdd.mount({onSaved() {   // a new trade: refresh what's showing, re-read the rest on next visit
+    Object.keys(loaded).forEach((k) => { if (k !== location.hash.slice(1)) delete loaded[k]; });
+    const cur = location.hash.slice(1);
+    if (views[cur]) (views[cur].refresh || views[cur].load)();
+  }});
+  document.addEventListener("click", (e) => { const b = e.target.closest("[data-addtrade]"); if (b) adder.open(b); });
   window.addEventListener("hashchange", route);
   route();
 
   // ---------------------------------------------------------------- command palette
   const go = (href) => () => { location.href = href; };
-  const PLACES = [["Desk", "#desk", "this page"], ["Results", "#results", "hit rates and trades"], ["Session recap", "#recap", "the day after 4:05 PM"],
+  const PLACES = [["Desk", "#desk", "this page"], ["Results", "#results", "hit rates and trades"], ["Session recap", "#recap", "the day after 4:05 PM"], ["Morning brief", "#brief", "before the open"],
     ["Tracker (old)", "/#tracker", "old screens"], ["Options flow", "/#flow", "old screens"], ["News", "/news", "headlines"], ["Health", "/health", "data feeds"]];
   const palette = WsPalette.mount({
-    places: () => PLACES.map(([label, href, hint]) => ({label, hint, go: go(href)})),
+    places: () => PLACES.map(([label, href, hint]) => ({label, hint, go: go(href)}))
+      .concat([{label: "Add a trade", hint: "one by hand or a CSV", go: () => adder.open($("palBtn"))}]),
     tickers: () => ["SPY", "QQQ", "IWM"].concat((state.live.agents || []).map((a) => a.symbol)),
     openTicker(sym) {
       if (location.hash.slice(1) !== "desk" && location.hash) location.hash = "#desk";

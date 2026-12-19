@@ -31,6 +31,8 @@ button{cursor:pointer}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--mid);flex:none}.dot.open{background:var(--buy)}.dot.closed{background:var(--mid)}.dot.warn{background:var(--warn)}
 .iconbtn{min-width:44px;min-height:44px;border:1px solid var(--line);background:var(--card);border-radius:12px;display:grid;place-items:center}
 .palbtn{min-height:44px;background:var(--card);display:flex;align-items:center;gap:8px}
+@media (max-width:760px){.palbtn kbd,.palbtn .palword,.top .toplink[href="/"]{display:none}.palbtn{min-width:44px;justify-content:center;padding:0}.top{gap:8px}}
+.palbtn span[aria-hidden]{font-size:19px;line-height:1}
 .palbtn kbd{font:11px var(--mono);border:1px solid var(--line);border-radius:6px;padding:1px 5px}
 .toplink{font-size:13px;color:var(--muted);text-decoration:none;border:1px solid var(--line);border-radius:12px;padding:8px 12px}
 
@@ -92,7 +94,7 @@ body.wide .rail{display:none}
   <span class="brand">Trader Tracker</span>
   <span class="mkt" id="mkt"><i class="dot"></i><span id="mktText">…</span><span class="full" id="clock"></span></span>
   <span class="spacer"></span>
-  <button class="toplink palbtn" id="palBtn" type="button" aria-label="Go to a screen or ticker (⌘K or /)">Go to… <kbd>⌘K</kbd></button>
+  <button class="toplink palbtn" id="palBtn" type="button" aria-label="Go to a screen or ticker (⌘K or /)"><span aria-hidden="true">⌕</span><span class="palword">Go to…</span> <kbd>⌘K</kbd></button>
   <button class="iconbtn" id="alertsBtn" type="button" aria-label="Alerts today">🔔</button>
   <button class="iconbtn" id="themeBtn" type="button" aria-label="Colours"></button>
   <a class="toplink" href="/">Old screens</a>
@@ -101,6 +103,7 @@ body.wide .rail{display:none}
   <nav class="side" aria-label="Main">
     <a class="nav" href="#desk" data-nav="desk"><i aria-hidden="true">▣</i><span>Desk</span></a>
     <a class="nav" href="#results" data-nav="results"><i aria-hidden="true">◔</i><span>Results</span></a>
+    <a class="nav" href="#brief" data-nav="brief"><i aria-hidden="true">☀</i><span>Morning brief</span></a>
     <a class="nav" href="#recap" data-nav="recap"><i aria-hidden="true">◷</i><span>Session recap</span></a>
     <a class="nav" href="/#tracker"><i aria-hidden="true">☰</i><span>Tracker (old)</span></a>
     <a class="nav" href="/#flow"><i aria-hidden="true">≋</i><span>Options flow</span></a>
@@ -128,6 +131,7 @@ body.wide .rail{display:none}
    </div>
    <div class="view" id="view-results" hidden></div>
    <div class="view" id="view-recap" hidden></div>
+   <div class="view" id="view-brief" hidden></div>
   </main>
   <aside class="rail" aria-label="Levels and watchlist">
     <section class="card klcard" id="levelsCard" aria-labelledby="klH"></section>
@@ -147,6 +151,8 @@ body.wide .rail{display:none}
 <script nonce="__NONCE__" src="/static/wsresults.js"></script>
 <script nonce="__NONCE__" src="/static/wsdrawer.js"></script>
 <script nonce="__NONCE__" src="/static/wsrecap.js"></script>
+<script nonce="__NONCE__" src="/static/wsbrief.js"></script>
+<script nonce="__NONCE__" src="/static/wsadd.js"></script>
 <script nonce="__NONCE__" src="/static/wspalette.js"></script>
 <script nonce="__NONCE__" src="/static/wsalerts.js"></script>
 <script nonce="__NONCE__" src="/static/ws.js"></script>

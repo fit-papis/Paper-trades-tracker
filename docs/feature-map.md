@@ -17,10 +17,10 @@ nothing here places orders. "Free" data is Yahoo's delayed feed unless noted.
 | 10 | Peak milestones per trade (fill-realistic) | extend `journal.py` / `plays.py` math | held-option bid path (recorded from now on) | Done: `tradepath.py`, `entryctx.py`, `tradestats.py` |
 | 11 | Results stats with Wilson 95% CI, breakdowns | extend `insights.py`, `results.js` | journal + paths | Done: Results view, Wilson ranges, breakdowns, stop-cut-a-winner |
 | 12 | Session recap at 4:05 | `recap.py`, `wsrecap.js` | journal + paths + SPY bars | Done (any past day too) |
-| 13 | Command palette (Cmd-K, /) | new script on both pages | none | Planned |
-| 14 | Day strip for past sessions | Results / journal / recap | journal | Planned |
-| 15 | Alerts drawer | extends live alerts log `trader/live_alerts.jsonl` | local log | Planned |
-| 16 | Add-a-position form + CSV import | extends `held.py` / journal | user input (validated) | Planned |
-| 17 | Morning brief catalysts: earnings implied moves, next release | extends brief + `events.py` | earnings dates + straddle | Planned |
+| 13 | Command palette (Cmd-K, /) | `wspalette.js` on the new Desk (screens, any ticker's chart, Add a trade) | none | Done |
+| 14 | Day strip for past sessions | `wsdays.js` + `/api/days` on Results and Recap (no Journal view on the new Desk yet) | journal | Done |
+| 15 | Alerts drawer | `alertlog.py` + `wsalerts.js`, reads `trader/live_alerts.jsonl`; banner/spoken now logged | local log | Done |
+| 16 | Add-a-trade form + CSV import | `tradeadd.py` + `wsadd.js`: closed long calls/puts into the journal, de-duplicated | user input (validated) | Done |
+| 17 | Morning brief catalysts: earnings implied moves, next release | `briefcat.py` + `wsbrief.js` (#brief on the new Desk) | earnings dates + straddle | Done |
 | B1 | New Desk page: guardrails, regime row, chart, signal and held cards, levels and watchlist rail | new `workspace.html`, `ws.js`, `wscards.js`, `orbchart.js`, `orbdata.py` | existing APIs + `/api/orb` | Done; old pages kept until approved |
 | — | Live options tape, flow map, off-exchange prints, analyst ratings, short interest, AI chat | — | paid or out of scope | Skipped |

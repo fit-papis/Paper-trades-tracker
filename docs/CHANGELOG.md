@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Palette, day strip, alerts, add a trade, morning brief (phase 5)
+- Go to (⌘K, Ctrl+K or `/` when not typing): jump to any screen, open any ticker's chart (board or not), or
+  add a trade. Arrow keys, Enter, Esc; focus returns where it was.
+- Day strip on Results and Session recap: the last 10 weekdays with your trade count on each, holidays shown
+  closed, ‹ › a week at a time. On Results, picking a day shows only that session (pick it again or "All days"
+  to go back); the range buttons clear it.
+- Alerts panel under the bell: today's alerts from `trader/live_alerts.jsonl`, newest first, with whether macOS
+  took the banner and whether it was spoken (alerts from before this change say "not recorded"), the price
+  feed's state now, and a note when the feed stopped and never came back. When and what the watcher alerts on
+  is unchanged; it now only records the banner/voice result.
+- Add a trade (Results, or Go to): a closed long call or put by hand, or a CSV of them (template download, up to
+  500 rows, 128 KB). Each trade's id comes from what it is, so the same file imported twice adds nothing; bad
+  rows are listed by line. They show in Results as "unpriced" (no recorded bid path). Open positions still go
+  through Mark taken on the Desk.
+- Morning brief (#brief): today's rules with an early-close flag, the next Fed/CPI/jobs release and other
+  calendar days, earnings in the next 7 days for your board with the implied move (at-the-money straddle on the
+  first expiry after the report; timing only when the date is confirmed; "unavailable" when the options have no
+  bid/ask), SPY/QQQ/IWM flip, walls and the week's expected-move band, pre-market gaps, and where each number
+  comes from.
+- Fix: a key-levels card saved by an older version of the app (no build time) is worked out again instead of
+  failing (QQQ showed "something went wrong").
+- Not built: overnight notes (no source), a Journal view on the new Desk.
+
 ### Results, trade detail and session recap (phase 4)
 - **Recording (starts with your next trade):** from the moment you mark a trade taken on the Desk, the option's bid
   is saved once a minute until 4:00 PM on the day of your last sell (`trader/trade_paths/`, kept 45 days). The

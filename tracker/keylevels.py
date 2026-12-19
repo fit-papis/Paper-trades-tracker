@@ -183,7 +183,8 @@ def _saved_or_built(symbol: str, now: Optional[dt.datetime], refresh: bool, fetc
     day = now.date().isoformat()
     with _lock:
         saved = read_json(_path(day)) or {}
-    if not refresh and symbol in saved and not saved[symbol].get("error"):
+    # a card saved by an older version (no "built" time) is worked out again rather than trusted
+    if not refresh and symbol in saved and not saved[symbol].get("error") and saved[symbol].get("built"):
         card = saved[symbol]
         f = card.get("freshness") or {}
         as_of = dt.datetime.fromisoformat(f["as_of"]) if f.get("as_of") else None
