@@ -1,0 +1,194 @@
+// Workspace cards: signal cards (one per board stock at a trigger, with the picked contract, cost, max loss and
+// context tags), the held-option cards (priced at the bid, with the sell ladder) and the watchlist rail.
+// "Mark as taken" and "Skip" only record what YOU did; nothing here places an order.
+"use strict";
+(function () {
+  const TOKEN = window.TT_TOKEN || "";
+  const OPT_MS = 60000;
+  const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+  const money = (v, d = 2) => v == null || !isFinite(v) ? "–" : (v < 0 ? "−$" : "$") + Math.abs(v).toFixed(d);
+  const px = (v) => v == null ? "–" : Number(v).toFixed(2);
+  const signed = (v, d = 1) => v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(d);
+  const mins = (n) => n >= 60 ? Math.floor(n / 60) + "h " + (n % 60) + "m" : n + "m";
+  const ACTIVE = {BUY: "call", CHASE: "call", CROSSING: "call", "BUY PUT": "put", BREAKING: "put"};
+  const opts = {};   // symbol -> {at, data}
+
+  async function post(path, body) {
+    const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-Token": TOKEN}, body: JSON.stringify(body)});
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "Not saved");
+    return d;
+  }
+  async function loadOpts(sym, redraw) {
+    const c = opts[sym];
+    if (c && (c.busy || Date.now() - c.at < OPT_MS)) return;
+    opts[sym] = {...(c || {}), busy: true, at: Date.now()};
+    try { opts[sym] = {at: Date.now(), data: await (await fetch("/api/desk-options?symbol=" + encodeURIComponent(sym), {cache: "no-store"})).json()}; }
+    catch (e) { opts[sym] = {at: Date.now(), data: {error: "Couldn't read option prices."}}; }
+    redraw();
+  }
+
+  // ---------------------------------------------------------------- a small form dialog (Esc closes; focus returns)
+  function dialog(title, fields, onSubmit) {
+    const opener = document.activeElement;
+    const key = opener && ["data-take", "data-skip", "data-sold"].find((k) => opener.hasAttribute && opener.hasAttribute(k));
+    const sel = key ? `[${key}="${CSS.escape(opener.getAttribute(key))}"]` : null;
+    const d = document.createElement("dialog");
+    d.className = "wsdlg";
+    d.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${fields}<p class="small" data-msg role="status"></p>
+      <div class="wsdlg-act"><button class="btn" value="cancel" type="submit" formnovalidate>Cancel</button><button class="btn primary" value="ok" type="submit">Save</button></div></form>`;
+    document.body.appendChild(d);
+    d.addEventListener("close", () => {
+      d.remove();
+      const back = opener && opener.isConnected ? opener : sel && document.querySelector(sel);   // cards redraw while it's open
+      if (back) back.focus();
+    });
+    d.querySelector("form").addEventListener("submit", async (e) => {
+      if (e.submitter && e.submitter.value === "cancel") return;
+      e.preventDefault();
+      try { await onSubmit(new FormData(e.target)); d.close(); }
+      catch (err) { d.querySelector("[data-msg]").textContent = err.message; }
+    });
+    d.showModal();
+  }
+  const field = (name, label, value, attrs) =>
+    `<label class="wsf"><span>${esc(label)}</span><input name="${name}" value="${esc(value == null ? "" : value)}" ${attrs}></label>`;
+
+  // ---------------------------------------------------------------- signal cards
+  function contractLabel(sym, o, kind) {
+    return o && o.strike != null ? `${sym} ${o.strike}${kind === "call" ? "C" : "P"} ${String(o.expiry || "").slice(5).replace("-", "/")}` : "";
+  }
+  function tagPills(o) {
+    const lean = o.index_lean && o.index_lean.lean ? [{tag: "Lean: " + o.index_lean.lean + (o.index_lean.weight === "half" ? " (half)" : ""), tone: "info", why: o.index_lean.rule}] : [];
+    return (o.badges || []).concat(lean).map((t) => `<span class="pill ${esc(t.tone)}" title="${esc(t.why)}">${esc(t.tag)}</span>`).join(" ");
+  }
+  function signalCard(a, locked, redraw) {
+    const kind = ACTIVE[a.state];
+    const c = opts[a.symbol];
+    if (!c) loadOpts(a.symbol, redraw);
+    const o = c && c.data && !c.data.error ? c.data[kind] : null;
+    const trig = kind === "call"
+      ? `5-min close ${px(a.price)} over range high ${px(a.level)} and VWAP ${px(a.vwap)}`
+      : `5-min close ${px(a.price)} under range low ${px(a.put_level)} and VWAP ${px(a.vwap)}`;
+    const qty = o && o.qty, loss = o && o.limit != null && o.stop_px != null && qty ? (o.limit - o.stop_px) * 100 * qty : null;
+    const fits = !!(o && o.contract && qty > 0);
+    const why = o && o.contract && !qty ? `${contractLabel(a.symbol, o, kind)} costs ${money(o.cost_each, 0)} a contract: more than your ${money(c.data.limits && c.data.limits.max_order, 0)} a trade.`
+      : (o && (o.reasons || [])[0]) || (c && c.data && c.data.error) || "No contract fits your limits.";
+    const contract = !c || c.busy ? `<span class="skel" style="width:60%"></span>`
+      : !fits ? `<span class="small">${esc(why)}</span>`
+      : `<div class="sc-row"><b>${esc(contractLabel(a.symbol, o, kind))}</b><span>ask ${money(o.ask)}</span><span>${qty || 0} contracts = ${money(o.cost_each != null ? o.cost_each * (qty || 0) : null, 0)}</span>` +
+        `<span>max loss ${loss == null ? "–" : money(-loss, 0)}</span></div><div class="sc-tags">${tagPills(o)}</div>`;
+    const side = kind === "call" ? "call" : "put";
+    const actions = locked ? `<span class="pill bad">LOCKED · no new trades today</span>`
+      : `<button class="btn primary" type="button" data-take="${esc(a.symbol)}" data-kind="${side}" ${fits ? "" : "disabled"}>Mark as taken</button>` +
+        `<button class="btn" type="button" data-skip="${esc(a.symbol)}" data-kind="${side}" data-price="${a.price}" data-level="${kind === "call" ? a.level : a.put_level}">Skip + reason</button>`;
+    return `<article class="sc ${side}"><div class="sc-head"><b class="sc-sym">${esc(a.symbol)}</b><span class="pill ${side === "call" ? "good" : "bad"}">${esc(a.state)}</span>` +
+      `<span class="small">${esc(trig)}</span></div>${contract}<div class="sc-act">${actions}</div></article>`;
+  }
+  function watchRow(a) {
+    const call = a.level != null ? `call over ${px(a.level)}` : "range building", put = a.put_level != null ? ` · put under ${px(a.put_level)}` : "";
+    return `<li class="sc-watch"><b>${esc(a.symbol)}</b><span class="small">${esc(a.state)} · ${esc(call + put)}</span><span class="num">${px(a.price)}</span></li>`;
+  }
+  function renderSignals(box, meta, live, locked, redraw) {
+    const agents = (live && live.agents) || [];
+    if (live && live.error && !agents.length) { box.innerHTML = `<div class="err">${esc(live.error)}</div>`; return; }
+    if (!agents.length) { box.innerHTML = `<p class="small">No stocks on the board yet. Run morning prep on the old Tracker screen, or add tickers to your watchlist.</p>`; meta.textContent = ""; return; }
+    const hot = agents.filter((a) => ACTIVE[a.state]), rest = agents.filter((a) => !ACTIVE[a.state] && a.state !== "HOLDING" && a.state !== "SELL");
+    meta.textContent = `${hot.length} at a trigger · ${rest.length} watching`;
+    box.innerHTML = (hot.length ? hot.map((a) => signalCard(a, locked, redraw)).join("") : `<p class="small">No stock is at a trigger right now.</p>`) +
+      (rest.length ? `<ul class="sc-list">${rest.map(watchRow).join("")}</ul>` : "");
+  }
+
+  // ---------------------------------------------------------------- held cards
+  function ladderBar(p) {
+    const top = Math.max(85, (p.best_pct || 0) + 5, (p.pnl_pct || 0) + 5), lo = -20;
+    const at = (pct) => ((pct - lo) / (top - lo) * 100).toFixed(1) + "%";
+    const stopPct = p.entry ? (p.stop_px / p.entry - 1) * 100 : -15;
+    const ticks = (p.milestones || []).map((m) => `<i class="lb-tick ${m.hit ? "hit" : ""}" style="left:${at(m.pct)}"><span>+${m.pct}%</span></i>`).join("");
+    return `<div class="lb" role="img" aria-label="Now ${signed(p.pnl_pct)}%, stop ${money(p.stop_px)}, steps at +30, +55 and +80 percent">` +
+      `<i class="lb-zero" style="left:${at(0)}"></i><i class="lb-stop" style="left:${at(stopPct)}"><span>stop ${money(p.stop_px)}</span></i>${ticks}` +
+      (p.pnl_pct != null ? `<i class="lb-now ${p.pnl_pct >= 0 ? "up" : "down"}" style="left:${at(Math.max(lo, Math.min(top, p.pnl_pct)))}"></i>` : "") + `</div>`;
+  }
+  function heldCard(p) {
+    const up = (p.pnl_pct || 0) >= 0;
+    const alert = p.hit_stop ? `<div class="pill bad">At or under your stop ${money(p.stop_px)}: sell it.</div>`
+      : p.minutes_left <= 10 ? `<div class="pill bad">${p.minutes_left ? mins(p.minutes_left) + " to flat-by" : "Past flat-by: sell what's left"}</div>` : "";
+    return `<article class="hc ${p.hit_stop ? "stop" : ""}"><div class="sc-head"><b class="sc-sym">${esc(p.label)}</b>` +
+      `<span class="small">${p.qty_left} of ${p.qty_start} left · in ${money(p.entry)} · now bid ${money(p.mark)}</span><span class="spacer"></span>` +
+      `<b class="hc-pnl ${up ? "up" : "down"}">${p.pnl_pct == null ? "no price" : signed(p.pnl_pct) + "% · " + money(p.pnl_usd, 0)}</b></div>` +
+      ladderBar(p) +
+      `<div class="hc-row"><span>best ${signed(p.best_pct)}%</span><span>in trade ${p.held_min == null ? "–" : mins(p.held_min)}</span>` +
+      `<span>stop ${money(p.stop_px)} · ${esc(p.stop_why)}</span>${p.next ? `<span>next: sell ${p.next.sell_qty || "some"} at ${money(p.next.at_px)} (+${p.next.pct}%)</span>` : "<span>all steps done: trail the rest</span>"}</div>` +
+      (p.pace ? `<div class="hc-pace ${esc(p.pace.tone)}"><b>${esc(p.pace.tag)}</b> ${esc(p.pace.text)}</div>` : "") + alert +
+      `<div class="sc-act"><button class="btn" type="button" data-sold="${esc(p.id)}" data-next="${p.next ? p.next.sell_qty || "" : ""}" data-px="${p.mark || ""}">I sold some</button></div></article>`;
+  }
+
+  // ---------------------------------------------------------------- watchlist rail
+  function renderWatchlist(ul, meta, live, onPick) {
+    const rows = ((live && live.agents) || []).filter((a) => a.price != null);
+    meta.textContent = rows.length ? String(rows.length) : "";
+    if (!rows.length) { ul.innerHTML = `<li class="small">Nothing on the board yet.</li>`; return; }
+    ul.innerHTML = rows.map((a) => {
+      const chg = a.prev_close ? (a.price / a.prev_close - 1) * 100 : null;
+      return `<li><button type="button" data-pick="${esc(a.symbol)}">${esc(a.symbol)}</button><span>${px(a.price)}</span>` +
+        `<span class="${chg == null ? "" : chg >= 0 ? "up" : "down"}">${chg == null ? "–" : signed(chg, 2) + "%"}</span></li>`;
+    }).join("");
+    ul.onclick = (e) => { const b = e.target.closest("[data-pick]"); if (b) onPick(b.dataset.pick); };
+  }
+
+  // ---------------------------------------------------------------- actions
+  function wireActions(root, getState, refresh) {
+    root.addEventListener("click", (e) => {
+      const take = e.target.closest("[data-take]"), skip = e.target.closest("[data-skip]"), sold = e.target.closest("[data-sold]");
+      if (take) {
+        const sym = take.dataset.take, kind = take.dataset.kind, o = ((opts[sym] || {}).data || {})[kind] || {};
+        const a = (getState().live.agents || []).find((x) => x.symbol === sym) || {};
+        dialog(`Taken: ${contractLabel(sym, o, kind)}`, field("qty", "Contracts", o.qty || 1, 'type="number" min="1" max="99" step="1" required') +
+          field("price", "Price you paid (per share, from your fill)", o.ask, 'type="number" min="0.01" step="0.01" required') +
+          field("why", "Why this trade? (one line)", "", 'maxlength="120" required'),
+          (fd) => post("/api/held-option", {op: "add", symbol: sym, contract: o.contract, kind, expiry: o.expiry, strike: o.strike,
+            label: contractLabel(sym, o, kind), qty: fd.get("qty"), price: fd.get("price"), stock_at: a.price, why: fd.get("why")}).then(refresh));
+      }
+      if (skip) {
+        dialog(`Skip ${skip.dataset.skip} ${skip.dataset.kind}`, field("reason", "Why are you skipping it?", "", 'maxlength="120" required'),
+          (fd) => post("/api/skip", {symbol: skip.dataset.skip, side: skip.dataset.kind, price: Number(skip.dataset.price),
+            level: skip.dataset.level === "undefined" ? null : Number(skip.dataset.level), reason: fd.get("reason")}).then(refresh));
+      }
+      if (sold) {
+        dialog("I sold some", field("qty", "Contracts sold", sold.dataset.next || 1, 'type="number" min="1" max="99" step="1" required') +
+          field("price", "Price per share (your fill)", sold.dataset.px, 'type="number" min="0.01" step="0.01" required') +
+          `<fieldset class="wsf"><legend>If this closes the trade: did you follow your plan?</legend>` +
+          [["A", "A · to plan"], ["B", "B · small slip"], ["C", "C · broke a rule"]].map(([v, t]) => `<label><input type="radio" name="grade" value="${v}"> ${t}</label>`).join(" ") + `</fieldset>`,
+          (fd) => post("/api/held-option", {op: "sell", id: sold.dataset.sold, qty: fd.get("qty"), price: fd.get("price"), grade: fd.get("grade") || ""}).then(refresh));
+      }
+    });
+  }
+
+  const STYLES = `
+.sc,.hc{border:1px solid var(--line);border-left:3px solid var(--mid);border-radius:16px;padding:14px 16px;display:flex;flex-direction:column;gap:10px;margin-bottom:10px}
+.sc.call{border-left-color:var(--buy)}.sc.put{border-left-color:var(--sell)}.hc.stop{border-color:var(--sell)}
+.sc-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}.sc-sym{font-size:16px}
+.sc-row,.hc-row{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--muted)}.sc-row b{color:var(--ink)}
+.sc-tags{display:flex;flex-wrap:wrap;gap:6px}.sc-act{display:flex;gap:8px;flex-wrap:wrap}
+.sc-list{list-style:none;margin:6px 0 0;padding:0}.sc-watch{display:grid;grid-template-columns:70px 1fr auto;gap:10px;padding:8px 4px;border-top:1px solid var(--line);font-size:13px}
+.hc-pnl{font-size:16px}.hc-pace{font-size:13px;border-left:3px solid var(--mid);padding:2px 10px;color:var(--muted)}.hc-pace b{color:var(--ink)}
+.hc-pace.good{border-color:var(--buy)}.hc-pace.warn{border-color:var(--warn)}.hc-pace.bad{border-color:var(--sell)}
+.lb{position:relative;height:30px;margin:14px 4px 20px;border-radius:999px;background:linear-gradient(90deg,color-mix(in srgb,var(--sell) 18%,transparent),var(--soft) 20%,color-mix(in srgb,var(--buy) 16%,transparent))}
+.lb i{position:absolute;top:0;bottom:0;width:2px;font-style:normal}
+.lb-zero{background:var(--mid)}.lb-stop{background:var(--sell)}.lb-tick{background:var(--line)}.lb-tick.hit{background:var(--buy)}
+.lb i span{position:absolute;top:-16px;left:50%;transform:translateX(-50%);font:600 10.5px var(--mono);color:var(--muted);white-space:nowrap}
+.lb-tick.hit span{color:var(--buy)}.lb .lb-stop span{top:auto;bottom:-16px;color:var(--sell)}
+.lb-now{width:12px!important;height:12px;top:9px!important;border-radius:50%;margin-left:-6px;background:var(--ink);border:2px solid var(--card)}
+.lb-now.up{background:var(--buy)}.lb-now.down{background:var(--sell)}
+.wsdlg{border:1px solid var(--line);border-radius:24px;background:var(--card);color:var(--ink);padding:22px;width:min(420px,92vw)}
+.wsdlg::backdrop{background:rgba(5,8,15,.5)}
+.wsdlg h2{margin:0 0 12px;font-size:17px}
+.wsf{display:flex;flex-direction:column;gap:4px;margin-bottom:10px;font-size:13px;color:var(--muted);border:none;padding:0}
+.wsf input[type=number],.wsf input:not([type]){min-height:44px;border:1px solid var(--line);border-radius:12px;padding:0 12px;background:var(--bg)}
+.wsdlg-act{display:flex;justify-content:flex-end;gap:8px}`;
+  const st = document.createElement("style");
+  st.textContent = STYLES;
+  document.head.appendChild(st);
+
+  window.WsCards = {renderSignals, heldCard, renderWatchlist, wireActions};
+})();

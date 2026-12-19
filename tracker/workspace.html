@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Trader Tracker · Desk</title>
+<style>
+/* Layout: sidebar 244 (64 collapsed) | main column | right rail 300. Below 1100 the rail moves under the main
+   column; below 760 the sidebar becomes a bottom bar. Card radius 24, controls 12, pills 999. */
+:root{--bg:#f4f6fa;--card:#fff;--ink:#111827;--muted:#5f6b7d;--line:#e3e7ee;--soft:#eef2f8;--accent:#1d6fe0;--accent-ink:#fff;
+  --buy:#0b8a4f;--sell:#c8372d;--warn:#a85f00;--hold:#1d6fe0;--vwap:#7c3aed;--mid:#98a2b3;--ok:var(--buy);--bad:var(--sell);
+  --shadow:0 1px 2px rgba(16,24,40,.05);color-scheme:light;
+  --sans:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;--mono:"SF Mono",ui-monospace,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0a0f1a;--card:#111827;--ink:#f3f5f9;--muted:#97a3b6;--line:#1f2838;--soft:#172033;
+  --accent:#4c9dff;--accent-ink:#06101f;--buy:#34d399;--sell:#f87171;--warn:#f5b041;--hold:#60a5fa;--vwap:#c084fc;--mid:#5b6472;--shadow:none;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0a0f1a;--card:#111827;--ink:#f3f5f9;--muted:#97a3b6;--line:#1f2838;--soft:#172033;
+  --accent:#4c9dff;--accent-ink:#06101f;--buy:#34d399;--sell:#f87171;--warn:#f5b041;--hold:#60a5fa;--vwap:#c084fc;--mid:#5b6472;--shadow:none;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.small{font-size:12px;color:var(--muted)}.up{color:var(--buy)}.down{color:var(--sell)}.spacer{flex:1}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* top bar */
+.top{position:sticky;top:0;z-index:20;height:64px;display:flex;align-items:center;gap:14px;padding:0 20px;background:var(--card);border-bottom:1px solid var(--line)}
+.brand{font-weight:700;font-size:16px;letter-spacing:-.01em}
+.mkt{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--mid);flex:none}.dot.open{background:var(--buy)}.dot.closed{background:var(--mid)}.dot.warn{background:var(--warn)}
+.iconbtn{min-width:44px;min-height:44px;border:1px solid var(--line);background:var(--card);border-radius:12px;display:grid;place-items:center}
+.toplink{font-size:13px;color:var(--muted);text-decoration:none;border:1px solid var(--line);border-radius:12px;padding:8px 12px}
+
+/* shell */
+.shell{display:grid;grid-template-columns:244px minmax(0,1fr) 340px;min-height:calc(100% - 64px)}
+body.collapsed .shell{grid-template-columns:64px minmax(0,1fr) 340px}
+.side{border-right:1px solid var(--line);background:var(--card);padding:14px 10px;display:flex;flex-direction:column;gap:4px;position:sticky;top:64px;height:calc(100vh - 64px)}
+.nav{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:12px;color:var(--muted);text-decoration:none;font-weight:600;white-space:nowrap;overflow:hidden}
+.nav:hover{background:var(--soft);color:var(--ink)}.nav[aria-current="page"]{background:var(--soft);color:var(--ink)}
+.nav i{font-style:normal;width:20px;text-align:center;flex:none}
+body.collapsed .nav span{display:none}
+.collapse{margin-top:auto;border:none;background:none;color:var(--muted);min-height:44px;text-align:left;padding:0 12px;border-radius:12px}
+.main{padding:20px 24px 40px;display:flex;flex-direction:column;gap:16px;min-width:0}
+.rail{border-left:1px solid var(--line);padding:20px 16px;display:flex;flex-direction:column;gap:16px;min-width:0}
+@media (max-width:1100px){.shell,body.collapsed .shell{grid-template-columns:64px minmax(0,1fr)}.rail{grid-column:2;border-left:none;padding:0 24px 40px}.nav span{display:none}.collapse{display:none}}
+@media (max-width:760px){.pill{white-space:normal}.shell,body.collapsed .shell{grid-template-columns:1fr}.side{position:fixed;inset:auto 0 0 0;top:auto;height:auto;flex-direction:row;justify-content:space-around;border-right:none;border-top:1px solid var(--line);z-index:30;padding:4px}
+  .rail{grid-column:1}.main{padding:14px 14px 90px}.top{padding:0 12px;gap:8px}.mkt .full{display:none}}
+
+/* cards */
+.card{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:20px 22px;box-shadow:var(--shadow);min-width:0}
+.card h2{margin:0;font-size:17px;font-weight:650;letter-spacing:-.01em}
+.chead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.meta{font-size:12.5px;color:var(--muted)}
+.seg{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--line);background:var(--bg);border-radius:12px}
+.seg button{border:none;background:none;min-height:36px;padding:0 12px;border-radius:9px;font-weight:600;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--card);color:var(--ink);box-shadow:var(--shadow);outline:1px solid var(--line)}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;border:1px solid var(--line);background:var(--bg);font-size:12.5px;font-weight:600;color:var(--muted);white-space:nowrap}
+.pill.good{color:var(--buy);border-color:color-mix(in srgb,var(--buy) 45%,transparent);background:color-mix(in srgb,var(--buy) 10%,transparent)}
+.pill.bad{color:var(--sell);border-color:color-mix(in srgb,var(--sell) 45%,transparent);background:color-mix(in srgb,var(--sell) 10%,transparent)}
+.pill.warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 50%,transparent);background:color-mix(in srgb,var(--warn) 12%,transparent)}
+.pill.info{color:var(--hold);border-color:color-mix(in srgb,var(--hold) 45%,transparent)}
+.skel{display:block;height:14px;border-radius:7px;background:var(--soft)}
+@media (prefers-reduced-motion:no-preference){.skel{animation:pulse 1.2s ease-in-out infinite alternate}}
+@keyframes pulse{to{opacity:.45}}
+.err{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
+.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-weight:600}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}.btn:disabled{opacity:.45;cursor:not-allowed}
+
+/* guardrails + regime */
+.rails{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:12px 18px;border-radius:16px}
+.rails.locked{border-color:var(--sell);background:color-mix(in srgb,var(--sell) 8%,var(--card))}
+.gr{display:flex;align-items:center;gap:6px;font-size:13px}.gr b{font-weight:600;color:var(--muted)}
+.regime{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.window{font-size:13px;font-weight:600;padding:10px 16px;border-radius:16px;background:var(--soft)}
+.window.locked{background:color-mix(in srgb,var(--sell) 14%,transparent);color:var(--sell)}
+
+/* lists in the rail */
+.wl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.wl li{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:9px 4px;border-bottom:1px solid var(--line);font-size:13.5px}
+.wl li:last-child{border-bottom:none}.wl b{font-weight:650}
+.wl button{border:none;background:none;padding:0;text-align:left;font-weight:650;min-height:32px}
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="brand">Trader Tracker</span>
+  <span class="mkt" id="mkt"><i class="dot"></i><span id="mktText">…</span><span class="full" id="clock"></span></span>
+  <span class="spacer"></span>
+  <button class="iconbtn" id="themeBtn" type="button" aria-label="Colours"></button>
+  <a class="toplink" href="/">Old screens</a>
+</header>
+<div class="shell">
+  <nav class="side" aria-label="Main">
+    <a class="nav" href="/workspace" aria-current="page"><i aria-hidden="true">▣</i><span>Desk</span></a>
+    <a class="nav" href="/#tracker"><i aria-hidden="true">☰</i><span>Tracker &amp; results</span></a>
+    <a class="nav" href="/#flow"><i aria-hidden="true">≋</i><span>Options flow</span></a>
+    <a class="nav" href="/news"><i aria-hidden="true">✎</i><span>News</span></a>
+    <a class="nav" href="/health"><i aria-hidden="true">♥</i><span>Health</span></a>
+    <button class="collapse" id="collapseBtn" type="button" aria-expanded="true">⇤ <span>Collapse</span></button>
+  </nav>
+  <main class="main" id="main">
+    <section class="card rails" id="rails" aria-label="Today's guardrails"><span class="skel" style="width:60%"></span></section>
+    <div class="window" id="window" role="status">…</div>
+    <section class="card" aria-labelledby="regH">
+      <div class="chead"><h2 id="regH">Market regime</h2><span class="spacer"></span><span class="meta" id="regAsOf"></span></div>
+      <div class="regime" id="regime"><span class="skel" style="width:70%"></span></div>
+    </section>
+    <section class="card" id="orb" aria-labelledby="orbH"></section>
+    <section class="card" aria-labelledby="sigH">
+      <div class="chead"><h2 id="sigH">Signals</h2><span class="spacer"></span><span class="meta" id="sigMeta"></span></div>
+      <div id="signals"><span class="skel" style="width:50%"></span></div>
+    </section>
+    <section class="card" id="heldCard" aria-labelledby="heldH" hidden>
+      <div class="chead"><h2 id="heldH">Holding</h2><span class="spacer"></span><span class="meta">Priced at the bid</span></div>
+      <div id="held"></div>
+    </section>
+  </main>
+  <aside class="rail" aria-label="Levels and watchlist">
+    <section class="card klcard" id="levelsCard" aria-labelledby="klH"></section>
+    <section class="card" aria-labelledby="wlH">
+      <div class="chead"><h2 id="wlH">Watchlist</h2><span class="spacer"></span><span class="meta" id="wlMeta"></span></div>
+      <ul class="wl" id="watchlist"><li><span class="skel" style="width:80%"></span></li></ul>
+    </section>
+  </aside>
+</div>
+<script nonce="__NONCE__">window.TT_TOKEN = "__TOKEN__";</script>
+<script nonce="__NONCE__" src="/static/levels.js"></script>
+<script nonce="__NONCE__" src="/static/orbchart.js"></script>
+<script nonce="__NONCE__" src="/static/wscards.js"></script>
+<script nonce="__NONCE__" src="/static/ws.js"></script>
+</body>
+</html>

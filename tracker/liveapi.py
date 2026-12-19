@@ -105,7 +105,17 @@ def context(q: dict) -> tuple[int, dict]:
             hit = {"chg": _day_change(m, today)[0]}
             _put(_context, "~" + m, hit)
         market[m] = hit["chg"]
-    return 200, {"market": market, "gamma": _gamma("SPY", now), "stocks": {s: _one(s, now, market) for s in syms}}
+    return 200, {"market": market, "gamma": _gamma("SPY", now), "vix": _vix(), "stocks": {s: _one(s, now, market) for s in syms}}
+
+
+def _vix() -> Optional[dict]:
+    """The VIX level and mood (about a minute old), or None if it can't be read."""
+    from tracker import vix
+    try:
+        return vix.level(bars.live_daily(vix.VIX_SYMBOL), live=True)
+    except Exception as e:  # noqa: BLE001 - the chip is extra
+        log.info("context: VIX: %r", e)
+        return None
 
 
 # ---------------------------------------------------------------- strike chooser

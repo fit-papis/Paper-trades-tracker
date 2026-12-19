@@ -1,0 +1,118 @@
+// Workspace desk: the top bar (market status, ET clock, colours), the collapsible sidebar, the guardrails strip, the
+// session window line, the regime row, and the polling that feeds the chart, cards and rails. Information only.
+"use strict";
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+  const money = (v) => v == null ? "–" : (v < 0 ? "−$" : "$") + Math.abs(v).toFixed(0);
+  const signed = (v, d = 2) => v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(d);
+  const THEMES = ["auto", "light", "dark"];
+  const POLL = {today: 60000, live: 5000, held: 15000, lean: 60000, ctx: 60000};
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem("tt-" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem("tt-" + k, JSON.stringify(v)); } catch (e) { /* private window: fine */ } },
+  };
+  const state = {today: null, live: {agents: []}, held: [], lean: null, ctx: null};
+  const getJSON = (url) => fetch(url, {cache: "no-store"}).then((r) => r.json());
+  const visible = () => document.visibilityState === "visible";
+
+  // ---------------------------------------------------------------- top bar
+  function applyTheme(t) { if (t === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", t); }
+  function drawTheme() {
+    const t = store.get("theme", "auto");
+    $("themeBtn").textContent = {auto: "◐", light: "☀", dark: "☾"}[t];
+    $("themeBtn").setAttribute("aria-label", "Colours: " + t + " (click to change)");
+  }
+  $("themeBtn").addEventListener("click", () => {
+    const t = THEMES[(THEMES.indexOf(store.get("theme", "auto")) + 1) % THEMES.length];
+    store.set("theme", t); applyTheme(t); drawTheme();
+  });
+  applyTheme(store.get("theme", "auto")); drawTheme();
+  function setCollapsed(on) {
+    document.body.classList.toggle("collapsed", on);
+    $("collapseBtn").setAttribute("aria-expanded", String(!on));
+    $("collapseBtn").innerHTML = on ? "⇥" : "⇤ <span>Collapse</span>";
+  }
+  $("collapseBtn").addEventListener("click", () => { const on = !document.body.classList.contains("collapsed"); store.set("sideCollapsed", on); setCollapsed(on); });
+  setCollapsed(store.get("sideCollapsed", false));
+  const clockFmt = new Intl.DateTimeFormat("en-US", {timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit"});
+  function tick() { $("clock").textContent = " · " + clockFmt.format(new Date()) + " ET"; }
+  const OPEN_STATES = ["no-trade", "open", "closing"];
+  function drawMarket() {
+    const w = state.today && state.today.window;
+    const open = OPEN_STATES.includes(w);
+    $("mkt").querySelector(".dot").className = "dot " + (open ? "open" : "closed");
+    $("mktText").textContent = w ? (open ? "Market open" : "Market closed") : "…";
+  }
+
+  // ---------------------------------------------------------------- guardrails + session window
+  function drawRails() {
+    const t = state.today, box = $("rails");
+    if (!t || t.error) { box.innerHTML = `<span class="err">${esc((t && t.error) || "Today's numbers aren't available.")}</span>`; return; }
+    const lock = t.lock || {}, loss = Math.round(t.loss || 0);
+    box.classList.toggle("locked", !!lock.locked);
+    box.innerHTML = `<span class="gr"><b>Trades</b> ${t.trades} / ${t.max_trades}</span>` +
+      `<span class="gr"><b>Day P&amp;L</b> <span class="${t.pnl < 0 ? "down" : t.pnl > 0 ? "up" : ""}">${money(t.pnl)}</span> · lock at −$${t.max_loss}</span>` +
+      `<span class="gr"><b>Losses</b> ${lock.losses || 0} / ${lock.after || 2}</span>` +
+      `<span class="gr"><b>Max</b> ${money(t.max_option_order)} a trade · ${money(t.max_option_loss)} loss</span>` +
+      `<span class="spacer"></span><span class="pill ${lock.locked ? "bad" : "good"}">● ${lock.locked ? "LOCKED · " + esc(lock.why) : "OK"}</span>`;
+    const win = $("window");
+    win.classList.toggle("locked", !!lock.locked);
+    const ev = (t.events_today || []).map((e) => e.label).join(" · ");
+    win.textContent = (lock.locked ? "Locked for today: no new trades. " : "") + (t.window_line || "") + (ev ? " · " + ev : "");
+  }
+
+  // ---------------------------------------------------------------- regime row
+  function drawRegime() {
+    const c = state.ctx, lean = state.lean, out = [];
+    const g = c && c.gamma;
+    out.push(g ? `<span class="pill ${g.regime === "positive" ? "good" : "warn"}" title="Estimated from open interest. Above the flip dealer hedging tends to damp moves; below it, moves tend to run.">● ${g.regime === "positive" ? "Positive" : "Negative"} gamma · SPY ${signed(g.to_flip_pct)}% to flip${g.state === "stale" ? " · last session" : ""}</span>`
+      : `<span class="pill">Gamma unavailable</span>`);
+    const now = lean && lean.now;
+    out.push(lean && !lean.error ? `<span class="pill ${now && now.lean === "calls" ? "good" : now && now.lean === "puts" ? "bad" : ""}" title="${esc(now ? now.rule : "")}">Lean: ${now ? esc(now.lean[0].toUpperCase() + now.lean.slice(1)) + (now.weight === "half" ? " (half)" : "") + (now.posture === "sit_aside" ? " · sit aside" : "") + " since " + esc(now.time) : "none yet"}${lean.live ? "" : " · last session"}</span>`
+      : `<span class="pill">Lean unavailable</span>`);
+    const d = c && c.stocks && c.stocks.SPY && c.stocks.SPY.day_type;
+    out.push(d ? `<span class="pill ${d.type === "trend" ? "good" : d.type === "chop" ? "warn" : ""}" title="First hour's range ${d.range_x}× the last ${d.days} days' · crossed VWAP ${d.crosses} times">${d.type === "trend" ? "Trend day" : d.type === "chop" ? "Chop day · size down" : "Normal day"}</span>`
+      : `<span class="pill" title="Needs the first hour of today's session">Trend / chop: after the first hour</span>`);
+    const v = c && c.vix;
+    out.push(v ? `<span class="pill ${v.mood === "nervous" || v.mood === "fear" ? "warn" : ""}">VIX ${Number(v.value).toFixed(2)} · ${esc(v.mood)}</span>` : `<span class="pill">VIX unavailable</span>`);
+    $("regime").innerHTML = out.join("");
+    $("regAsOf").textContent = state.ctxAt ? "as of " + new Date(state.ctxAt).toLocaleTimeString("en-US", {timeZone: "America/New_York", hour: "numeric", minute: "2-digit"}) + " ET" : "";
+  }
+
+  // ---------------------------------------------------------------- feeds
+  const chart = OrbChart.mount($("orb"));
+  if (window.KeyLevels) KeyLevels.mount($("levelsCard"));
+  const locked = () => !!(state.today && state.today.lock && state.today.lock.locked);
+  function drawCards() {
+    WsCards.renderSignals($("signals"), $("sigMeta"), state.live, locked(), drawCards);
+    WsCards.renderWatchlist($("watchlist"), $("wlMeta"), state.live, (sym) => {
+      const sel = document.querySelector("#orb .osel");
+      if (sel && [...sel.options].some((o) => o.value === sym)) { sel.value = sym; sel.dispatchEvent(new Event("change")); }
+      else { const b = document.querySelector(`#orb [data-osym="${sym}"]`); if (b) b.click(); }
+      $("orb").scrollIntoView({behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+    });
+    $("heldCard").hidden = !state.held.length;
+    $("held").innerHTML = state.held.map(WsCards.heldCard).join("");
+  }
+  async function loadToday() { try { state.today = await getJSON("/api/today"); } catch (e) { state.today = {error: "Tracker not responding."}; } drawMarket(); drawRails(); drawCards(); }
+  async function loadLive() {
+    try { state.live = await getJSON("/api/live"); } catch (e) { state.live = {error: "Tracker not responding.", agents: state.live.agents || []}; }
+    chart.setBoard((state.live.agents || []).map((a) => a.symbol));
+    drawCards();
+  }
+  async function loadHeld() { try { state.held = (await getJSON("/api/held-options")).held || []; } catch (e) { /* keep the last cards */ } drawCards(); }
+  async function loadLean() { try { state.lean = await getJSON("/api/lean"); } catch (e) { state.lean = {error: "Tracker not responding."}; } chart.setLean(state.lean); drawRegime(); }
+  async function loadCtx() {
+    try { state.ctx = await getJSON("/api/desk-context?symbols=SPY"); state.ctxAt = Date.now(); } catch (e) { state.ctx = null; }
+    drawRegime();
+  }
+  WsCards.wireActions(document.body, () => state, () => { loadHeld(); loadLive(); loadToday(); });
+  tick(); setInterval(tick, 1000);
+  loadToday(); loadLive(); loadHeld(); loadLean(); loadCtx();
+  setInterval(() => visible() && loadToday(), POLL.today);
+  setInterval(() => visible() && loadLive(), POLL.live);
+  setInterval(() => visible() && loadHeld(), POLL.held);
+  setInterval(() => visible() && loadLean(), POLL.lean);
+  setInterval(() => visible() && loadCtx(), POLL.ctx);
+})();

@@ -16,6 +16,55 @@
     set(k, v) { try { localStorage.setItem("tt-" + k, JSON.stringify(v)); } catch (e) { /* private window: fine */ } },
   };
 
+  const CSS = `
+.kl-head{display:flex;align-items:center;gap:6px}.kl-head h2{margin:0;white-space:nowrap}
+.kl-seg{padding:2px;gap:2px}
+.kl-seg button,.kl-refresh{border:none;background:none;padding:4px 7px;border-radius:7px;font-size:12px;font-weight:650;color:var(--muted);cursor:pointer;min-height:28px}
+.kl-seg button[aria-pressed="true"]{background:var(--card);color:var(--ink);outline:1px solid var(--line)}
+.kl-refresh{border:1px solid var(--line)}
+.kl-seg button:focus-visible,.kl-refresh:focus-visible{outline:2px solid var(--accent)}
+.kl-body{display:flex;flex-direction:column;gap:8px;font-variant-numeric:tabular-nums}
+.kl-fresh{font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.kl-dot{width:7px;height:7px;border-radius:50%;background:var(--mid)}.kl-dot.fresh{background:var(--ok)}.kl-dot.stale{background:var(--warn)}.kl-dot.unavailable{background:var(--bad)}
+.kl-regime{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.kl-pill{font-size:12px;font-weight:650;padding:2px 9px;border-radius:999px;background:var(--soft);color:var(--muted)}
+.kl-pill.up{color:var(--buy);background:color-mix(in srgb,var(--buy) 14%,transparent)}.kl-pill.down{color:var(--sell);background:color-mix(in srgb,var(--sell) 14%,transparent)}
+.kl-say{margin:0}
+.kl-sec{display:flex;flex-direction:column;gap:4px}
+.kl-row{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.kl-chip{font-size:11px;font-weight:650;padding:1px 7px;border-radius:999px;background:var(--soft);color:var(--muted)}.kl-chip.warn{color:var(--warn);background:color-mix(in srgb,var(--warn) 16%,transparent)}
+.kl-corr,.kl-band{position:relative;height:16px;border-radius:999px;background:var(--bg);border:1px solid var(--line)}
+.kl-span{position:absolute;top:3px;bottom:3px;border-radius:999px;background:color-mix(in srgb,var(--accent) 35%,transparent)}
+.kl-spot,.kl-mk{position:absolute;top:50%;transform:translate(-50%,-50%);font-size:11px;font-style:normal;line-height:1;color:var(--ink)}
+.kl-mk.call_wall{color:var(--buy)}.kl-mk.put_wall{color:var(--sell)}.kl-mk.flip{color:var(--warn)}.kl-mk.max_pain{color:var(--muted)}
+.kl-ladder{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.kl-lv{display:grid;grid-template-columns:14px 1fr auto 52px;grid-template-rows:auto 5px;gap:0 6px;align-items:center;font-size:12px;padding:3px 6px;border-radius:7px}
+.kl-lv.spot{background:var(--soft);font-weight:650}
+.kl-num{text-align:right}
+.kl-ic.call_wall{color:var(--buy)}.kl-ic.put_wall{color:var(--sell)}.kl-ic.flip{color:var(--warn)}.kl-ic.max_pain{color:var(--muted)}
+.kl-track{grid-column:1/-1;position:relative;height:3px;background:var(--line);border-radius:2px}
+.kl-bar{position:absolute;top:0;height:3px;border-radius:2px;background:var(--muted)}
+.kl-bar.right{left:50%}.kl-bar.left{right:50%}
+.kl-bar.call_wall{background:var(--buy)}.kl-bar.put_wall{background:var(--sell)}.kl-bar.flip{background:var(--warn)}
+.kl-bar.beyond{--c:var(--muted);background:repeating-linear-gradient(90deg,var(--c) 0 5px,transparent 5px 9px)}
+.kl-bar.beyond.call_wall{--c:var(--buy)}.kl-bar.beyond.put_wall{--c:var(--sell)}.kl-bar.beyond.flip{--c:var(--warn)}
+.kl-meta{margin-top:2px}
+.kl-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.kl-last{font-size:11.5px;font-weight:650;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.kl-err{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.kl-retry{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:4px 10px;cursor:pointer;min-height:28px}
+.kl-skel{display:flex;flex-direction:column;gap:8px}.kl-skel i{display:block;height:12px;border-radius:6px;background:var(--soft)}
+.kl-skel i:nth-child(odd){width:70%}
+@media (prefers-reduced-motion:no-preference){.kl-skel i{animation:klpulse 1.2s ease-in-out infinite alternate}}
+@keyframes klpulse{to{opacity:.45}}`;
+  function addStyles() {
+    if (document.getElementById("kl-styles")) return;
+    const st = document.createElement("style");
+    st.id = "kl-styles";
+    st.textContent = CSS;
+    document.head.appendChild(st);
+  }
+
   function asOf(f) {
     if (!f || !f.as_of) return "unavailable";
     const d = new Date(f.as_of);
@@ -103,6 +152,7 @@
   }
 
   function mount(card) {
+    addStyles();
     let sym = store.get("levelsSym", "SPY");
     if (!SYMBOLS.includes(sym)) sym = "SPY";
     card.innerHTML = `<div class="kl-head"><h2 id="klH">Key levels</h2><span class="spacer"></span>` +

@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### New Desk page (wireframe B1, alongside the old screens)
+- **`/workspace`**: one page with a top bar (market open / closed, ET clock, colours), a sidebar that collapses,
+  today's guardrails (trades, day P&L against the lock, losses in a row, per-trade limits) and the session window.
+- **Market regime row:** SPY gamma regime and distance to the flip, the index lean and since when, trend / chop
+  day, VIX. Each says "last session" or "unavailable" instead of showing an old or empty number as current.
+- **Opening-range chart** for SPY, QQQ, IWM or any board stock, as candles or a line: the range shaded, range
+  high / low, VWAP, chase limits, previous close, gamma flip, walls and max pain, the lean lane under it, levels
+  off the chart named below it, a crosshair you can move with ← → (Home / End, Esc), and a text summary for
+  screen readers. Data from the new `/api/orb` (Yahoo 5-minute bars, delayed).
+- **Signal cards** for board stocks at a trigger: the reason, the picked contract, its cost and max loss, the
+  context tags, and "Mark as taken" / "Skip + reason". These only record what you did; nothing places an order.
+  A contract over your per-trade limit says so and can't be marked. Locked days show LOCKED instead.
+- **Holding** cards priced at the bid with a sell-ladder bar (stop, +30 / +55 / +80 steps, where you are now),
+  best %, time in trade, the pace note and stop / flat-by warnings. Right rail: Key levels card and watchlist.
+- Light and dark, phone to wide screen. The old Tracker and Live Desk pages are unchanged and still there.
+- The Key levels card's styles moved into `levels.js` so both pages can use it. `/api/desk-context` now also
+  returns the VIX level.
+
 ### Index lean timeline (phase 3)
 - **Live Desk:** an Index lean card shows SPY across the session, a Calls / Puts / Neither lane under it (paler
   for half weight), a marker at every change and a Reads list: one line per change naming the rule that fired.

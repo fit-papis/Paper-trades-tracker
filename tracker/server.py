@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import parse_qs, urlparse
 
-from tracker import (accounts, bars, clock, flow, follows, health, indicators, keylevels, leanline, liveapi, monitor, netguard, plays,
+from tracker import (accounts, bars, clock, flow, follows, health, indicators, keylevels, leanline, liveapi, orbdata, monitor, netguard, plays,
                      playscan, playspage, secure)
 from tracker.skills import APP_ROOT, TRADER, read_json
 
@@ -34,10 +34,11 @@ APP_HTML = Path(__file__).resolve().parent / "app.html"
 NEWS_HTML = Path(__file__).resolve().parent / "news.html"
 FLOW_HTML = Path(__file__).resolve().parent / "flow.html"
 DESK_HTML = Path(__file__).resolve().parent / "desk.html"
+WORKSPACE_HTML = Path(__file__).resolve().parent / "workspace.html"
 HEALTH_HTML = Path(__file__).resolve().parent / "health.html"
 LIVE = None   # the live watcher (set by serve); the Live Desk reads its snapshot
-PAGES = {"/": APP_HTML, "/news": NEWS_HTML, "/flow": FLOW_HTML, "/desk": DESK_HTML, "/health": HEALTH_HTML}
-STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js", "levels.js", "lean.js")}
+PAGES = {"/": APP_HTML, "/news": NEWS_HTML, "/flow": FLOW_HTML, "/desk": DESK_HTML, "/health": HEALTH_HTML, "/workspace": WORKSPACE_HTML}
+STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js", "levels.js", "lean.js", "orbchart.js", "wscards.js", "ws.js")}
 TRACK = APP_ROOT / "track.py"
 PRACTICE_ROOT = APP_ROOT / "practice"
 SEED_FILES = ("config.json", "tracker.json", "focus.json", "watchlist.json", "universe.txt",
@@ -296,6 +297,7 @@ DESK_OPT_TTL_S = 60   # Yahoo's option prices move slowly (and lag); the desk es
 def _desk_contract(c: dict) -> dict:
     """The options card cut down to what a Live Desk card shows: the picked contract and its buy / sell / stop prices."""
     base = {"kind": c.get("kind"), "verdict": c.get("verdict"), "reasons": (c.get("reasons") or [])[:2],
+            "badges": c.get("badges") or [], "index_lean": c.get("index_lean"),
             "expiry": c.get("expiry"), "dte": c.get("dte"), "stock_at": c.get("price"), "levels": c.get("levels"),
             "exits": c.get("exits")}
     rows = c.get("contracts") or []
@@ -577,6 +579,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(*liveapi.strikes_page(q, rules()))
             if url.path == "/api/brief":
                 return self._json(200, liveapi.brief_page(rules()))
+            if url.path == "/api/orb":
+                r = rules()
+                return self._json(200, orbdata.page(q.get("symbol") or "SPY", int(r.get("or_minutes") or 30),
+                                                    float(r.get("chase_limit_pct") or 1.0)))
             if url.path == "/api/lean":
                 return self._json(200, leanline.page(int(rules().get("or_minutes") or 30)))
             if url.path == "/api/levels":

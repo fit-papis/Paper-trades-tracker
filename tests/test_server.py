@@ -97,7 +97,20 @@ class MonitorArgsTests(unittest.TestCase):
                 server.build_args("option_order", {"symbol": "SOFI", **bad})
 
     def test_only_whitelisted_static_files(self):
-        self.assertEqual(set(server.STATIC), {"board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js", "levels.js", "lean.js"})
+        self.assertEqual(set(server.STATIC), {"board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js", "levels.js", "lean.js", "orbchart.js", "wscards.js", "ws.js"})
+
+
+class WorkspaceTests(unittest.TestCase):
+    def test_workspace_page_is_served(self):
+        self.assertIn("/workspace", server.PAGES)
+        self.assertTrue(server.PAGES["/workspace"].exists())
+
+    def test_desk_contract_passes_tags_and_lean(self):
+        c = {"kind": "call", "verdict": "OK", "badges": [{"tag": "ROOM TIGHT", "tone": "warn", "why": "x"}],
+             "index_lean": {"lean": "calls"}, "contracts": []}
+        out = server._desk_contract(c)
+        self.assertEqual(out["badges"][0]["tag"], "ROOM TIGHT")
+        self.assertEqual(out["index_lean"]["lean"], "calls")
 
 
 if __name__ == "__main__":
