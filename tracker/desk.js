@@ -143,6 +143,7 @@
   const TF_KEY = "desk.tf";
   let tf = 300, demoCandles = false, lastBucket = null;
   try { tf = localStorage.getItem(TF_KEY) === "900" ? 900 : 300; } catch (e) { /* storage blocked: default 5m */ }
+  const LEVELS_REFRESH_MS = 30 * 60 * 1000;
   const candleBy = {};   // symbol -> {bars, at, err, busy}
 
   async function loadCandles(sym) {
@@ -159,8 +160,21 @@
     candleBy[sym].busy = false;
     if (snap && !demo) render(snap);
   }
+  const levelsBy = {};   // symbol -> {flip, call_wall, put_wall, at, busy}: estimated once a day on the server
+  async function loadLevels(sym) {
+    const c = levelsBy[sym];
+    if (c && (c.busy || Date.now() - c.at < LEVELS_REFRESH_MS)) return;
+    levelsBy[sym] = {...(c || {}), busy: true, at: Date.now()};
+    try {
+      const L = await (await fetch("/api/levels?symbol=" + encodeURIComponent(sym), {cache: "no-store"})).json();
+      levelsBy[sym] = {flip: L.flip, call_wall: L.call_wall, put_wall: L.put_wall, at: Date.now(), busy: false};
+    } catch (e) {
+      levelsBy[sym] = {at: Date.now(), busy: false};   // no levels: the chart just leaves those lines out
+    }
+  }
   function refreshCandles(agents, epoch) {
     if (demoCandles) return;
+    agents.forEach((a) => loadLevels(a.symbol));
     const bucket = Math.floor(epoch / 300);
     const boundary = lastBucket != null && bucket !== lastBucket;
     lastBucket = bucket;
@@ -173,11 +187,15 @@
 
   function chartLines(a, pl) {
     const L = (price, color, label, key, dash) => ({price, color, label, key, dash});
+    const O = (price, color, label, dash) => ({price, color, label, key: false, dash, off: true});   // listed when off the chart
+    const lv = levelsBy[a.symbol] || {};
     return [
       L(pl.trigger, "--cross", "TRIG", true), L(pl.limit, "--warn", "LIMIT", true, [2, 3]), L(pl.entry, "--hold", "ENTRY", true),
       L(pl.stop, "--sell", "STOP", true), L(pl.target, "--buy", "TARGET", true), L(pl.sellFrom, "--buy", "SELL", true, [2, 3]),
       L(a.put_level, "--put", "PUT TRIG", true),
       L(a.vwap, "--vwap", "VWAP", false, [1, 3]), L(a.pm_high, "--pm", "PM HI", false, [3, 3]),
+      O(a.prev_close, "--muted", "PREV", [4, 4]), O(lv.flip, "--warn", "FLIP", [1, 2]),
+      O(lv.call_wall, "--buy", "C WALL", [10, 3]), O(lv.put_wall, "--sell", "P WALL", [10, 3]),
     ];
   }
   function drawCharts(box, agents, s) {

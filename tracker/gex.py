@@ -119,3 +119,28 @@ def wall_in_the_way(g: dict, kind: str, target: Optional[float]) -> Optional[str
     if kind == "put" and g.get("put_wall") and target < g["put_wall"] < s:
         return "Put wall $%g sits between the price and your target $%.2f" % (g["put_wall"], target)
     return None
+
+
+def max_pain(chain: dict) -> Optional[float]:
+    """The strike where the options of one expiry would pay their holders the least at expiry (open interest
+    only, so an end-of-day estimate). None when the chain has no open interest."""
+    legs = [(float(c.get("strike") or 0), int(c.get("openInterest") or 0), side)
+            for side in ("calls", "puts") for c in chain.get(side) or []]
+    legs = [(k, oi, side) for k, oi, side in legs if k > 0 and oi > 0]
+    if not legs:
+        return None
+
+    def payout(x: float) -> float:
+        return sum(oi * MULTIPLIER * (max(0.0, x - k) if side == "calls" else max(0.0, k - x)) for k, oi, side in legs)
+
+    return min(sorted({k for k, _, _ in legs}), key=payout)
+
+
+def corridor(s: float, call_wall: Optional[float], put_wall: Optional[float]) -> Optional[dict]:
+    """The put wall to call wall span: its width in $ and % of the price, and where the price sits in it."""
+    if not s or call_wall is None or put_wall is None:
+        return None
+    lo, hi = min(call_wall, put_wall), max(call_wall, put_wall)
+    status = "above call wall" if s > call_wall else "below put wall" if s < put_wall else "inside"
+    return {"low": lo, "high": hi, "width": round(hi - lo, 2), "width_pct": round((hi - lo) / s * 100, 2),
+            "status": status}

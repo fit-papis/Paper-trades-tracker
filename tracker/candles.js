@@ -62,6 +62,7 @@
    * @param {HTMLCanvasElement} cv
    * @param {{bars: Array<number[]>, sec: number, live: boolean, lines: Array<{price:number,color:string,label:string,dash?:number[],key?:boolean}>,
    *          band?: {lo:number, hi:number, color:string}, price?: number, empty?: string}} o
+ *   A line with off: true is listed in the corner when it is outside the price range.
    */
   function draw(cv, o) {
     const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
@@ -167,6 +168,14 @@
       if (t.now) { g.strokeStyle = t.color; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(x0, t.y); g.lineTo(x1, t.y); g.stroke(); g.setLineDash([]); }
       g.fillStyle = "#06090d"; g.fillText(t.text, tx + 5, t.ty + 3.5, tw - 8);
     });
+
+    // levels that don't fit, named in the top-left corner so they aren't silently missing
+    const off = lines.filter((l) => l.off && !inView(l.price)).sort((a, b) => b.price - a.price)
+      .map((l) => `${l.price > hi ? "↑" : "↓"} ${l.label} ${l.price.toFixed(2)}`);
+    if (off.length) {
+      g.font = "10px " + mono; g.textAlign = "left"; g.fillStyle = col("--muted");
+      g.fillText("Off chart: " + off.join(" · "), x0 + 4, y0 + 10, plotW - 8);
+    }
   }
 
   window.Candles = {merge, group, draw, BAR5};

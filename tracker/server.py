@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import parse_qs, urlparse
 
-from tracker import (accounts, bars, clock, flow, follows, health, indicators, liveapi, monitor, netguard, plays,
+from tracker import (accounts, bars, clock, flow, follows, health, indicators, keylevels, liveapi, monitor, netguard, plays,
                      playscan, playspage, secure)
 from tracker.skills import APP_ROOT, TRADER, read_json
 
@@ -37,7 +37,7 @@ DESK_HTML = Path(__file__).resolve().parent / "desk.html"
 HEALTH_HTML = Path(__file__).resolve().parent / "health.html"
 LIVE = None   # the live watcher (set by serve); the Live Desk reads its snapshot
 PAGES = {"/": APP_HTML, "/news": NEWS_HTML, "/flow": FLOW_HTML, "/desk": DESK_HTML, "/health": HEALTH_HTML}
-STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js")}
+STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js", "levels.js")}
 TRACK = APP_ROOT / "track.py"
 PRACTICE_ROOT = APP_ROOT / "practice"
 SEED_FILES = ("config.json", "tracker.json", "focus.json", "watchlist.json", "universe.txt",
@@ -280,6 +280,14 @@ def candles_page(q) -> tuple[int, dict]:
     with _candles_lock:
         _candles[sym] = (time.time(), out)
     return 200, out
+
+
+def levels_page(q) -> tuple[int, dict]:
+    """Key levels (gamma regime, walls, flip, max pain, 7-day expected move) for one symbol, saved once a day."""
+    sym = (q.get("symbol") or "SPY").strip().upper()
+    if not bars.valid(sym):
+        return 400, {"error": "Not a ticker: %r" % sym[:12]}
+    return 200, keylevels.get(sym, refresh=q.get("refresh") == "1")
 
 
 DESK_OPT_TTL_S = 60   # Yahoo's option prices move slowly (and lag); the desk estimates between reads from the stock
@@ -569,6 +577,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(*liveapi.strikes_page(q, rules()))
             if url.path == "/api/brief":
                 return self._json(200, liveapi.brief_page(rules()))
+            if url.path == "/api/levels":
+                return self._json(*levels_page(q))
             if url.path == "/api/sectors":
                 return self._json(200, liveapi.sectors_page())
             if url.path == "/api/held-options":

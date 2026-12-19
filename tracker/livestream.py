@@ -18,7 +18,7 @@ import time
 from collections import deque
 from typing import Callable, Optional
 
-from tracker import bars, clock, events, health, livealert, monitor, netguard, premarket
+from tracker import bars, clock, events, health, keylevels, livealert, monitor, netguard, premarket
 from tracker.skills import TRADER, append_jsonl
 
 log = logging.getLogger("livestream")
@@ -252,6 +252,12 @@ class Watcher:
             log.warning("backup failed: %r", e)
         if events.closed_all_day(today):
             return
+        try:
+            failed = keylevels.morning(now)
+        except Exception as e:  # noqa: BLE001 - levels are extra; the self-test below must still run
+            failed = ["all (%r)" % e]
+        if failed:
+            log.warning("key levels unavailable for %s", ", ".join(failed))
         problems = health.self_test(health.default_checks())
         audit = health.package_audit()
         if not audit.get("ok", True):

@@ -1,0 +1,36 @@
+# Stack notes
+
+A short map for anyone adding a feature. Information only: nothing in this app places orders.
+
+## Stack
+- **Python 3.9+, standard library first.** `track.py` is the CLI; `track.py app` serves the local web app
+  (`tracker/server.py`, `http.server`, port 8765). Tests: `python3 -m unittest discover -s tests` (CI runs the same).
+- **Front end:** plain HTML + JS, no build step. `tracker/app.html` (Tracker tab, light and dark), `tracker/desk.html`
+  (Live Desk, dark only), and one script per feature in `tracker/*.js`. Every script must be listed in
+  `server.STATIC`, and the page CSP only runs scripts that carry the page's nonce.
+- **Personal data** lives in `trader/` (git-ignored): settings (`tracker.json`, `config.json`), journal, caches.
+
+## Data
+- **Bars:** `tracker/bars.py`: Yahoo first, with an optional bring-your-own-key backup feed. Delayed or free data:
+  fine for review, not for live triggers.
+- **Live ticks:** `tracker/livestream.py` (Yahoo push stream). Its `Watcher` also runs the 9:00 weekday jobs
+  (pre-market summary, self-test, backup, key levels).
+- **Option chains:** `tracker/optchain.py` (Yahoo, delayed, cached 60 s). Open interest updates overnight.
+
+## Where things are
+| Area | Files |
+|---|---|
+| ORB signals (opening range, VWAP, 5-min close trigger, chase limit) | `signals.py`, `livealert.py` |
+| Sell ladder, stop, trail, daily locks | `habits.py`, `ticket.py`, `options.py` |
+| Dealer gamma: walls, flip, max pain, corridor | `gex.py` |
+| Key levels card (SPY / QQQ / IWM) | `keylevels.py`, `levels.js`, `/api/levels` |
+| Expected move (ATM straddle), IV rank | `indicators.py` |
+| Source, as-of time and fresh / stale / unavailable | `freshness.py` |
+| Live Desk candles and price lines | `candles.js`, `desk.js` |
+| Plays finder and outcome math | `playscan.py`, `playreads.py`, `plays.py` |
+| Journal and results | `journal.py`, `insights.py`, `results.js` |
+
+## Rules for new modules
+- Missing data is never 0: return `None` and show "unavailable". Attach a `freshness` stamp to market numbers.
+- All times are New York time (`clock.now_ny()`); early-close days come from `events.py`.
+- Outbound calls only via the host allow-list in `safeurl.py`.
