@@ -5,7 +5,7 @@
 (function () {
   const {esc, money, pct, time12, spark, dots} = window.WsUtil;
   const FILTERS = [
-    ["sessions", "Range", [["1", "Today"], ["5", "5 sessions"], ["20", "20 sessions"], ["all", "All"]]],
+    ["sessions", "Range", [["1", "Latest session"], ["5", "5 sessions"], ["20", "20 sessions"], ["all", "All"]]],
     ["side", "Side", [["all", "All"], ["call", "Calls"], ["put", "Puts"]]],
     ["scope", "What", [["all", "All"], ["index", "Index"], ["single", "Single names"]]],
     ["grade", "Grade", [["all", "All"], ["A", "A"], ["B", "B"], ["C", "C"]]],
@@ -18,9 +18,9 @@
     set(k, v) { try { localStorage.setItem("tt-" + k, JSON.stringify(v)); } catch (e) { /* private window */ } },
   };
 
-  function rateRow(label, r, extra) {
+  function rateRow(label, r, extra, bad) {
     const w = r.pct == null ? 0 : r.pct;
-    return `<div class="rr"><span class="rr-l">${label}</span><b class="rr-p">${r.pct == null ? "–" : r.pct.toFixed(1) + "%"}</b>` +
+    return `<div class="rr${bad ? " bad" : ""}"><span class="rr-l">${label}</span><b class="rr-p">${r.pct == null ? "–" : r.pct.toFixed(1) + "%"}</b>` +
       `<span class="rr-k">${r.k}/${r.n}</span><span class="rr-bar" aria-hidden="true"><i style="width:${w}%"></i>` +
       (r.ci ? `<u style="left:${r.ci[0]}%;width:${(r.ci[1] - r.ci[0]).toFixed(1)}%"></u>` : "") + `</span>` +
       `<span class="rr-ci">${r.ci ? `95% range ${r.ci[0]}–${r.ci[1]}%` : "no priced trades"}</span>${extra || ""}</div>`;
@@ -55,11 +55,11 @@
       trades.map((t) => {
         const o = t.outcome;
         return `<tr class="click" tabindex="0" data-trade="${esc(t.id)}"><td>${esc(t.date.slice(5))} · ${time12(t.entry_time)}</td>` +
-          `<td><b>${esc(t.label)}</b>${t.folded ? ` <span class="small" title="Same contract again within 15 minutes: counted once">+${t.folded} repeat</span>` : ""}</td>` +
+          `<td><b>${esc(t.label)}</b>${t.repeat_of ? ` <span class="small" title="Same contract again within 15 minutes: in the list and P&amp;L, left out of hit rates">repeat</span>` : ""}</td>` +
           `<td class="num">$${Number(t.entry).toFixed(2)}</td><td class="num ${o && o.peak_pct > 0 ? "up" : ""}">${o ? pct(o.peak_pct) : "–"}</td>` +
           `<td>${o ? spark(o.spark, t.entry) + dots(o, steps) : `<span class="small">unpriced</span>`}</td>` +
           `<td class="num ${o && o.low_pct < 0 ? "down" : ""}">${o ? pct(o.low_pct) : "–"}</td>` +
-          `<td>${esc(t.status === "open" ? "Open" : o && o.stop_first ? "Stopped" : "Closed")}</td>` +
+          `<td>${esc(t.status === "open" ? "Open" : o && o.stopped ? "Stopped" : "Closed")}</td>` +
           `<td class="num ${t.pnl > 0 ? "up" : t.pnl < 0 ? "down" : ""}">${money(t.pnl)}</td></tr>`;
       }).join("") + `</tbody></table></div></section>`;
   }
@@ -79,8 +79,8 @@
     const small = s.small ? `<span class="pill warn">Small sample: under 10 priced trades</span>` : "";
     box.innerHTML = filt +
       `<div class="rgrid"><section class="card"><div class="chead"><h2>Sell-ladder steps reached</h2>${small}<span class="spacer"></span>` +
-      `<span class="meta">${esc(d.basis)}</span></div><p class="meta">Priced ${s.measured} of ${s.trades} · unpriced ${s.unpriced} (no recorded path)</p>` +
-      s.ladder.map((r) => rateRow(`+${r.step}%`, r)).join("") + rateRow(`Stopped −${s.stop_pct}%`, s.stopped) +
+      `<span class="meta">${esc(d.basis)}</span></div><p class="meta">Counted ${s.measured} of ${s.trades} · unpriced ${s.unpriced} (no recorded path)${s.repeats ? ` · ${s.repeats} repeat${s.repeats > 1 ? "s" : ""} of the same contract within 15 min left out` : ""}</p>` +
+      s.ladder.map((r) => rateRow(`+${r.step}%`, r)).join("") + rateRow(`Stopped −${s.stop_pct}%`, s.stopped, "", true) +
       `<p class="meta">A step counts when the bid reached it while you held. Peaks are price moves after your entry, not what you sold for.</p></section>` +
       `<section class="card"><h2>Outcome mix</h2><div class="donut">${donut(s.mix, s.trades)}</div></section></div>` +
       `<div class="tiles"><div class="card tile"><span>Stop cut a winner</span><b>${s.stop_cut_winner}</b><small>dipped to −${s.stop_pct}% first, then ran to +${s.steps[0]}% by 4:00 PM</small></div>` +
@@ -107,11 +107,11 @@
       if (b) { f = {...f, [b.dataset.f]: b.dataset.v}; store.set("resFilters", f); load(); return; }
       if (e.target.closest("[data-rretry]")) { load(); return; }
       const row = e.target.closest("[data-trade]");
-      if (row) onOpen(row.dataset.trade, row);
+      if (row) onOpen(row.dataset.trade, row, f);
     });
     box.addEventListener("keydown", (e) => {
       const row = e.target.closest("[data-trade]");
-      if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(row.dataset.trade, row); }
+      if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(row.dataset.trade, row, f); }
     });
     return {load};
   }
@@ -124,7 +124,7 @@
 @media (max-width:760px){.rr{grid-template-columns:90px 56px 50px 1fr}.rr-ci{grid-column:1/-1;font-size:12px}}
 .rr-p{font-size:15px}.rr-k,.rr-ci{color:var(--muted);font-size:12.5px}
 .rr-bar{position:relative;height:10px;border-radius:999px;background:var(--soft);overflow:hidden}
-.rr-bar i{position:absolute;inset:0 auto 0 0;background:var(--buy);border-radius:999px}
+.rr-bar i{position:absolute;inset:0 auto 0 0;background:var(--buy);border-radius:999px}.rr.bad .rr-bar i{background:var(--sell)}
 .rr-bar u{position:absolute;top:3px;bottom:3px;border:1.5px solid var(--ink);border-width:0 1.5px;opacity:.55}
 .donut{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
 .mix{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}

@@ -293,7 +293,7 @@ def levels_page(q) -> tuple[int, dict]:
 
 RESULT_CHOICES = {"sessions": ("all", "1", "5", "20"), "side": ("all", "call", "put"),
                   "scope": ("all", "index", "single"), "grade": ("all", "A", "B", "C")}
-TRADE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+TRADE_ID_RE = re.compile(r"^[A-Za-z0-9_.:+-]{1,80}$")   # journal ids carry dates and times
 
 
 def _choices(q) -> dict:
@@ -324,8 +324,14 @@ def trade_page(q) -> tuple[int, dict]:
     pid = q.get("id") or ""
     if not TRADE_ID_RE.fullmatch(pid):
         return 400, {"error": "unknown trade"}
-    rows = list(reversed(tradestats.gather(rules())))
-    d = tradestats.detail(rows, pid)
+    try:
+        f = _choices(q)
+    except BadInput as e:
+        return 400, {"error": str(e)}
+    cfg, now = rules(), clock.now_ny()
+    rows = tradestats.pick(tradestats.gather(cfg), now.date(), None if f["sessions"] == "all" else int(f["sessions"]),
+                           f["side"], f["scope"], f["grade"])
+    d = tradestats.detail(list(reversed(rows)), pid)
     return (200, d) if d else (404, {"error": "unknown trade"})
 
 

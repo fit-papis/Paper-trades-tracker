@@ -5,7 +5,8 @@
 ### Results, trade detail and session recap (phase 4)
 - **Recording (starts with your next trade):** from the moment you mark a trade taken on the Desk, the option's bid
   is saved once a minute until 4:00 PM on the day of your last sell (`trader/trade_paths/`, kept 45 days). The
-  live watcher records all session, so no Desk tab needs to be open. When you mark it taken the server also saves
+  live watcher records all session whenever the app is running (no Desk tab needs to be open; with the app
+  closed nothing is recorded). When you mark it taken the server also saves
   the context: session window, SPY gamma regime, index lean and its rule, the stock's opening range and chase
   limits, nearest walls, and the cost against your per-trade limit. Anything it can't read is listed as missing.
 - **Per trade, at the bid:** peak, low before the peak, time to peak, which of your sell-ladder steps it reached
@@ -16,7 +17,8 @@
   (6/9 → 35.4–87.9%), a small-sample flag under 10 trades, outcome mix, stop-cut-a-winner count, median time to
   peak, median peak ÷ dip, P&L, the trade list with each path, and breakdowns by 30-minute entry bucket, side,
   index vs single name, ticker and grade. Filters: today / 5 / 20 sessions / all, side, index or single, grade.
-  The same contract again within 15 minutes counts once.
+  The same contract again within 15 minutes stays in the list and P&L but counts once in hit rates. "Stopped"
+  means the bid hit your stop before your first step, even if it ticked up first.
 - **Trade drawer:** milestone track, playback (entry, low before peak, steps, peak, each sell), why and grade,
   context at entry, and your rules checked at that moment (window, cost, chase limit, with the lean).
 - **Session recap** (`/workspace#recap`, from 4:05 PM; ‹ › for earlier days): tiles (trades, won, P&L, rules

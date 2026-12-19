@@ -38,7 +38,7 @@
   }
   function body(d) {
     const o = d.outcome;
-    const status = d.status === "open" ? "Open" : o && o.stop_first ? "Stopped" : "Closed";
+    const status = d.status === "open" ? "Open" : o && o.stopped ? "Stopped" : "Closed";
     return `<header class="dr-h"><div><h2 id="drH">${esc(d.label)}</h2><p class="meta"><span class="pill ${status === "Stopped" ? "bad" : status === "Open" ? "info" : ""}">${status}</span>` +
       ` In ${px(d.entry)} at ${time12(d.entry_time)} ET · ${esc(d.date)} · ${d.qty || "?"} contracts</p></div><span class="spacer"></span>` +
       `<button class="iconbtn" type="button" data-dnav="${esc(d.prev || "")}" ${d.prev ? "" : "disabled"} aria-label="Newer trade">‹</button>` +
@@ -61,13 +61,13 @@
     el.setAttribute("aria-labelledby", "drH");
     el.hidden = true;
     document.body.appendChild(el);
-    let opener = null, openId = null;
+    let opener = null, openId = null, params = {};
     async function show(id) {
       openId = id;
       el.hidden = false;
       el.innerHTML = `<div class="dr-b"><span class="skel" style="width:60%"></span></div>`;
       try {
-        const r = await fetch("/api/trade?id=" + encodeURIComponent(id), {cache: "no-store"});
+        const r = await fetch("/api/trade?" + new URLSearchParams({...params, id}), {cache: "no-store"});
         const d = await r.json();
         if (openId !== id) return;
         el.innerHTML = r.ok ? body(d) : `<div class="dr-b err">${esc(d.error || "Trade not found.")} <button class="btn" type="button" data-dclose>Close</button></div>`;
@@ -86,7 +86,7 @@
       if (e.target.closest("[data-dclose]")) close();
     });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !el.hidden) close(); });
-    return {open(id, from) { opener = from || null; show(id); }, close};
+    return {open(id, from, filters) { opener = from || null; params = filters || {}; show(id); }, close};
   }
 
   const STYLES = `

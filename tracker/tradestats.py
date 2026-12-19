@@ -65,7 +65,9 @@ def outcome(trade: dict, path: list, cfg: dict) -> Optional[dict]:
             "peak_pct": mine["peak_pct"], "peak_at": mine["peak_at"], "peak": mine["peak"],
             "low_pct": mine["low_pct"], "low_at": mine["low_at"], "low": mine["low"],
             "to_peak_min": mine["to_peak_min"], "ratio": mine["ratio"], "milestones": mine["milestones"],
-            "best_step": max(reached) if reached else None, "stopped": mine["stop_at"] is not None,
+            # stopped: the bid hit your stop before it reached your first step (it may have ticked up first)
+            "best_step": max(reached) if reached else None,
+            "stopped": mine["stop_at"] is not None and not mine["milestones"][0]["before_stop"],
             "stop_at": mine["stop_at"], "stop_first": mine["stop_first"],
             "day_peak_pct": day["peak_pct"], "day_peak_at": day["peak_at"],
             # would your stop have cut a winner: it dipped to the stop before the peak, and the peak reached step 1
@@ -85,7 +87,7 @@ def band(o: Optional[dict], steps: tuple) -> str:
     """Outcome group: stopped / under step 1 / +30 / +55 / +80+ (your own step numbers)."""
     if not o:
         return "unpriced"
-    if o["stop_first"]:
+    if o["stopped"]:
         return "stopped"
     if o["best_step"] is None:
         return "under +%g%%" % steps[0]
@@ -123,18 +125,23 @@ def _row(t: dict, pid: Optional[str], status: str) -> dict:
 
 
 def fold(rows: list[dict]) -> list[dict]:
-    """The same contract again within FOLD_MIN minutes counts once (the first entry stands; repeats are noted)."""
-    out, last = [], {}
+    """The same contract again within FOLD_MIN minutes is marked repeat_of the first: every trade stays (counts,
+    P&L, the list) but a repeat is left out of hit rates, so one move isn't counted twice."""
+    out, first = [], {}
     for r in rows:
         t = tradepath.epoch(r["opened"])
-        prev = last.get(r["contract"])
+        prev = first.get(r["contract"])
         if prev is not None and t - prev[0] <= FOLD_MIN * 60:
-            prev[1]["folded"] = prev[1].get("folded", 0) + 1
+            out.append({**r, "repeat_of": prev[1]})
             continue
-        keep = {**r}
-        last[r["contract"]] = (t, keep)
-        out.append(keep)
+        first[r["contract"]] = (t, r["id"])
+        out.append({**r})
     return out
+
+
+def counted(rows: list[dict]) -> list[dict]:
+    """The trades that count in hit rates: priced, and not a repeat."""
+    return [r for r in rows if r["outcome"] and not r.get("repeat_of")]
 
 
 # ---------------------------------------------------------------- filters
@@ -171,7 +178,7 @@ def time_bucket(hhmm: str) -> str:
 
 
 def _slice(rows: list[dict], steps: tuple) -> dict:
-    measured = [r for r in rows if r["outcome"]]
+    measured = counted(rows)
     vals = [r["pnl"] for r in rows if r["pnl"] is not None]
     hit = sum(1 for r in measured if r["outcome"]["best_step"] is not None)
     return {"n": len(rows), "measured": len(measured), "first_step": rate(hit, len(measured)),
@@ -189,14 +196,15 @@ def _median(vals: list) -> Optional[float]:
 
 def stats(rows: list[dict], cfg: dict) -> dict:
     steps = ladder_steps(cfg)
-    measured = [r for r in rows if r["outcome"]]
+    measured = counted(rows)
     n = len(measured)
     o = [r["outcome"] for r in measured]
     ladder = [{"step": s, **rate(sum(1 for x in o if x["best_step"] is not None and x["best_step"] >= s), n)}
               for s in steps]
     mix = defaultdict(int)
     for r in rows:
-        mix[band(r["outcome"], steps)] += 1
+        if not r.get("repeat_of"):
+            mix[band(r["outcome"], steps)] += 1
     groups = {"by_time": lambda r: time_bucket(r["entry_time"]), "by_side": lambda r: r["side"] or "not marked",
               "by_ticker": lambda r: r["symbol"], "by_grade": lambda r: "grade " + r["grade"] if r["grade"] else "not graded",
               "by_scope": lambda r: "index" if r["symbol"] in INDEXES else "single names"}
@@ -206,9 +214,11 @@ def stats(rows: list[dict], cfg: dict) -> dict:
         for r in rows:
             g[key(r)].append(r)
         out[name] = [{"slice": k, **_slice(v, steps)} for k, v in sorted(g.items())]
-    return {"trades": len(rows), "measured": n, "unpriced": len(rows) - n, "small": n < SMALL_SAMPLE,
+    repeats = sum(1 for r in rows if r.get("repeat_of"))
+    return {"trades": len(rows), "measured": n, "repeats": repeats,
+            "unpriced": sum(1 for r in rows if not r["outcome"] and not r.get("repeat_of")), "small": n < SMALL_SAMPLE,
             "steps": list(steps), "stop_pct": stop_pct(cfg), "ladder": ladder,
-            "stopped": rate(sum(1 for x in o if x["stop_first"]), n),
+            "stopped": rate(sum(1 for x in o if x["stopped"]), n),
             "mix": [{"band": b, "count": mix[b]} for b in
                     ["stopped", "under +%g%%" % steps[0]] + ["+%g%%" % s for s in steps[:-1]] + ["+%g%%+" % steps[-1], "unpriced"]
                     if mix.get(b)],

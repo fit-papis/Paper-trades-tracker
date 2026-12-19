@@ -108,7 +108,7 @@
   }
   // ---------------------------------------------------------------- views: Desk / Results / Session recap
   const drawer = WsDrawer.create();
-  const open = (id, from) => drawer.open(id, from);
+  const open = (id, from, filters) => drawer.open(id, from, filters);
   const views = {results: WsResults.mount($("view-results"), open), recap: WsRecap.mount($("view-recap"), open)};
   const loaded = {};
   function route() {

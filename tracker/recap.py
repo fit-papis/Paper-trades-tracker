@@ -49,7 +49,7 @@ def build(rows: list[dict], cfg: dict, day: str, orb: Optional[dict]) -> dict:
         ["under +%g%%" % steps[0], "stopped", "unpriced"]
     groups = []
     for b in order:
-        rows_b = [r for r in mine if tradestats.band(r["outcome"], steps) == b]
+        rows_b = [r for r in mine if tradestats.band(r["outcome"], steps) == b and not r.get("repeat_of")]
         if rows_b:
             groups.append({"band": b, "trades": [{k: r[k] for k in ("id", "label", "entry_time", "entry", "side", "status", "pnl")}
                                                  | {"outcome": _short(r["outcome"])} for r in rows_b]})
@@ -59,13 +59,14 @@ def build(rows: list[dict], cfg: dict, day: str, orb: Optional[dict]) -> dict:
     return {"day": day, "tiles": {"trades": len(mine), "wins": sum(1 for v in vals if v > 0), "closed": len(vals),
                                   "pnl": round(sum(vals), 2) if vals else None, "rules_broken": len(broke)},
             "ladder": tradestats.stats(mine, cfg)["ladder"] if mine else [], "groups": groups, "spy": spy,
+            "repeats": [{k: r[k] for k in ("id", "label", "entry_time", "repeat_of")} for r in mine if r.get("repeat_of")],
             "spy_note": None if spy else "SPY's bars for %s aren't available here (only the last few sessions are)." % day}
 
 
 def _short(o: Optional[dict]) -> Optional[dict]:
     if not o:
         return None
-    return {k: o[k] for k in ("peak_pct", "peak_at", "low_pct", "best_step", "stop_first", "day_peak_pct", "spark")}
+    return {k: o[k] for k in ("peak_pct", "peak_at", "low_pct", "best_step", "stopped", "day_peak_pct", "spark")}
 
 
 def page(cfg: dict, asked: Optional[str] = None, now: Optional[dt.datetime] = None,

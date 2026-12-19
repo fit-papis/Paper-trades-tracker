@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import threading
 from pathlib import Path
 from tracker import clock
 from tracker.skills import TRADER, read_json, write_json
@@ -15,6 +16,7 @@ ID_RE = re.compile(r"^[0-9a-f]{8}$")
 MAX_POINTS = 2400            # about six sessions of one point a minute
 KEEP_DAYS = 45               # past this the journal's saved outcome is what results use
 SESSION_END = dt.time(16, 0)
+_LOCK = threading.Lock()     # the Desk's held poll and the live watcher both add points
 
 
 def _file(pid: str, root: Path = DIR) -> Path:
@@ -35,14 +37,15 @@ def add_point(pid: str, epoch_s: float, px: float, root: Path = DIR) -> bool:
     """One more point. A newer price in the same minute replaces the last one; no write when nothing changed."""
     if not px or px <= 0:
         return False
-    path = load(pid, root)
     point = [round(epoch_s), round(float(px), 4)]
-    if path and int(path[-1][0] // 60) == int(epoch_s // 60):
-        if path[-1][1] == point[1]:
-            return False
-        path = path[:-1]
-    root.mkdir(parents=True, exist_ok=True)
-    write_json(_file(pid, root), {"id": pid, "path": (path + [point])[-MAX_POINTS:]})
+    with _LOCK:
+        path = load(pid, root)
+        if path and int(path[-1][0] // 60) == int(epoch_s // 60):
+            if path[-1][1] == point[1]:
+                return False
+            path = path[:-1]
+        root.mkdir(parents=True, exist_ok=True)
+        write_json(_file(pid, root), {"id": pid, "path": (path + [point])[-MAX_POINTS:]})
     return True
 
 

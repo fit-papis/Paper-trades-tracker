@@ -226,6 +226,7 @@ class Watcher:
         self.selftest_day: Optional[str] = None
         self.stale_alarmed = False      # sent the "no live prices" notification; waiting for prices to return
         self.path_minute: Optional[int] = None   # last minute the held options' prices were recorded
+        self.path_busy = threading.Event()       # set while a recording run is going (it reads option chains)
         self.finished_day: Optional[str] = None  # the day whose trades were saved with their full-day outcome
 
     def morning_summary(self, now: dt.datetime) -> None:
@@ -337,16 +338,23 @@ class Watcher:
         self._fire(alerts + put_alerts, today)
 
     def record_paths(self, now: dt.datetime) -> None:
-        """Once a minute: the bid of each option you hold (and ones sold today) for your results."""
+        """Once a minute: the bid of each option you hold (and ones sold today) for your results. Runs on its own
+        thread so slow option-chain reads never hold up a BUY or stop alert; skipped while the last run is going."""
         minute = int(now.timestamp() // 60)
-        if self.path_minute == minute:
+        if self.path_minute == minute or self.path_busy.is_set():
             return
         self.path_minute = minute
-        from tracker import liveapi   # here, not at the top: liveapi reads this module too
-        try:
-            liveapi.record_paths(now)
-        except Exception as e:  # noqa: BLE001 - recording must never stop the live alerts
-            log.warning("live: trade paths: %r", e)
+        self.path_busy.set()
+
+        def run() -> None:
+            from tracker import liveapi   # here, not at the top: liveapi reads this module too
+            try:
+                liveapi.record_paths(now)
+            except Exception as e:  # noqa: BLE001 - recording must never stop the live alerts
+                log.warning("live: trade paths: %r", e)
+            finally:
+                self.path_busy.clear()
+        threading.Thread(target=run, name="trade-paths", daemon=True).start()
 
     def finish_day(self, now: dt.datetime) -> None:
         """Once a weekday after 4:00 PM: today's closed trades go to the journal with their full-day outcome."""

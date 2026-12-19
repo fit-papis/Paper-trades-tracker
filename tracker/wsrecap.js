@@ -34,7 +34,8 @@
     const spy = d.spy ? `<section class="card"><div class="chead"><h2>SPY levels touched</h2><span class="spacer"></span><span class="meta">Levels estimated · ${esc(d.spy.levels_state)}</span></div>` +
       `<ul class="touch">${d.spy.touched.map((l) => `<li class="${l.at ? "hit" : ""}"><span>${esc(l.level)}</span><b>${Number(l.price).toFixed(2)}</b><span>${l.at ? "touched " + time12(l.at) : "not touched"}</span></li>`).join("")}</ul></section>`
       : `<section class="card"><h2>SPY levels touched</h2><p class="meta">${esc(d.spy_note || "Unavailable.")}</p></section>`;
-    box.querySelector(".rc-body").innerHTML = tiles + groups + spy;
+    const reps = d.repeats && d.repeats.length ? `<p class="meta">Repeats of the same contract within 15 minutes (in the tiles, not the groups): ${d.repeats.map((r) => esc(r.label) + " " + time12(r.entry_time)).join(", ")}</p>` : "";
+    box.querySelector(".rc-body").innerHTML = tiles + groups + reps + spy;
     box.querySelector(".rc-lean").hidden = d.day !== latest;
   }
 

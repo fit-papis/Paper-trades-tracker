@@ -74,6 +74,14 @@ class OutcomeTests(unittest.TestCase):
         self.assertEqual(ts.band(o, (30.0, 55.0, 80.0)), "+80%+")
         self.assertIsNone(ts.outcome(trade(), [], CFG))
 
+    def test_stopped_means_the_stop_came_before_the_first_step(self):
+        down = [[at(10, 30), 2.0], [at(10, 40), 1.8], [at(10, 50), 1.65]]
+        up_then_down = [[at(10, 30), 2.0], [at(10, 40), 2.1], [at(10, 50), 1.68]]
+        ran_then_down = [[at(10, 30), 2.0], [at(10, 40), 2.7], [at(10, 50), 1.68]]
+        o = [ts.outcome(trade(), p, CFG) for p in (down, up_then_down, ran_then_down)]
+        self.assertEqual([x["stopped"] for x in o], [True, True, False])
+        self.assertEqual([ts.band(x, (30.0, 55.0, 80.0)) for x in o], ["stopped", "stopped", "+30%"])
+
     def test_pnl_from_sells(self):
         self.assertEqual(ts.pnl(trade(sells=SOLD)), 40.0)
         self.assertIsNone(ts.pnl(trade()))
@@ -94,9 +102,10 @@ class GatherTests(unittest.TestCase):
 
     def test_unpriced_trades_are_counted_not_zeroed(self):
         rows = self.rows()
-        self.assertEqual([r["status"] for r in rows], ["closed", "closed"])     # the open repeat was folded
+        self.assertEqual([r["status"] for r in rows], ["closed", "closed", "open"])   # the open repeat stays listed
+        self.assertEqual(rows[2]["repeat_of"], "aaaa0001")
         st = ts.stats(rows, CFG)
-        self.assertEqual((st["trades"], st["measured"], st["unpriced"], st["small"]), (2, 1, 1, True))
+        self.assertEqual((st["trades"], st["measured"], st["unpriced"], st["repeats"], st["small"]), (3, 1, 1, 1, True))
         self.assertEqual(st["stop_cut_winner"], 1)
         self.assertEqual({m["band"]: m["count"] for m in st["mix"]}, {"stopped": 1, "unpriced": 1})
         self.assertEqual(st["ladder"][0]["k"], 0)
@@ -104,16 +113,23 @@ class GatherTests(unittest.TestCase):
     def test_fold_counts_a_repeat_within_15_minutes_once(self):
         rows = ts.fold([trade("a", "2026-12-18T10:30-05:00"), trade("b", "2026-12-18T10:44-05:00"),
                         trade("c", "2026-12-18T11:00-05:00")])
-        self.assertEqual([r["id"] for r in rows], ["a", "c"])
-        self.assertEqual(rows[0]["folded"], 1)
+        self.assertEqual([r.get("repeat_of") for r in rows], [None, "a", None])
+
+    def test_a_repeat_keeps_its_pnl_but_counts_once_in_hit_rates(self):
+        clean = [[at(10, 30), 2.0], [at(10, 50), 2.7]]
+        rows = ts.fold([{**ts._row(trade("a"), "a", "closed"), "outcome": ts.outcome(trade("a"), clean, CFG), "pnl": 40.0},
+                        {**ts._row(trade("b", "2026-12-18T10:40-05:00"), "b", "closed"),
+                         "outcome": ts.outcome(trade("b", "2026-12-18T10:40-05:00"), clean, CFG), "pnl": 60.0}])
+        st = ts.stats(rows, CFG)
+        self.assertEqual((st["trades"], st["overall"]["pnl"], st["ladder"][0]["n"], st["ladder"][0]["k"]), (2, 100.0, 1, 1))
 
     def test_filters(self):
         rows = self.rows()
         fri = dt.date(2026, 12, 18)
-        self.assertEqual(len(ts.pick(rows, fri, sessions=1)), 1)
-        self.assertEqual(len(ts.pick(rows, fri, sessions=5)), 2)
+        self.assertEqual(len(ts.pick(rows, fri, sessions=1)), 2)
+        self.assertEqual(len(ts.pick(rows, fri, sessions=5)), 3)
         self.assertEqual([r["symbol"] for r in ts.pick(rows, fri, scope="index")], ["SPY"])
-        self.assertEqual([r["side"] for r in ts.pick(rows, fri, side="call")], ["call"])
+        self.assertEqual([r["side"] for r in ts.pick(rows, fri, side="call")], ["call", "call"])
         self.assertEqual(len(ts.pick(rows, fri, grade="A")), 1)
         self.assertEqual(ts.sessions_back(dt.date(2026, 12, 21), 2), {"2026-12-21", "2026-12-18"})
 
@@ -127,7 +143,7 @@ class GatherTests(unittest.TestCase):
         rows = self.rows()
         d = ts.detail(rows, "aaaa0001")
         self.assertEqual([e["what"] for e in d["playback"]], ["Entry", "Low before peak", "Peak", "Sold 4"])
-        self.assertEqual((d["index"], d["of"], d["prev"]), (2, 2, "b1"))
+        self.assertEqual((d["index"], d["of"], d["prev"]), (2, 3, "b1"))
         self.assertIsNone(d["rules"][0]["ok"])               # no entry context saved for this one
         self.assertIsNone(ts.detail(rows, "nope"))
 
