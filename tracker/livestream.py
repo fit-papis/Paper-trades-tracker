@@ -226,6 +226,7 @@ class Watcher:
         self.selftest_day: Optional[str] = None
         self.stale_alarmed = False      # sent the "no live prices" notification; waiting for prices to return
         self.path_minute: Optional[int] = None   # last minute the held options' prices were recorded
+        self.finished_day: Optional[str] = None  # the day whose trades were saved with their full-day outcome
 
     def morning_summary(self, now: dt.datetime) -> None:
         """Once a weekday between 9:00 and the open: which board stocks gap the most."""
@@ -347,6 +348,18 @@ class Watcher:
         except Exception as e:  # noqa: BLE001 - recording must never stop the live alerts
             log.warning("live: trade paths: %r", e)
 
+    def finish_day(self, now: dt.datetime) -> None:
+        """Once a weekday after 4:00 PM: today's closed trades go to the journal with their full-day outcome."""
+        today = now.date().isoformat()
+        if now.weekday() >= 5 or now.hour < 16 or self.finished_day == today:
+            return
+        self.finished_day = today
+        from tracker import liveapi
+        try:
+            liveapi.finish_day(today, self._cfg()[0])
+        except Exception as e:  # noqa: BLE001
+            log.warning("live: finishing the day's trades: %r", e)
+
     def tick_clock(self, window_open: bool, today: str) -> None:
         now = clock.now_ny()
         self.record_paths(now)
@@ -446,6 +459,7 @@ class Watcher:
             except Exception as e:  # noqa: BLE001 - a failed self-test must not stop the live alerts
                 log.warning("live: morning checks failed: %r", e)
             if not market_open(now):
+                self.finish_day(now)
                 self.status = {**self.status, "state": "closed"}
                 stop.wait(30)
                 continue

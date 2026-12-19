@@ -4,6 +4,7 @@ places an order.
 """
 from __future__ import annotations
 
+import datetime as dt
 import logging
 import threading
 import time
@@ -277,7 +278,7 @@ def held_change(body: dict, cfg: Optional[dict] = None) -> dict:
         rec = held.sell(str(body.get("id")), body.get("qty"), body.get("price"), now, grade=body.get("grade"))
         secure.audit("held sell", {"contract": rec["contract"], "qty": body.get("qty"), "price": body.get("price")})
         if rec["qty_left"] == 0:
-            t = held.to_journal(rec, stop_pct=float((cfg or {}).get("options_stop_loss_pct") or held.DEFAULT_STOP_PCT))
+            t = _journal(rec, cfg or {})
             secure.audit("journal from desk", {"id": t["id"], "exit": t["exit"], "grade": t["grade"]})
         return {"ok": True, "left": rec["qty_left"]}
     if op == "remove":
@@ -296,6 +297,24 @@ def _save_context(rec: dict, cfg: dict, now) -> None:
     mark = _mark(rec)
     if mark:
         tradepath.add_point(rec["id"], now.timestamp(), mark)
+
+
+def _journal(rec: dict, cfg: dict) -> dict:
+    """The closed position into the journal, with its outcome from the path so far."""
+    from tracker import tradestats
+    out = tradestats.outcome(rec, tradepath.load(rec["id"]), cfg)
+    return held.to_journal(rec, stop_pct=tradestats.stop_pct(cfg), outcome=out)
+
+
+def finish_day(day: str, cfg: dict) -> int:
+    """After 4:00 PM: save each position closed today with its full-day outcome, and drop old path files."""
+    done = 0
+    for rec in held.load()["closed"]:
+        if rec.get("sells") and rec["sells"][-1]["at"][:10] == day:
+            _journal(rec, cfg)
+            done += 1
+    tradepath.prune(dt.date.fromisoformat(day))
+    return done
 
 
 def record_paths(now) -> int:

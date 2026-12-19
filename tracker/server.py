@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import parse_qs, urlparse
 
-from tracker import (accounts, bars, clock, flow, follows, health, indicators, keylevels, leanline, liveapi, orbdata, monitor, netguard, plays,
+from tracker import (accounts, bars, clock, flow, follows, health, indicators, keylevels, leanline, liveapi, orbdata, recap, tradestats, monitor, netguard, plays,
                      playscan, playspage, secure)
 from tracker.skills import APP_ROOT, TRADER, read_json
 
@@ -289,6 +289,54 @@ def levels_page(q) -> tuple[int, dict]:
     if not bars.valid(sym):
         return 400, {"error": "Not a ticker: %r" % sym[:12]}
     return 200, keylevels.get(sym, refresh=q.get("refresh") == "1")
+
+
+RESULT_CHOICES = {"sessions": ("all", "1", "5", "20"), "side": ("all", "call", "put"),
+                  "scope": ("all", "index", "single"), "grade": ("all", "A", "B", "C")}
+TRADE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+
+
+def _choices(q) -> dict:
+    out = {}
+    for k, allowed in RESULT_CHOICES.items():
+        v = q.get(k) or "all"
+        if v not in allowed:
+            raise BadInput("%s must be one of %s" % (k, ", ".join(allowed)))
+        out[k] = v
+    return out
+
+
+def results_page(q) -> tuple[int, dict]:
+    """Hit rates (Wilson 95% ranges), outcome mix and breakdowns for your option trades, with the trade list."""
+    try:
+        f = _choices(q)
+    except BadInput as e:
+        return 400, {"error": str(e)}
+    cfg, now = rules(), clock.now_ny()
+    rows = tradestats.pick(tradestats.gather(cfg), now.date(), None if f["sessions"] == "all" else int(f["sessions"]),
+                           f["side"], f["scope"], f["grade"])
+    return 200, {"filters": f, "stats": tradestats.stats(rows, cfg), "basis": "In at what you paid, out at the bid.",
+                 "as_of": now.isoformat(timespec="seconds"),
+                 "trades": [{**r, "outcome": recap._short(r["outcome"])} for r in reversed(rows)]}
+
+
+def trade_page(q) -> tuple[int, dict]:
+    pid = q.get("id") or ""
+    if not TRADE_ID_RE.fullmatch(pid):
+        return 400, {"error": "unknown trade"}
+    rows = list(reversed(tradestats.gather(rules())))
+    d = tradestats.detail(rows, pid)
+    return (200, d) if d else (404, {"error": "unknown trade"})
+
+
+def recap_page(q) -> tuple[int, dict]:
+    day = q.get("day") or None
+    if day and not DATE_RE.fullmatch(day):
+        return 400, {"error": "day must look like 2026-12-18"}
+    try:
+        return 200, recap.page(rules(), day)
+    except ValueError:
+        return 400, {"error": "not a date"}
 
 
 DESK_OPT_TTL_S = 60   # Yahoo's option prices move slowly (and lag); the desk estimates between reads from the stock
@@ -579,6 +627,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(*liveapi.strikes_page(q, rules()))
             if url.path == "/api/brief":
                 return self._json(200, liveapi.brief_page(rules()))
+            if url.path in ("/api/results-stats", "/api/trade", "/api/recap"):
+                fn = {"/api/results-stats": results_page, "/api/trade": trade_page, "/api/recap": recap_page}[url.path]
+                code, out = fn(q)
+                return self._json(code, out)
             if url.path == "/api/orb":
                 r = rules()
                 return self._json(200, orbdata.page(q.get("symbol") or "SPY", int(r.get("or_minutes") or 30),

@@ -113,6 +113,14 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(out["index_lean"]["lean"], "calls")
 
 
+class ResultsInputTests(unittest.TestCase):
+    def test_bad_choices_are_refused(self):
+        self.assertEqual(server.results_page({"sessions": "7"})[0], 400)
+        self.assertEqual(server.results_page({"grade": "Z"})[0], 400)
+        self.assertEqual(server.trade_page({"id": "../../x"})[0], 400)
+        self.assertEqual(server.recap_page({"day": "tomorrow"})[0], 400)
+
+
 if __name__ == "__main__":
     unittest.main()
 

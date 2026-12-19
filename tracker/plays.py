@@ -172,8 +172,9 @@ def _pct(px: float, entry: float) -> float:
     return round((px / entry - 1) * 100, 1)
 
 
-def outcome(p: dict, stop_pct: float = DEFAULT_STOP_PCT) -> dict:
-    """Now / peak / low before peak / milestones / time to peak / ratio / stop-first, from the price path."""
+def outcome(p: dict, stop_pct: float = DEFAULT_STOP_PCT, milestones: tuple = MILESTONES) -> dict:
+    """Now / peak / low before peak / milestones / time to peak / ratio / stop-first, from the price path.
+    milestones: the gains to mark (+25/+50/+100 for plays; your sell-ladder steps for your own trades)."""
     entry, start = float(p["entry"]), float(p["alert_ts"])
     path = [(float(t), float(px)) for t, px in p.get("path") or [] if float(t) >= start and px]
     if not path:
@@ -188,7 +189,7 @@ def outcome(p: dict, stop_pct: float = DEFAULT_STOP_PCT) -> dict:
     stop_px = entry * (1 - stop_pct / 100)
     stop_t = next((t for t, px in path if px <= stop_px), None)
     stones = []
-    for m in MILESTONES:
+    for m in milestones:
         target = entry * (1 + m / 100)
         hit = next(((t, px) for t, px in path if px >= target), None)
         stones.append({"pct": m, "price": round(target, 2), "reached": bool(hit),
