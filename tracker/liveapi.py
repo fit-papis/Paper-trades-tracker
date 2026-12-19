@@ -208,7 +208,19 @@ def sectors_page() -> dict:
 
 
 # ---------------------------------------------------------------- held options
+def sell_price(c: dict) -> Optional[float]:
+    """What selling now would get (fill-realistic): the bid. With no quotes at all (Yahoo sends 0 x 0 outside
+    market hours) the last trade stands in; a 0 bid with an ask means nobody is buying, so it counts as 0."""
+    bid, ask = c.get("bid") or 0, c.get("ask") or 0
+    if bid > 0:
+        return round(float(bid), 2)
+    if ask > 0:
+        return 0.0
+    return c.get("lastPrice") or None
+
+
 def _mark(rec: dict) -> Optional[float]:
+    """Your held option at the bid (what you would get selling now)."""
     hit = _cached(_marks, rec["contract"], HELD_MARK_TTL_S)
     if hit is not None:
         return hit
@@ -222,8 +234,7 @@ def _mark(rec: dict) -> Optional[float]:
         return None
     for c in (ch.get("calls") or []) + (ch.get("puts") or []):
         if c.get("contractSymbol") == rec["contract"]:
-            bid, ask = c.get("bid") or 0, c.get("ask") or 0
-            mark = round((bid + ask) / 2, 2) if bid > 0 and ask >= bid else (c.get("lastPrice") or None)
+            mark = sell_price(c)
             _put(_marks, rec["contract"], mark)
             return mark
     return None

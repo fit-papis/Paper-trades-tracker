@@ -118,7 +118,7 @@
     return `<article class="hd ${p.hit_stop ? "hd-stop" : up ? "hd-up" : "hd-down"}">
       <div class="hd-h"><b>${esc(p.label)}</b><span class="ag-role">HOLDING ${p.qty_left} of ${p.qty_start}</span>
         <span class="hd-pnl num ${up ? "up" : "down"}">${p.pnl_pct == null ? "no price" : signed(p.pnl_pct) + "% · " + money(p.pnl_usd)}</span></div>
-      <div class="hd-row num"><span>paid ${money(p.entry)}</span><span>now ${p.mark == null ? "–" : money(p.mark)}</span>
+      <div class="hd-row num"><span>paid ${money(p.entry)}</span><span title="What selling now would get">now bid ${p.mark == null ? "–" : money(p.mark)}</span>
         <span>stop <b class="down">${money(p.stop_px)}</b> <i>${esc(p.stop_why)}</i></span><span>⏱ ${mins(p.minutes_left)} to flat-by</span></div>
       ${nxt ? `<div class="hd-bar" title="From what you paid to the next sell step"><i style="width:${prog || 0}%"></i></div>
         <div class="hd-next">Next: sell ${nxt.sell_qty || "some"} at <b class="num">${money(nxt.at_px)}</b> (+${nxt.pct}%) · ${prog == null ? "" : prog + "% of the way"}</div>`

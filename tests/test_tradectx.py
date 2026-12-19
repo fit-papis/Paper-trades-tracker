@@ -119,3 +119,12 @@ class HeldPlanTests(unittest.TestCase):
         self.assertEqual([m["hit"] for m in out["milestones"]], [True, True, False])
         self.assertEqual([m["pct"] for m in out["milestones"]], [30, 55, 80])
         self.assertEqual((out["best_pct"], out["held_min"]), (60.0, 22))
+
+
+class SellPriceTests(unittest.TestCase):
+    def test_bid_is_what_you_get(self):
+        from tracker import liveapi
+        self.assertEqual(liveapi.sell_price({"bid": 1.41, "ask": 1.55, "lastPrice": 1.5}), 1.41)
+        self.assertEqual(liveapi.sell_price({"bid": 0, "ask": 0.05, "lastPrice": 0.1}), 0.0)
+        self.assertEqual(liveapi.sell_price({"bid": 0, "ask": 0, "lastPrice": 0.9}), 0.9)
+        self.assertIsNone(liveapi.sell_price({}))

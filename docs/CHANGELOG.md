@@ -19,5 +19,6 @@
 - Live Desk: SPY gamma chip in the top strip and a gamma chip per stock read with the trend/chop chip.
 - Held options: one pace note (drawdown, air-pocket, press zone, time-stop), +30/+55/+80 milestone dots, best %
   and time in trade.
-- Known gaps: the held card still prices at the bid-ask midpoint; the index lean needs the opening range, so it
-  is blank before 10:00.
+- Held options are priced at the bid (what selling now would get), so P&L, pace notes and the stop alert are
+  fill-realistic. The stop can fire a little earlier than before when spreads are wide.
+- Known gap: the index lean needs the opening range, so it is blank before 10:00.
