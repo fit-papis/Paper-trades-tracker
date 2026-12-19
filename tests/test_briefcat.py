@@ -43,6 +43,10 @@ class CatalystTests(unittest.TestCase):
         r = briefcat.one("XYZ", NOW, fake_chain(unix(2026, 12, 16, 16, NY), estimate=True))
         self.assertEqual((r["estimate"], r["timing"]), (True, None))
 
+    def test_unknown_time_skips_the_report_days_own_expiry(self):
+        r = briefcat.one("XYZ", NOW, fake_chain(unix(2026, 12, 17, 7, NY), estimate=True))
+        self.assertEqual((r["timing"], r["move"]["expiry"]), (None, "2026-12-18"))
+
     def test_no_bid_means_unavailable_not_zero(self):
         r = briefcat.one("XYZ", NOW, fake_chain(unix(2026, 12, 16, 7, NY), bid=0))
         self.assertIsNone(r["move"])

@@ -27,7 +27,9 @@
     document.body.appendChild(panel);
     btn.setAttribute("aria-controls", panel.id);
     btn.setAttribute("aria-expanded", "false");
-    let data = null, error = null, seen = Number(sessionStorage.getItem("tt-alertsSeen") || 0);
+    // how many of a day's alerts you've seen, kept per day so a tab left open overnight starts again at 0
+    const seenKey = (day) => "tt-alertsSeen-" + day;
+    let data = null, error = null, seen = 0;
 
     function badge() {
       const n = data ? data.count : 0, fresh = Math.max(0, n - seen);
@@ -54,7 +56,9 @@
         const d = await r.json();
         if (r.ok) { data = d; error = null; } else error = d.error || "Alerts unavailable.";
       } catch (e) { error = "Tracker not responding."; }
-      if (!panel.hidden) { seen = data ? data.count : seen; sessionStorage.setItem("tt-alertsSeen", String(seen)); paint(); }
+      if (data) seen = Number(sessionStorage.getItem(seenKey(data.day)) || 0);
+      if (!panel.hidden && data) { seen = data.count; sessionStorage.setItem(seenKey(data.day), String(seen)); }
+      if (!panel.hidden) paint();
       badge();
     }
     function close() {

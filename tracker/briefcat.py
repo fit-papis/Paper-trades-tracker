@@ -35,12 +35,14 @@ def timing(when: dt.datetime, estimate: bool) -> Optional[str]:
     return "during the session"
 
 
-def report_expiry(expirations: list, report_day: dt.date, after_close: bool) -> Optional[int]:
-    """The first expiry that holds the report's move: on or after the report day, or the next one when it reports
-    after the close."""
+def report_expiry(expirations: list, report_day: dt.date, timing_: Optional[str]) -> Optional[int]:
+    """The first expiry that holds the report's move. The report day's own expiry counts only when the report is
+    confirmed before the open or during the session; after the close, or when the time isn't known (estimated
+    dates), it's the first expiry after the report day."""
+    same_day_ok = timing_ in ("before the open", "during the session")
     for unix in sorted(expirations):
         day = dt.datetime.fromtimestamp(unix, dt.timezone.utc).date()
-        if day > report_day or (day == report_day and not after_close):
+        if day > report_day or (day == report_day and same_day_ok):
             return unix
     return None
 
@@ -64,7 +66,7 @@ def one(symbol: str, now: dt.datetime, chain: Callable = optchain.chain) -> Opti
     tm = timing(when, estimate)
     out = {"symbol": symbol, "date": when.date().isoformat(), "days": days, "estimate": estimate, "timing": tm,
            "spot": _spot(quote), "move": None, "move_note": None}
-    exp = report_expiry(first.get("expirations") or [], when.date(), tm == "after the close")
+    exp = report_expiry(first.get("expirations") or [], when.date(), tm)
     if exp is None:
         out["move_note"] = "No listed expiry after the report."
         return out

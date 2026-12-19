@@ -56,6 +56,15 @@ class TradeAddTests(unittest.TestCase):
         rows = tradestats.gather({}, load_journal=lambda: read_json(self.path), load_held=lambda: {"open": []}, load_path=lambda pid: [])
         self.assertEqual((len(rows), rows[0]["outcome"], rows[0]["pnl"]), (1, None, 110.0))
 
+    def test_recap_and_drawer_take_a_trade_with_no_entry_context(self):
+        from tracker import recap
+        tradeadd.add_one(ROW, self.path, 15, TODAY)
+        rows = tradestats.gather({}, load_journal=lambda: read_json(self.path), load_held=lambda: {"open": []}, load_path=lambda pid: [])
+        r = recap.build(rows, {}, "2026-12-18", None)
+        self.assertEqual((r["tiles"]["trades"], r["tiles"]["rules_broken"], r["groups"][0]["band"]), (1, 0, "unpriced"))
+        d = tradestats.detail(rows, rows[0]["id"])
+        self.assertEqual([c["ok"] for c in d["rules"]], [None])
+
 
 if __name__ == "__main__":
     unittest.main()
