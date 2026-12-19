@@ -81,19 +81,35 @@ def _side(sig: Optional[dict]) -> Optional[str]:
     return "mixed"
 
 
-def index_lean(spy: Optional[dict], qqq: Optional[dict]) -> dict:
-    """Calls when SPY and QQQ are both above VWAP and their opening-range high; puts when both are below VWAP and
-    their range low; otherwise neither. Sit aside when one is up and the other down."""
-    a, b = _side(spy), _side(qqq)
+# The lean rules, in order. Each read names the rule that fired.
+RULES = {
+    "R1": ("calls", "full", None, "SPY and QQQ both above VWAP and their range high."),
+    "R2": ("calls", "half", None, "One index above VWAP and its range high, the other in between."),
+    "R3": ("puts", "full", None, "SPY and QQQ both below VWAP and their range low."),
+    "R4": ("puts", "half", None, "One index below VWAP and its range low, the other in between."),
+    "R5": ("neither", None, "sit_aside", "SPY and QQQ point opposite ways."),
+    "R6": ("neither", None, None, "Both in between: no clear side."),
+}
+
+
+def lean_from_sides(a: Optional[str], b: Optional[str]) -> dict:
+    """The index lean from SPY's and QQQ's sides (up / down / mixed)."""
     if a is None or b is None:
-        return {"lean": None, "posture": None, "rule": "Opening range not set yet for SPY or QQQ."}
-    if a == b == "up":
-        return {"lean": "calls", "posture": None, "rule": "SPY and QQQ both above VWAP and their range high."}
-    if a == b == "down":
-        return {"lean": "puts", "posture": None, "rule": "SPY and QQQ both below VWAP and their range low."}
-    if {a, b} == {"up", "down"}:
-        return {"lean": "neither", "posture": "sit_aside", "rule": "SPY is %s and QQQ is %s: they disagree." % (a, b)}
-    return {"lean": "neither", "posture": None, "rule": "SPY is %s, QQQ is %s: no clear side." % (a, b)}
+        return {"lean": None, "weight": None, "posture": None, "rule_id": None,
+                "rule": "Opening range not set yet for SPY or QQQ."}
+    pair = {a, b}
+    rid = ("R1" if pair == {"up"} else "R2" if pair == {"up", "mixed"} else "R3" if pair == {"down"}
+           else "R4" if pair == {"down", "mixed"} else "R5" if pair == {"up", "down"} else "R6")
+    lean, weight, posture, rule = RULES[rid]
+    words = {"up": "above VWAP and its range high", "down": "below VWAP and its range low", "mixed": "in between"}
+    if rid in ("R2", "R4", "R5"):
+        rule = "SPY %s; QQQ %s." % (words[a], words[b])
+    return {"lean": lean, "weight": weight, "posture": posture, "rule_id": rid, "rule": rule}
+
+
+def index_lean(spy: Optional[dict], qqq: Optional[dict]) -> dict:
+    """The lean right now from SPY's and QQQ's signal rows (rules R1-R6)."""
+    return lean_from_sides(_side(spy), _side(qqq))
 
 
 def counter_trend(kind: str, lean: dict) -> Optional[dict]:

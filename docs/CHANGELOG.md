@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Index lean timeline (phase 3)
+- **Live Desk:** an Index lean card shows SPY across the session, a Calls / Puts / Neither lane under it (paler
+  for half weight), a marker at every change and a Reads list: one line per change naming the rule that fired.
+- Rules (`tradectx.RULES`), checked on each completed 5-minute bar after the opening range: R1 calls when SPY and
+  QQQ are both above VWAP and their range high; R2 calls at half weight when one is and the other is in between;
+  R3 / R4 the same for puts below VWAP and the range low; R5 neither and sit aside when they point opposite ways;
+  R6 neither when both are in between. The options card's COUNTER-TREND / WITH LEAN tags use the same rules.
+- Weekends and holidays replay the last session, marked stale. Data: Yahoo 5-minute bars (delayed).
+- Known gaps: the lean ignores options flow and dealer gamma (by design for now); no 30-minute choppy-tape flag.
+
+
 ### Key levels and data honesty (phase 1)
 - **Key levels card** on the Tracker page for SPY, QQQ and IWM: gamma regime, distance to the flip, put-wall to
   call-wall corridor, a ladder of levels within ±0.30% (dashed beyond), max pain and the 7-day expected-move band.
