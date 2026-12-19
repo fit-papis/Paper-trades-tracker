@@ -1082,7 +1082,8 @@ def options_card(symbol: str, kind: str, style: str, now_pinned: Optional[str]) 
         ch = first if not exp or exp == first["expiry"] else optchain.chain(sym, exp)
     except optchain.ChainError as e:
         return {"symbol": sym, "verdict": "NO DATA", "reasons": [str(e)]}
-    sig = (monitor.board(now, cfg, tcfg, [sym])["signals"] or [{}])[0]
+    rows = {r.get("symbol"): r for r in monitor.board(now, cfg, tcfg, list(dict.fromkeys([sym, "SPY", "QQQ"])))["signals"]}
+    sig = rows.get(sym) or {}
     plan = read_json(TRADER / "plan.json") or {}
     plan = plan if plan.get("date") == now.date().isoformat() else None
     exits = {k: tcfg.get(k) for k in ("options_take_profit_pct", "options_stop_loss_pct", "options_block_earnings")
@@ -1090,7 +1091,21 @@ def options_card(symbol: str, kind: str, style: str, now_pinned: Optional[str]) 
     hcfg = {**cfg, **{k: tcfg[k] for k in ("options_scale_out", "options_trail_pct", "options_scale_step_pct",
                                            "options_scale_step_share", "my_setups", "lockout_after_losses") if k in tcfg}}
     c = options.card(sym, kind, style, ch, sig, plan, {**hcfg, **exits}, now, clock.window_state(now, cfg)[0] == "open")
-    return options_extras(c, hcfg, now)
+    return with_context(options_extras(c, hcfg, now), first, sig, rows.get("SPY"), rows.get("QQQ"), now)
+
+
+def with_context(c: dict, first: dict, sig: dict, spy: Optional[dict], qqq: Optional[dict], now: dt.datetime) -> dict:
+    """ROOM TIGHT / STRETCHED / COUNTER-TREND / EXP TODAY tags and the index lean on an options card. Info only."""
+    from tracker import indicators, options, tradectx
+    if not c.get("contracts"):
+        return c
+    spot = c.get("price")
+    move1d = tradectx.one_day_move(indicators.expected_move(first, spot),
+                                   options.expiry_date(first["expiry"]) if first.get("expiry") else None, now.date())
+    lean = tradectx.index_lean(spy, qqq)
+    tags = tradectx.badges(c["kind"], spot, sig.get("prev_close"), c.get("dealers") or {}, move1d, lean,
+                           c.get("expiry"), now.date())
+    return {**c, "badges": tags, "index_lean": lean, "move_1d": move1d}
 
 
 def options_extras(c: dict, cfg: dict, now: dt.datetime) -> dict:

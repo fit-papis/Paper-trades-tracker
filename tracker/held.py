@@ -132,6 +132,48 @@ def note_high(pid: str, mark: float, path=FILE) -> None:
     write_json(path, {**book, "open": [{**r, "high": mark} if r["id"] == pid else r for r in book["open"]]})
 
 
+def note_peak(pid: str, mark: float, now: dt.datetime, path=FILE) -> None:
+    """Remember the best option price since you bought (for the pace notes), and when it was seen."""
+    book = load(path)
+    rec = _find(book, pid)
+    if (rec.get("peak") or rec["entry"]) >= mark:
+        return
+    stamp = now.isoformat(timespec="minutes")
+    write_json(path, {**book, "open": [{**r, "peak": mark, "peak_at": stamp} if r["id"] == pid else r
+                                       for r in book["open"]]})
+
+
+# Pace notes on the held card (information only; your stop and sell ladder still decide the exits)
+PACE_DRAWDOWN_PCT = -10.0       # Drawdown watch: at or below this
+PACE_AIR_PEAK_PCT = 20.0        # Air-pocket watch: was up this much ...
+PACE_AIR_BACK_PCT = 5.0         # ... and is back to this or less
+PACE_TIME_MIN = 30              # Time-stop watch: this long in ...
+PACE_TIME_PEAK_PCT = 10.0       # ... and never up this much
+PACE_PRESS_PCT = 20.0           # Press zone: up at least this ...
+PACE_PRESS_NEAR = 0.10          # ... and within 10% of the best price
+
+
+def pace(entry: float, mark: Optional[float], peak: Optional[float], opened: str, now: dt.datetime) -> Optional[dict]:
+    """One pace note for a held option, or None. Checked worst first."""
+    if mark is None or not entry:
+        return None
+    best = max(peak or entry, mark)
+    now_pct, peak_pct = (mark / entry - 1) * 100, (best / entry - 1) * 100
+    held_min = (now - dt.datetime.fromisoformat(opened)).total_seconds() / 60
+    if now_pct <= PACE_DRAWDOWN_PCT:
+        return {"tag": "Drawdown watch", "tone": "bad", "text": "Down %.0f%%: your stop is close." % now_pct}
+    if peak_pct >= PACE_AIR_PEAK_PCT and now_pct <= PACE_AIR_BACK_PCT:
+        return {"tag": "Air-pocket watch", "tone": "warn",
+                "text": "Was up %.0f%%, now back to %+.0f%%: the early strength faded." % (peak_pct, now_pct)}
+    if now_pct >= PACE_PRESS_PCT and mark >= best * (1 - PACE_PRESS_NEAR):
+        return {"tag": "Press zone", "tone": "good",
+                "text": "Up %.0f%% and holding near the best price: follow your sell ladder." % now_pct}
+    if held_min >= PACE_TIME_MIN and peak_pct < PACE_TIME_PEAK_PCT:
+        return {"tag": "Time-stop watch", "tone": "warn", "text": "%d minutes in and never up %.0f%%: it has stalled."
+                % (held_min, PACE_TIME_PEAK_PCT)}
+    return None
+
+
 def plan(rec: dict, mark: Optional[float], cfg: dict, now: dt.datetime, flat_by: str) -> dict:
     """Everything the live card shows, from the option's price now."""
     entry, qty = rec["entry"], rec["qty_left"]
@@ -155,7 +197,8 @@ def plan(rec: dict, mark: Optional[float], cfg: dict, now: dt.datetime, flat_by:
     if mark is not None:
         out.update(pnl_pct=round((mark / entry - 1) * 100, 1), pnl_usd=round((mark - entry) * qty * 100, 2),
                    hit_stop=mark <= stop_px,
-                   progress=None if not nxt else round(max(0.0, min(1.0, (mark - entry) / (nxt["at_px"] - entry))), 2))
+                   progress=None if not nxt else round(max(0.0, min(1.0, (mark - entry) / (nxt["at_px"] - entry))), 2),
+                   pace=pace(entry, mark, rec.get("peak"), rec["opened"], now))
     return out
 
 

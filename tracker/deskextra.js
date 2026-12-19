@@ -8,6 +8,7 @@
   const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
   const money = (v) => v == null || !isFinite(v) ? "–" : (v < 0 ? "−$" : "$") + Math.abs(v).toFixed(2);
   const signed = (v, d = 1) => v == null ? "–" : (v > 0 ? "+" : "") + Number(v).toFixed(d);
+  let mktGamma = null;
   let ctx = {}, ctxAt = 0, ctxBusy = false, held = [], heldErr = "", onChange = () => {};
 
   async function post(path, body) {
@@ -23,7 +24,7 @@
     ctxBusy = true;
     try {
       const r = await fetch("/api/desk-context?symbols=" + encodeURIComponent(symbols.join(",")), {cache: "no-store"});
-      if (r.ok) { ctx = (await r.json()).stocks || {}; ctxAt = Date.now(); onChange(); drawStrip(); }
+      if (r.ok) { const d = await r.json(); ctx = d.stocks || {}; mktGamma = d.gamma || null; ctxAt = Date.now(); onChange(); drawStrip(); }
     } catch (e) { /* the chips just stay as they were */ } finally { ctxBusy = false; }
   }
   function chips(sym) {
@@ -39,10 +40,20 @@
     if (ir && ir.iv != null) out.push(`<span class="cx ${ir.rank >= 60 ? "cx-warn" : ""}" title="Where today's at-the-money IV sits in its own history">IV ${ir.iv}%${ir.rank == null ? " · rank " + esc(ir.word) : " · rank " + ir.rank + " (" + esc(ir.word) + ")"}</span>`);
     const t = c.trend15;
     if (t) out.push(`<span class="cx ${t.side === "up" ? "cx-up" : "cx-down"}" title="Last finished 15-minute close $${t.close} vs its 20-bar average $${t.avg}. A call wants up, a put wants down.">15m ${t.side === "up" ? "▲ up" : "▼ down"}</span>`);
-    const d = c.day_type;
+    const g = c.gamma, d = c.day_type;
+    if (g) out.push(gammaChip(g, d));
     if (d) out.push(`<span class="cx ${d.type === "trend" ? "cx-up" : d.type === "chop" ? "cx-warn" : ""}" title="First hour's range ${d.range_x}× the last ${d.days} days' · crossed VWAP ${d.crosses} times today">${d.type === "trend" ? "TREND DAY" : d.type === "chop" ? "CHOP DAY · skip or size down" : "normal day"}</span>`);
     if (c.rvol && c.rvol.rvol >= SPIKE_RVOL) out.unshift(`<span class="cx cx-spike" title="Trading at ${c.rvol.rvol.toFixed(1)}× its usual volume for this time of day">VOLUME SPIKE ${c.rvol.rvol.toFixed(1)}×</span>`);
     return out.length ? `<div class="cxs">${out.join("")}</div>` : "";
+  }
+
+  /** Dealer gamma side, read together with the trend/chop chip: pin + chop says sit out, runs + trend says moves extend. */
+  function gammaChip(g, d, prefix = "") {
+    const pos = g.regime === "positive";
+    const both = d && pos && d.type === "chop" ? " · pin + chop: skip or size down"
+      : d && !pos && d.type === "trend" ? " · moves can run" : "";
+    const flip = g.to_flip_pct == null ? "" : ` · flip ${signed(g.to_flip_pct, 2)}%`;
+    return `<span class="cx ${pos ? "" : "cx-warn"}${g.state === "stale" ? " cx-cold" : ""}" title="Estimated from open interest (once a day). Above the flip dealer hedging tends to damp moves; below it, moves tend to run.${g.state === "stale" ? " Last session's levels." : ""}">${prefix}${pos ? "+γ pin" : "−γ runs"}${flip}${both}</span>`;
   }
 
   // ---------------------------------------------------------------- focus mode while holding
@@ -78,12 +89,13 @@
     const box = document.getElementById("sectors");
     if (!box) return;
     const rows = (sectors && sectors.sectors) || [], sp = spikes();
-    box.hidden = !rows.length && !sp.length;
+    box.hidden = !rows.length && !sp.length && !mktGamma;
+    const gm = mktGamma ? `<span class="sec-h">SPY GAMMA</span>${gammaChip(mktGamma, null)}` : "";
     const sec = rows.map((r) => {
       const v = r.vs_spy == null ? r.change_pct : r.vs_spy;
       return `<span class="sec ${v > 0.3 ? "up" : v < -0.3 ? "down" : ""}" title="${esc(r.symbol)} ${signed(r.change_pct, 2)}% today${r.vs_spy == null ? "" : ", " + signed(r.vs_spy, 2) + " vs SPY"}">${esc(r.name)} <b class="num">${signed(v, 1)}</b></span>`;
     }).join("");
-    box.innerHTML = (rows.length ? `<span class="sec-h">SECTORS vs SPY${sectors.spy == null ? "" : " (SPY " + signed(sectors.spy, 2) + "%)"}</span>${sec}` : "") +
+    box.innerHTML = gm + (rows.length ? `<span class="sec-h">SECTORS vs SPY${sectors.spy == null ? "" : " (SPY " + signed(sectors.spy, 2) + "%)"}</span>${sec}` : "") +
       (sp.length ? `<span class="sec-h spike">VOLUME SPIKES</span>` + sp.map((c) => `<span class="sec spike"><b>${esc(c.symbol)}</b> ${c.rvol.rvol.toFixed(1)}×</span>`).join("") : "");
   }
 
@@ -111,6 +123,7 @@
       ${nxt ? `<div class="hd-bar" title="From what you paid to the next sell step"><i style="width:${prog || 0}%"></i></div>
         <div class="hd-next">Next: sell ${nxt.sell_qty || "some"} at <b class="num">${money(nxt.at_px)}</b> (+${nxt.pct}%) · ${prog == null ? "" : prog + "% of the way"}</div>`
         : `<div class="hd-next">All sell steps done: trail the rest under the stop.</div>`}
+      ${p.pace ? `<div class="hd-pace ${esc(p.pace.tone)}"><b>${esc(p.pace.tag)}</b> ${esc(p.pace.text)}</div>` : ""}
       ${p.realized ? `<div class="hd-next">Banked so far: <b class="num ${p.realized >= 0 ? "up" : "down"}">${money(p.realized)}</b></div>` : ""}
       ${warn}
       <div class="hd-act"><button data-sold="${esc(p.id)}" data-next="${nxt ? nxt.sell_qty || "" : ""}" data-px="${p.mark || ""}">I sold some</button>

@@ -158,7 +158,7 @@ def evaluate(symbol: str, rows: list[dict], now: dt.datetime, cfg: dict, tcfg: d
         series.append({"t": hm(bar_min(b)), "o": b["open"], "h": b["high"], "l": b["low"], "c": b["close"],
                        "v": int(b.get("volume") or 0), "vw": v, "up": buy >= sell, "cd": int(cum)})
     out = {**base, "price": round(price, 2), "vwap": last_vwap, "buy_share": share, "rvol": rvol,
-           "change_pct": round((price - prev) / prev * 100, 2) if prev else None,
+           "change_pct": round((price - prev) / prev * 100, 2) if prev else None, "prev_close": prev,
            "range": rng, "bars": series, "markers": [], "levels": {}, "session": session,
            "bars15": timeframes.chart_bars(series),
            "timeframes": timeframes.analyze([b for day in history for b in day] + bars)}

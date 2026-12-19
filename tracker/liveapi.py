@@ -61,12 +61,27 @@ def _one(sym: str, now, market: dict) -> dict:
     out = {"symbol": sym, "change_pct": chg, "rvol": indicators.rvol(rows, today, now_min),
            "trend15": regime.trend_15m(rows, now_min, today), "day_type": regime.day_type(rows, today, now_min),
            "rs": indicators.rel_strength(chg, market.get("SPY"), market.get("QQQ")) if sym not in MARKET else None}
+    out["gamma"] = _gamma(sym, now)
     try:
         out.update(indicators.vol_summary(sym, _weekly_chain(sym, now), today, now=now, live=_settled(now)))
     except optchain.ChainError as e:
         out["vol_error"] = str(e)[:120]
     _put(_context, sym, out)
     return out
+
+
+def _gamma(sym: str, now) -> Optional[dict]:
+    """Dealer gamma side from the day's key levels, measured from the live price. None if unavailable."""
+    from tracker import keylevels
+    try:
+        L = keylevels.get(sym, now)
+    except Exception as e:  # noqa: BLE001 - the chip is extra; the rest of the context still shows
+        log.info("context: %s gamma: %r", sym, e)
+        return None
+    if L.get("error") or not L.get("regime"):
+        return None
+    return {"regime": L["regime"], "flip": L.get("flip"), "to_flip_pct": (L.get("to_flip") or {}).get("pct"),
+            "state": (L.get("freshness") or {}).get("state")}
 
 
 def _weekly_chain(sym: str, now) -> dict:
@@ -90,7 +105,7 @@ def context(q: dict) -> tuple[int, dict]:
             hit = {"chg": _day_change(m, today)[0]}
             _put(_context, "~" + m, hit)
         market[m] = hit["chg"]
-    return 200, {"market": market, "stocks": {s: _one(s, now, market) for s in syms}}
+    return 200, {"market": market, "gamma": _gamma("SPY", now), "stocks": {s: _one(s, now, market) for s in syms}}
 
 
 # ---------------------------------------------------------------- strike chooser
@@ -222,6 +237,7 @@ def held_page(cfg: dict) -> dict:
         mark = _mark(rec)
         if mark:
             held.note_high(rec["id"], mark)
+            held.note_peak(rec["id"], mark, now)
             rec = next((r for r in held.load()["open"] if r["id"] == rec["id"]), rec)
         out.append(held.plan(rec, mark, cfg, now, flat))
     return {"held": out, "flat_by": flat}

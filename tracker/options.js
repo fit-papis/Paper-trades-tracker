@@ -15,6 +15,9 @@
 .om-seg button.on{background:var(--accent);color:var(--accent-ink);font-weight:650}
 .om-sym{font-size:12px;color:var(--muted)}
 .oc-warn{background:color-mix(in srgb,var(--warn) 16%,transparent);border:1px solid var(--warn);border-radius:10px;padding:7px 10px;font-size:12.5px}
+.oc-tags{display:flex;flex-wrap:wrap;gap:6px}
+.oc-tag{font-size:11.5px;font-weight:700;letter-spacing:.02em;padding:2px 9px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--muted)}
+.oc-tag.warn{color:var(--warn);border-color:var(--warn)}.oc-tag.info{color:var(--hold);border-color:color-mix(in srgb,var(--hold) 50%,transparent)}
 .oc-pick{display:flex;flex-direction:column;gap:5px}
 .oc-row{display:grid;grid-template-columns:auto 1fr auto;gap:2px 10px;align-items:center;text-align:left;padding:7px 10px;border-radius:10px;background:var(--bg);border:2px solid transparent}
 .oc-row.on{border-color:var(--accent)}.oc-row .k{font-weight:750;font-size:14px}
@@ -125,11 +128,21 @@
         : `No contracts of this one fit your ${d.exits ? money(d.max_order, 0) + " max for an option trade" : "max loss a trade"}.`}</div></div>`;
   }
 
+  /** Context tags (room to the wall, stretched, against the index lean, expires today). Info only. */
+  function badges(d) {
+    const tags = d.badges || [];
+    const lean = d.index_lean && d.index_lean.lean
+      ? `<span class="oc-tag info" title="${esc(d.index_lean.rule)}">Index lean: ${esc(d.index_lean.lean)}${d.index_lean.posture === "sit_aside" ? " · sit aside" : ""}</span>` : "";
+    if (!tags.length && !lean) return "";
+    return `<div class="oc-tags">${tags.map((t) => `<span class="oc-tag ${esc(t.tone)}" title="${esc(t.why)}">${esc(t.tag)}</span>`).join("")}${lean}</div>` +
+      tags.map((t) => `<div class="tc-note"><b>${esc(t.tag)}</b>: ${esc(t.why)}</div>`).join("");
+  }
+
   function render(d, sel) {
     const head = banner(d);
     if (!d.contracts || !d.contracts.length) return `<div class="tc">${head}</div>`;
     const i = sel != null && sel < d.contracts.length ? sel : d.pick, o = d.contracts[i], lv = d.levels || {};
-    const warn = (d.warnings || []).map((w) => `<div class="oc-warn">⚠ ${esc(w)}</div>`).join("");
+    const warn = (d.warnings || []).map((w) => `<div class="oc-warn">⚠ ${esc(w)}</div>`).join("") + badges(d);
     return `<div class="tc">${head}${warn}
       <div class="tc-sym"><b>${esc(d.symbol)}</b><span class="muted">${d.style === "weekly" ? "Weekly" : "LEAPS"} ${esc(d.kind)}s · expires ${esc(dateText(d.expiry))} (${d.dte} days) · stock ${money(d.price)}</span></div>
       <div class="tc-note">${d.exits ? `Exits on the option's own price: stop −${d.exits.stop_pct}%, take profit +${d.exits.take_profit_pct}% off your limit. Max ${money(d.max_order, 0)} a trade. Entry still needs ${esc(d.symbol)}'s ${d.kind === "call" ? "breakout" : "breakdown"}.` : `Exits follow the stock: ${lv.stop != null ? `stop ${money(lv.stop)}, target ${money(lv.target)}` : "no stop level yet"} (${esc(lv.why)}).`}</div>
