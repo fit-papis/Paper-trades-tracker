@@ -101,6 +101,22 @@ class ComposeTests(unittest.TestCase):
         self.assertIsNone(out["spot"])
 
 
+class LevelsFreshnessTests(unittest.TestCase):
+    def test_weekend_shows_last_session_as_stale(self):
+        fri_close = dt.datetime(2026, 12, 18, 16, 0, tzinfo=NY)
+        sat = dt.datetime(2026, 12, 19, 10, 19, tzinfo=NY)
+        f = keylevels.levels_freshness(fri_close, sat, sat)
+        self.assertEqual((f["state"], f["as_of"]), ("stale", "2026-12-18T16:00:00-05:00"))
+
+    def test_worked_out_this_trading_morning_is_fresh(self):
+        f = keylevels.levels_freshness(NOW - dt.timedelta(hours=17), NOW, NOW)
+        self.assertEqual(f["state"], "fresh")
+
+    def test_yesterdays_card_is_stale(self):
+        f = keylevels.levels_freshness(NOW, NOW, NOW + dt.timedelta(days=1))
+        self.assertEqual(f["state"], "stale")
+
+
 class FreshnessTests(unittest.TestCase):
     def test_states(self):
         self.assertEqual(freshness.stamp("x", NOW, NOW + dt.timedelta(minutes=5), 60)["state"], "stale")
@@ -127,22 +143,41 @@ class StoreTests(unittest.TestCase):
         self.calls += 1
         return chain(expiry or E0)
 
+    @staticmethod
+    def price(symbol, now):
+        return 100.0, now
+
     def test_saved_once_a_day_and_refresh_reads_again(self):
         self.calls = 0
-        a = keylevels.get("spy", NOW, fetch=self.fetch)
+        a = keylevels.get("spy", NOW, fetch=self.fetch, price=self.price)
         n = self.calls
-        b = keylevels.get("SPY", NOW + dt.timedelta(hours=1), fetch=self.fetch)
+        b = keylevels.get("SPY", NOW + dt.timedelta(hours=1), fetch=self.fetch, price=self.price)
         self.assertEqual(self.calls, n)
         self.assertEqual(a["call_wall"], b["call_wall"])
-        keylevels.get("SPY", NOW, refresh=True, fetch=self.fetch)
+        keylevels.get("SPY", NOW, refresh=True, fetch=self.fetch, price=self.price)
         self.assertGreater(self.calls, n)
+
+    def test_saved_card_is_measured_from_the_live_price(self):
+        self.calls = 0
+        keylevels.get("SPY", NOW, fetch=self.fetch, price=self.price)
+        later = NOW + dt.timedelta(hours=2)
+        out = keylevels.get("SPY", later, fetch=self.fetch, price=lambda sym, now: (101.5, now))
+        self.assertEqual(out["spot"], 101.5)
+        self.assertEqual(out["corridor"]["status"], "above call wall")
+        self.assertEqual(out["ladder"][0]["key"], "spot")
+        self.assertEqual(out["price_freshness"]["state"], "fresh")
+
+    def test_no_live_price_keeps_saved_card(self):
+        self.calls = 0
+        out = keylevels.get("SPY", NOW, fetch=self.fetch, price=lambda sym, now: (None, None))
+        self.assertEqual(out["spot"], 100.0)
 
     def test_failed_read_is_not_cached(self):
         def boom(symbol, expiry=None):
             raise optchain.ChainError("down")
-        self.assertIn("error", keylevels.get("SPY", NOW, fetch=boom))
+        self.assertIn("error", keylevels.get("SPY", NOW, fetch=boom, price=self.price))
         self.calls = 0
-        self.assertNotIn("error", keylevels.get("SPY", NOW, fetch=self.fetch))
+        self.assertNotIn("error", keylevels.get("SPY", NOW, fetch=self.fetch, price=self.price))
 
     def test_bad_ticker(self):
         self.assertIn("error", keylevels.get("../x", NOW))

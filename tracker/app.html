@@ -1277,7 +1277,7 @@ TodayStrip.mount($("todayStrip"), {
   nowQuery, view: () => view, toast,
   toDesk(key){ const f = document.querySelector("#view-desk iframe"); try { f && f.contentWindow.DeskKeys && f.contentWindow.DeskKeys(key); } catch (e) { /* not loaded yet */ } },
 });
-KeyLevels.mount($("levelsCard"));
+if (window.KeyLevels) KeyLevels.mount($("levelsCard"));   // an extra card must never stop the page starting
 pollLive();
 setInterval(pollLive, LIVE_POLL_MS);
 setInterval(tickClock, 1000);

@@ -13,7 +13,7 @@ import logging
 import threading
 from typing import Callable, Optional
 
-from tracker import clock, freshness, gex, indicators, optchain
+from tracker import bars, clock, events, freshness, gex, indicators, optchain
 from tracker.bars import SYMBOL_RE
 from tracker.skills import TRADER, read_json, write_json
 
@@ -26,6 +26,8 @@ GEX_EXPIRIES = 2            # walls and the flip come from the nearest two expir
 EM_DAYS = 7                 # the expected-move band looks a week out
 LADDER_SCALE_PCT = 0.30     # the ladder's bars run to +-0.30% of the price; farther levels draw dashed
 SOURCE = "Yahoo option chains (delayed, estimated)"
+PRICE_SOURCE = "Yahoo daily quote"
+PRICE_STALE_S = 5 * 60
 _lock = threading.Lock()
 
 Fetch = Callable[..., dict]
@@ -66,11 +68,42 @@ def nearest(s: float, rows: list[dict]) -> dict:
     return {"above": pick(up), "below": pick(down)}
 
 
+def trading_day(day: dt.date) -> bool:
+    return day.weekday() < 5 and not events.closed_all_day(day.isoformat())
+
+
+def levels_freshness(as_of: Optional[dt.datetime], built: Optional[dt.datetime], now: dt.datetime) -> dict:
+    """as_of is the chain's own quote time. Fresh only when worked out today on a trading day: on a weekend or
+    holiday the card shows the last session's levels as stale, with that session's time."""
+    if as_of is None or built is None:
+        return freshness.stamp(SOURCE, None, now, 0)
+    ok = built.date() == now.date() and trading_day(now.date())
+    return {"source": SOURCE, "as_of": as_of.isoformat(timespec="seconds"),
+            "state": freshness.FRESH if ok else freshness.STALE}
+
+
+def relocate(card: dict, s: Optional[float], now: dt.datetime, price_as_of: Optional[dt.datetime] = None) -> dict:
+    """The parts measured from the price (distance to the flip, corridor status, ladder, nearest levels and the
+    regime side), worked out again for price s. The walls, flip, max pain and band stay as saved."""
+    if card.get("error") or not s:
+        return card
+    flip, cw, pw = card.get("flip"), card.get("call_wall"), card.get("put_wall")
+    pain = (card.get("max_pain") or {}).get("price")
+    rows = ladder(s, [("call_wall", cw), ("put_wall", pw), ("flip", flip), ("max_pain", pain)])
+    return {**card, "spot": round(s, 2),
+            "regime": ("positive" if s >= flip else "negative") if flip else card.get("regime"),
+            "to_flip": {"usd": round(flip - s, 2), "pct": _pct(flip, s)} if flip else None,
+            "corridor": gex.corridor(s, cw, pw), "ladder": rows, "nearest": nearest(s, rows),
+            "price_freshness": freshness.stamp(PRICE_SOURCE, price_as_of, now, PRICE_STALE_S)}
+
+
 def compose(symbol: str, near: list[dict], week: Optional[dict], s: Optional[float], today: dt.date,
             as_of: Optional[dt.datetime], now: dt.datetime) -> dict:
-    """Everything the key-levels card shows, from chains already fetched. Pure: no network."""
+    """Everything the key-levels card shows, from chains already fetched. Pure: no network.
+    as_of: the chains' quote time (when the data is from), now: when it was worked out."""
     base = {"symbol": symbol, "spot": round(s, 2) if s else None, "scale_pct": LADDER_SCALE_PCT, "estimated": True,
-            "freshness": freshness.same_day(SOURCE, as_of if s and near else None, now)}
+            "built": now.isoformat(timespec="seconds"),
+            "freshness": levels_freshness(as_of if s and near else None, now, now)}
     if not s or not near:
         return {**base, "error": "No option chain for %s right now." % symbol}
     g = gex.levels(near[:GEX_EXPIRIES], s, today)
@@ -79,17 +112,10 @@ def compose(symbol: str, near: list[dict], week: Optional[dict], s: Optional[flo
     pain = gex.max_pain(near[0])
     em = indicators.expected_move(week, s) if week else None
     week_day = _expiry_day((week or {}).get("expiry"))
-    rows = ladder(s, [("call_wall", call_wall), ("put_wall", put_wall), ("flip", flip), ("max_pain", pain)])
-    return {**base,
-            "regime": g.get("regime") if ok else None,
-            "flip": flip,
-            "to_flip": {"usd": round(flip - s, 2), "pct": _pct(flip, s)} if flip else None,
-            "call_wall": call_wall, "put_wall": put_wall,
-            "corridor": gex.corridor(s, call_wall, put_wall),
+    card = {**base, "regime": g.get("regime") if ok else None, "flip": flip, "call_wall": call_wall, "put_wall": put_wall,
             "max_pain": {"price": pain, "expiry": (_expiry_day(near[0].get("expiry")) or today).isoformat()} if pain else None,
-            "expected_move": {**em, "days": (week_day - today).days, "expiry": week_day.isoformat()} if em and week_day else None,
-            "ladder": rows, "nearest": nearest(s, rows),
-            "read": g.get("read") if ok else []}
+            "expected_move": {**em, "days": (week_day - today).days, "expiry": week_day.isoformat()} if em and week_day else None}
+    return relocate(card, s, now, as_of)
 
 
 def build(symbol: str, now: dt.datetime, fetch: Fetch = optchain.chain) -> dict:
@@ -115,15 +141,41 @@ def build(symbol: str, now: dt.datetime, fetch: Fetch = optchain.chain) -> dict:
             week = fetch(symbol, wk)
         except optchain.ChainError as err:
             log.info("levels: %s week chain: %s", symbol, err)
-    return compose(symbol, near, week, float(s) if s else None, today, now, now)
+    qt = (first.get("quote") or {}).get("regularMarketTime")
+    as_of = dt.datetime.fromtimestamp(qt, clock.NY) if qt else now
+    return compose(symbol, near, week, float(s) if s else None, today, as_of, now)
+
+
+def live_price(symbol: str, now: dt.datetime) -> tuple[Optional[float], Optional[dt.datetime]]:
+    """The latest price (about a minute old in market hours) and when it is from; (None, None) if unavailable."""
+    try:
+        rows = bars.live_daily(symbol)
+    except Exception as e:  # noqa: BLE001 - no live price: the card keeps the saved one, marked by its stamp
+        log.info("levels: %s live price: %r", symbol, e)
+        return None, None
+    if not rows or rows[-1].get("close") is None:
+        return None, None
+    day = dt.date.fromisoformat(rows[-1]["date"])
+    close_at = dt.datetime.combine(day, dt.time(*map(int, events.close_time(day.isoformat()).split(":"))), clock.NY)
+    return float(rows[-1]["close"]), min(now, close_at) if day == now.date() else close_at
 
 
 def _path(day: str):
     return STORE / ("%s.json" % day)
 
 
-def get(symbol: str, now: Optional[dt.datetime] = None, refresh: bool = False, fetch: Fetch = optchain.chain) -> dict:
-    """Today's saved levels for symbol, worked out now if there are none yet (or refresh=True)."""
+def get(symbol: str, now: Optional[dt.datetime] = None, refresh: bool = False, fetch: Fetch = optchain.chain,
+        price: Optional[Callable] = None) -> dict:
+    """Today's saved levels for symbol (worked out now if there are none yet, or refresh=True), measured from the
+    live price. price(symbol, now) -> (price, as_of); defaults to live_price."""
+    card = _saved_or_built(symbol, now, refresh, fetch)
+    if card.get("error"):
+        return card
+    p, at = (price or live_price)(card["symbol"], now or clock.now_ny())
+    return relocate(card, p, now or clock.now_ny(), at) if p else card
+
+
+def _saved_or_built(symbol: str, now: Optional[dt.datetime], refresh: bool, fetch: Fetch) -> dict:
     symbol = symbol.strip().upper()
     if not SYMBOL_RE.fullmatch(symbol):
         return {"symbol": symbol[:12], "error": "Not a ticker."}
@@ -132,8 +184,10 @@ def get(symbol: str, now: Optional[dt.datetime] = None, refresh: bool = False, f
     with _lock:
         saved = read_json(_path(day)) or {}
     if not refresh and symbol in saved and not saved[symbol].get("error"):
-        return {**saved[symbol], "freshness": freshness.same_day(
-            SOURCE, dt.datetime.fromisoformat(saved[symbol]["freshness"]["as_of"]), now)}
+        card = saved[symbol]
+        f = card.get("freshness") or {}
+        as_of = dt.datetime.fromisoformat(f["as_of"]) if f.get("as_of") else None
+        return {**card, "freshness": levels_freshness(as_of, dt.datetime.fromisoformat(card["built"]), now)}
     out = build(symbol, now, fetch)
     with _lock:
         saved = read_json(_path(day)) or {}
@@ -153,4 +207,4 @@ def _prune(today: dt.date) -> None:
 
 def morning(now: dt.datetime, symbols: tuple = INDEXES) -> list[str]:
     """The 9:00 job: work out the index levels for the day. Returns the symbols that failed."""
-    return [s for s in symbols if get(s, now, refresh=True).get("error")]
+    return [s for s in symbols if _saved_or_built(s, now, True, optchain.chain).get("error")]
