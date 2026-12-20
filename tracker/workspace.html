@@ -61,6 +61,7 @@ body.wide .rail{display:none}
 .meta{font-size:12.5px;color:var(--muted)}
 .seg{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--line);background:var(--bg);border-radius:12px}
 .seg button{border:none;background:none;min-height:44px;padding:0 12px;border-radius:9px;font-weight:600;color:var(--muted)}
+.seg-sm button{padding:0 10px;font-size:13px}
 .seg button[aria-pressed="true"]{background:var(--card);color:var(--ink);box-shadow:var(--shadow);outline:1px solid var(--line)}
 .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;border:1px solid var(--line);background:var(--bg);font-size:12.5px;font-weight:600;color:var(--muted);white-space:nowrap}
 .pill.good{color:var(--buy);border-color:color-mix(in srgb,var(--buy) 45%,transparent);background:color-mix(in srgb,var(--buy) 10%,transparent)}
@@ -122,7 +123,8 @@ body.wide .rail{display:none}
     </section>
     <section class="card" id="orb" aria-labelledby="orbH"></section>
     <section class="card" aria-labelledby="sigH">
-      <div class="chead"><h2 id="sigH">Signals</h2><span class="spacer"></span><span class="meta" id="sigMeta"></span></div>
+      <div class="chead"><h2 id="sigH">Signals</h2><span class="spacer"></span><span class="meta" id="sigMeta"></span>
+        <div class="seg seg-sm" role="group" aria-label="Option expiry for the picks" title="Which expiry the option picks use"><button type="button" data-dout="0">Next exp</button><button type="button" data-dout="3">3d+</button><button type="button" data-dout="7">7d+</button></div></div>
       <div id="signals"><span class="skel" style="width:50%"></span></div>
     </section>
     <section class="card" id="heldCard" aria-labelledby="heldH" hidden>

@@ -3,7 +3,13 @@
 "use strict";
 (function () {
   const POLL_MS = 60000, OPEN = 9 * 60 + 30;
-  const W = 1000, H = 150, PX0 = 8, PX1 = W - 92, TOP = 22, BOT = 96, LANE_Y = 104, LANE_H = 14;
+  // Drawn at the chart's real width in CSS pixels (redrawn when it changes) so the labels keep their size.
+  const PX0 = 8, TOP = 24, LANE_H = 14, MIN_W = 300;
+  function geom(width) {
+    const W = Math.max(MIN_W, Math.round(width) || 1000), narrow = W < 560;
+    const H = narrow ? 150 : 170;
+    return {W, H, narrow, PX1: W - (narrow ? 70 : 104), BOT: H - 56, LANE_Y: H - 46};
+  }
   const NS = "http://www.w3.org/2000/svg";
   const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
   const hm12 = (m) => { const h = Math.floor(m / 60), mm = m % 60; return `${h > 12 ? h - 12 : h}:${String(mm).padStart(2, "0")}`; };
@@ -30,8 +36,11 @@
       (c ? ` Now ${WORD[c.lean]}${c.weight === "half" ? " at half weight" : ""} since ${c.time}.` : " No lean yet.");
   }
 
-  function drawChart(svg, d) {
+  function drawChart(svg, d, g) {
+    const {W, H, PX1, BOT, LANE_Y, narrow} = g;
     svg.innerHTML = "";
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svg.setAttribute("height", H);
     const end = d.early_close ? 13 * 60 : 16 * 60;
     const X = (m) => PX0 + (m - OPEN) / (end - OPEN) * (PX1 - PX0);
     const px = d.spy.map((p) => p.close);
@@ -41,13 +50,13 @@
     if (d.spy_range) {
       [["high", "--buy"], ["low", "--sell"]].forEach(([k, c]) => {
         el(svg, "line", {x1: PX0, x2: PX1, y1: Y(d.spy_range[k]), y2: Y(d.spy_range[k]), class: "ln-or", style: `stroke:var(${c})`});
-        el(svg, "text", {x: PX1 + 4, y: Y(d.spy_range[k]) + 3, class: "ln-tag"}, `OR ${k === "high" ? "hi" : "lo"} ${d.spy_range[k].toFixed(2)}`);
+        el(svg, "text", {x: PX1 + 4, y: Y(d.spy_range[k]) + 4, class: "ln-tag"}, narrow ? d.spy_range[k].toFixed(2) : `OR ${k === "high" ? "hi" : "lo"} ${d.spy_range[k].toFixed(2)}`);
       });
     }
     if (d.spy.length) {
       el(svg, "polyline", {points: d.spy.map((p) => `${X(p.m).toFixed(1)},${Y(p.close).toFixed(1)}`).join(" "), class: "ln-price"});
       const last = d.spy[d.spy.length - 1];
-      el(svg, "text", {x: PX1 + 4, y: Y(last.close) + 3, class: "ln-tag now"}, `SPY ${last.close.toFixed(2)}`);
+      el(svg, "text", {x: PX1 + 4, y: Y(last.close) + 4, class: "ln-tag now"}, narrow ? last.close.toFixed(2) : `SPY ${last.close.toFixed(2)}`);
     }
     // lane
     el(svg, "rect", {x: X(OPEN), y: LANE_Y, width: X(OPEN + d.or_minutes) - X(OPEN), height: LANE_H, class: "ln-seg building"});
@@ -60,11 +69,11 @@
     d.changes.forEach((c) => {
       const x = X(c.m);
       el(svg, "line", {x1: x, x2: x, y1: TOP - 4, y2: LANE_Y + LANE_H, class: "ln-mark"});
-      if (x - lastX > 34) { el(svg, "text", {x, y: 12, class: "ln-time", "text-anchor": "middle"}, c.time); lastX = x; }
+      if (x - lastX > 44) { el(svg, "text", {x, y: 14, class: "ln-time", "text-anchor": "middle"}, c.time); lastX = x; }
     });
     // axis
-    [OPEN, 11 * 60, 12 * 60, 13 * 60, 14 * 60, 15 * 60, 16 * 60].filter((m) => m <= end).forEach((m) => {
-      el(svg, "text", {x: X(m), y: H - 6, class: "ln-axis", "text-anchor": m === OPEN ? "start" : m === end ? "end" : "middle"}, hm12(m));
+    (narrow ? [OPEN, 12 * 60, 14 * 60, 16 * 60] : [OPEN, 11 * 60, 12 * 60, 13 * 60, 14 * 60, 15 * 60, 16 * 60]).filter((m) => m <= end).forEach((m) => {
+      el(svg, "text", {x: X(m), y: H - 8, class: "ln-axis", "text-anchor": m === OPEN ? "start" : m === end ? "end" : "middle"}, hm12(m));
     });
   }
 
@@ -81,7 +90,8 @@
       `${chip(d.now)}<span class="ln-since">${since}</span><span class="spacer"></span>` +
       `<span class="ln-dot ${esc(f.state)}" title="${esc(f.source)}"></span><span class="ln-fresh">${esc(f.state)}</span>`;
     svg.setAttribute("aria-label", summary(d));
-    drawChart(svg, d);
+    drawChart(svg, d, geom(svg.getBoundingClientRect().width || box.clientWidth));
+    svg.dataset.w = String(Math.round(svg.getBoundingClientRect().width));
     const n = d.changes.length;
     reads.innerHTML = n
       ? `<details><summary>Reads <b>${n}</b></summary><ol>${d.changes.slice().reverse().map((c) =>
@@ -92,10 +102,15 @@
   function mount(box) {
     box.innerHTML = `<div class="ln-head"><h2>Index lean</h2><span class="ln-sub">SPY &amp; QQQ vs VWAP and their opening range</span></div>
       <div class="ln-meta"><span class="ln-skel"></span></div>
-      <svg class="ln-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Loading the index lean"></svg>
+      <svg class="ln-svg" role="img" aria-label="Loading the index lean"></svg>
       <div class="ln-reads"></div>`;
-    const load = () => fetch("/api/lean", {cache: "no-store"}).then((r) => r.json()).then((d) => render(box, d))
-      .catch(() => render(box, {error: "Tracker not responding."}));
+    let last = null;
+    const load = () => fetch("/api/lean", {cache: "no-store"}).then((r) => r.json()).then((d) => { last = d; render(box, d); })
+      .catch(() => { last = null; render(box, {error: "Tracker not responding."}); });
+    const svg = box.querySelector("svg");
+    if (window.ResizeObserver) {   // redraw at the new width
+      new ResizeObserver(() => { const w = Math.round(svg.getBoundingClientRect().width); if (last && !last.error && w && Math.abs(w - Number(svg.dataset.w || 0)) > 4) render(box, last); }).observe(svg);
+    }
     box.addEventListener("click", (e) => { if (e.target.closest(".ln-retry")) load(); });
     load();
     setInterval(() => { if (document.visibilityState === "visible") load(); }, POLL_MS);
@@ -114,11 +129,11 @@
 .ln-fresh{font:11px var(--mono)}
 .ln-retry{border:1px solid var(--line);background:var(--panel2,var(--soft));color:var(--ink);border-radius:8px;padding:4px 10px;cursor:pointer}
 .ln-skel{display:block;width:180px;height:12px;border-radius:6px;background:var(--panel2,var(--soft))}
-.ln-svg{width:100%;height:auto;display:block}
+.ln-svg{width:100%;display:block}
 .ln-price{fill:none;stroke:var(--ink);stroke-width:1.6}
 .ln-or{stroke-dasharray:5 4;stroke-width:1;opacity:.6}
 .ln-mark{stroke:var(--muted);stroke-dasharray:1 3;stroke-width:1}
-.ln-time,.ln-axis,.ln-tag{font:10px var(--mono);fill:var(--muted)}.ln-tag.now{fill:var(--ink);font-weight:700}
+.ln-time,.ln-axis,.ln-tag{font:11.5px var(--mono);fill:var(--muted)}.ln-tag.now{fill:var(--ink);font-weight:700}
 .ln-seg{fill:transparent;stroke:var(--dim,var(--mid));stroke-width:1}
 .ln-seg.calls{fill:var(--buy);stroke:none}.ln-seg.puts{fill:var(--sell);stroke:none}.ln-seg.half{opacity:.45}
 .ln-seg.building{fill:var(--panel2,var(--soft));stroke:none}

@@ -69,6 +69,12 @@ class ExpiryTests(unittest.TestCase):
     def test_weekly_skips_same_day_expiry(self):
         self.assertEqual(options.expiry_date(options.pick_expiry(self.STAMPS, NOW.date(), "weekly")), FRI)
 
+    def test_weekly_days_out_picks_the_first_far_enough(self):
+        pick = lambda n: options.expiry_date(options.pick_expiry(self.STAMPS, NOW.date(), "weekly", n))  # noqa: E731
+        self.assertEqual(pick(0), FRI)
+        self.assertEqual(pick(7), dt.date(2026, 11, 6))
+        self.assertEqual(pick(3) >= NOW.date() + dt.timedelta(days=3), True)
+
     def test_leaps_is_first_a_year_out(self):
         self.assertEqual(options.expiry_date(options.pick_expiry(self.STAMPS, NOW.date(), "leaps")), dt.date(2027, 12, 17))
 

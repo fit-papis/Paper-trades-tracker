@@ -86,6 +86,15 @@
     return `${h % 12 || 12}:${String(m).padStart(2, "0")}:${String(s || 0).padStart(2, "0")} ${h < 12 ? "AM" : "PM"} ET`;
   }
   const expDate = (unix) => new Date(unix * 1000).toISOString().slice(0, 10);
+  const todayNY = () => new Intl.DateTimeFormat("en-CA", {timeZone: "America/New_York"}).format(new Date());
+  /** Quick expiry picks: the first expiration at least n calendar days out (0 = the nearest one, which is the default). */
+  function expOut(stamps, n) {
+    const t0 = Date.parse(todayNY() + "T00:00:00Z");
+    const later = (stamps || []).filter((x) => Date.parse(expDate(x) + "T00:00:00Z") >= t0).sort((a, b) => a - b);
+    if (!later.length) return null;
+    if (!n) return later[0];
+    return later.find((x) => (Date.parse(expDate(x) + "T00:00:00Z") - t0) / 864e5 >= n) || later[later.length - 1];
+  }
 
   function load() {
     try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch (e) { return {}; }
@@ -265,6 +274,8 @@
             <input id="flTime" type="range" min="0" max="${Math.max(0, v.times.length - 1)}" value="${idx}" aria-label="Time of day" ${v.times.length < 2 ? "disabled" : ""}></div>
         </div>
         <div class="fl-meta"><span>Exp: ${exps ? `<select id="flExp" aria-label="Expiration">${exps}</select>` : `<b>${v.expiry ? expDate(v.expiry) : "–"}</b>`}</span>
+          ${exps ? `<span class="fl-seg fl-out" role="group" aria-label="Jump to an expiration">${[[0, "Nearest"], [3, "3d+"], [7, "7d+"]].map(([n, t]) =>
+            `<button data-fexp="${n}" aria-pressed="${expOut(v.expirations, n) === v.expiry}">${t}</button>`).join("")}</span>` : ""}
           <span>Updated: <b>${esc(clock(v.updated))}</b></span><span>Showing: <b>${WINDOW_WORDS[view.window]}</b></span><span>Tracking since: <b>${esc(clock(v.since))}</b></span>
           <span>Data: <b>Yahoo, ~15 min behind</b></span>
           <button class="fl-x" data-remove="${esc(v.symbol)}">Stop tracking ${esc(v.symbol)}</button></div>
@@ -299,8 +310,13 @@
       change("add", value);
     });
     root.addEventListener("click", (ev) => {
-      const el = ev.target.closest("[data-sym],[data-window],[data-remove],[data-add],#flLive");
+      const el = ev.target.closest("[data-sym],[data-window],[data-remove],[data-add],[data-fexp],#flLive");
       if (!el) return;
+      if (el.dataset.fexp != null) {
+        const v = data && data.view, n = Number(el.dataset.fexp), x = v && expOut(v.expirations, n);
+        if (!x || x === v.expiry) return;
+        return void change("expiry", v.symbol, {expiry: n ? x : null});   // "Nearest" goes back to following the nearest one
+      }
       if (el.dataset.add) return void change("add", el.dataset.add);
       if (el.dataset.sym) { view.symbol = el.dataset.sym; view.at = null; view.date = null; }
       else if (el.dataset.window != null) view.window = Number(el.dataset.window);

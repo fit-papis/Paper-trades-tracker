@@ -25,6 +25,8 @@
     return (a.level != null ? `call over ${px(a.level)}` : "range building") + (a.put_level != null ? ` · put under ${px(a.put_level)}` : "");
   }
   const opts = {};   // symbol -> {at, data}
+  /** The expiry switch (shared with the old Desk): "0" next expiry, "3" / "7" the first at least that many days out. */
+  function daysOut() { try { const v = JSON.parse(localStorage.getItem("tt-daysOut")); return ["0", "3", "7"].includes(v) ? v : "0"; } catch (e) { return "0"; } }
 
   async function post(path, body) {
     const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-Token": TOKEN}, body: JSON.stringify(body)});
@@ -36,8 +38,12 @@
     const c = opts[sym];
     if (c && (c.busy || Date.now() - c.at < OPT_MS)) return;
     opts[sym] = {...(c || {}), busy: true, at: Date.now()};
-    try { opts[sym] = {at: Date.now(), data: await (await fetch("/api/desk-options?symbol=" + encodeURIComponent(sym), {cache: "no-store"})).json()}; }
-    catch (e) { opts[sym] = {at: Date.now(), data: {error: "Couldn't read option prices."}}; }
+    const want = daysOut();
+    let got;
+    try { got = {at: Date.now(), data: await (await fetch("/api/desk-options?symbol=" + encodeURIComponent(sym) + "&out=" + want, {cache: "no-store"})).json()}; }
+    catch (e) { got = {at: Date.now(), data: {error: "Couldn't read option prices."}}; }
+    if (want !== daysOut()) return;   // the switch moved while this was loading; the newer read wins
+    opts[sym] = got;
     redraw();
   }
 
@@ -161,7 +167,15 @@
 
   // ---------------------------------------------------------------- actions
   function wireActions(root, getState, refresh) {
+    const outPressed = () => root.querySelectorAll("[data-dout]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.dout === daysOut())));
+    outPressed();
     root.addEventListener("click", (e) => {
+      const out = e.target.closest("[data-dout]");
+      if (out) {
+        try { localStorage.setItem("tt-daysOut", JSON.stringify(out.dataset.dout)); } catch (err) { /* private window */ }
+        Object.keys(opts).forEach((k) => delete opts[k]);
+        outPressed(); refresh(); return;
+      }
       const take = e.target.closest("[data-take]"), skip = e.target.closest("[data-skip]"), sold = e.target.closest("[data-sold]");
       if (take) {
         const sym = take.dataset.take, kind = take.dataset.kind, o = ((opts[sym] || {}).data || {})[kind] || {};

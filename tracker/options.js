@@ -10,6 +10,7 @@
   const style = document.createElement("style");
   style.textContent = `
 .om-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+.om-lbl{font-size:12px;color:var(--muted);margin-left:6px}
 .om-seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
 .om-seg button{border:none;border-radius:0;padding:5px 11px;font-size:12.5px;background:var(--card)}
 .om-seg button.on{background:var(--accent);color:var(--accent-ink);font-weight:650}
@@ -32,11 +33,12 @@
   const field = (label, value, copy = String(value).replace(/^\$/, "")) =>
     `<span class="tc-f"><span>${esc(label)}</span><b>${esc(value)}</b>${copy !== null ? `<button type="button" data-copy="${esc(copy)}" aria-label="Copy ${esc(label)}">Copy</button>` : ""}</span>`;
 
-  function modeBar(mode, optStyle, symbol) {
+  function modeBar(mode, optStyle, symbol, daysOut) {
     const seg = (attr, cur, opts) => `<span class="om-seg" role="group">${opts.map(([v, label]) =>
       `<button type="button" data-${attr}="${v}" class="${v === cur ? "on" : ""}" aria-pressed="${v === cur}">${label}</button>`).join("")}</span>`;
     return `<div class="om-bar">${seg("tmode", mode, [["stock", "Stock"], ["call", "Calls"], ["put", "Puts"]])}
       ${mode === "stock" ? "" : seg("tstyle", optStyle, [["weekly", "Weekly"], ["leaps", "LEAPS"]])}
+      ${mode === "stock" || optStyle !== "weekly" ? "" : `<span class="om-lbl">Expiry</span>` + seg("tout", daysOut || "0", [["0", "Next"], ["3", "3+ days"], ["7", "7+ days"]])}
       ${mode === "stock" || !symbol ? "" : `<span class="om-sym">for <b>${esc(symbol)}</b> · pick a tile to switch</span>`}</div>`;
   }
 

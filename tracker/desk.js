@@ -222,6 +222,12 @@
     b.setAttribute("aria-pressed", String(+b.dataset.tf === tf));
     b.addEventListener("click", () => setTf(+b.dataset.tf));
   });
+  const outPressed = () => document.querySelectorAll("[data-out]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.out === DeskOpts.daysOut())));
+  document.querySelectorAll("[data-out]").forEach((b) => b.addEventListener("click", () => {
+    DeskOpts.setDaysOut(b.dataset.out); outPressed();
+    if (snap) render(snap);
+  }));
+  outPressed();
 
   // ---------------------------------------------------------------- alerts
   function feed(alerts, fresh) {

@@ -902,7 +902,7 @@ async function refresh(){
 
 // ---------------------------------------------------------------- trade card
 let CARD = null, OPT = null, optSel = null, optReq = 0;
-let tradeMode = store.get("tradeMode", "call"), optStyle = store.get("optStyle", "weekly");
+let tradeMode = store.get("tradeMode", "call"), optStyle = store.get("optStyle", "weekly"), daysOut = store.get("tt-daysOut", "0");   // shared with the new Desk
 const tickKey = () => CARD && `ticks:${CARD.symbol}:${S ? S.today : ""}`;
 const optSymbol = () => selected || (CARD && CARD.symbol) || "";
 async function loadTicket(){
@@ -912,14 +912,14 @@ async function loadTicket(){
   catch (e) { $("tradeCard").innerHTML = `<p class="bad">Couldn't load the trade card.</p>`; return; }
   if (req !== optReq) return;
   CARD = card;
-  $("tradeMode").innerHTML = Options.modeBar(tradeMode, optStyle, optSymbol());
+  $("tradeMode").innerHTML = Options.modeBar(tradeMode, optStyle, optSymbol(), daysOut);
   if (CARD.error) { $("tradeCard").innerHTML = `<p class="bad">${Board.esc(CARD.error)}</p>`; return; }
   if (tradeMode === "stock") {
     $("tradeCard").innerHTML = Ticket.render(CARD, {practice: !!practiceNow(), done: store.get(tickKey(), {})});
     return;
   }
   if (!optSymbol()) { $("tradeCard").innerHTML = `<p class="muted">Pick a stock tile first.</p>`; return; }
-  const q = new URLSearchParams({symbol: optSymbol(), kind: tradeMode, style: optStyle}), p = practiceNow();
+  const q = new URLSearchParams({symbol: optSymbol(), kind: tradeMode, style: optStyle, out: optStyle === "weekly" ? daysOut : "0"}), p = practiceNow();
   if (p) q.set("now", p);
   const want = q.toString();
   if (!OPT || OPT.q !== want) $("tradeCard").innerHTML = `<p class="muted">Loading ${Board.esc(optSymbol())} ${tradeMode}s…</p>`;
@@ -1105,15 +1105,16 @@ function planSymbol(sym, target = "2R"){
 }
 
 document.addEventListener("click", (ev) => {
-  const el = ev.target.closest("[data-run],[data-sym],[data-side],[data-jump],[data-step],[data-pick],[data-filter],[data-detail],[data-copy],[data-tf],[data-tmode],[data-tstyle],[data-ocpick],[data-oporder],[data-opennews],#copyPlace,#rhBought,#rhSold,#tcBought");
+  const el = ev.target.closest("[data-run],[data-sym],[data-side],[data-jump],[data-step],[data-pick],[data-filter],[data-detail],[data-copy],[data-tf],[data-tmode],[data-tstyle],[data-tout],[data-ocpick],[data-oporder],[data-opennews],#copyPlace,#rhBought,#rhSold,#tcBought");
   if (!el) return;
   if (el.dataset.tf) { chartTf = el.dataset.tf; store.set("chartTf", chartTf); renderDetail(); return; }
   if (el.dataset.tmode) { tradeMode = el.dataset.tmode; store.set("tradeMode", tradeMode); return loadTicket(); }
   if (el.dataset.tstyle) { optStyle = el.dataset.tstyle; store.set("optStyle", optStyle); return loadTicket(); }
+  if (el.dataset.tout) { daysOut = el.dataset.tout; store.set("tt-daysOut", daysOut); return loadTicket(); }
   if (el.dataset.oporder) {
     const d = OPT && OPT.d, c = d && d.contracts[Number(el.dataset.oporder)];
     if (!c) return;
-    return runAction("option_order", {symbol: d.symbol, kind: d.kind, style: d.style, contract: c.contract, qty: c.qty});
+    return runAction("option_order", {symbol: d.symbol, kind: d.kind, style: d.style, out: d.style === "weekly" ? daysOut : "0", contract: c.contract, qty: c.qty});
   }
   if (el.dataset.ocpick) { optSel = Number(el.dataset.ocpick); $("tradeCard").innerHTML = Options.render(OPT.d, optSel); return; }
   if (el.dataset.copy) {

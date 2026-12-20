@@ -5,6 +5,13 @@
 (function () {
   const REFRESH_MS = 60000, MIN_PX = 0.05, WIDE_SPREAD_PCT = 10;
   const by = {};   // symbol -> {data, at, busy, err}
+  /** The expiry switch (shared with the new Desk): "0" next expiry, "3" / "7" the first at least that many days out. */
+  function daysOut() { try { const v = JSON.parse(localStorage.getItem("tt-daysOut")); return ["0", "3", "7"].includes(v) ? v : "0"; } catch (e) { return "0"; } }
+  function setDaysOut(v) {
+    if (!["0", "3", "7"].includes(v)) return;
+    try { localStorage.setItem("tt-daysOut", JSON.stringify(v)); } catch (e) { /* private window */ }
+    if (!demoOn) Object.keys(by).forEach((k) => delete by[k]);   // re-read with the new expiry (the demo keeps its own)
+  }
   let demoOn = false;   // while the demo runs, a real read that lands late must not replace its made-up contracts
   const r2 = (v) => Math.round(v * 100) / 100;
   const money = (v) => v == null || !isFinite(v) ? "–" : "$" + Number(v).toFixed(2);
@@ -16,9 +23,10 @@
     if (c.busy) return;
     c.busy = true;
     try {
-      const r = await fetch("/api/desk-options?symbol=" + encodeURIComponent(sym), {cache: "no-store"});
+      const want = daysOut();
+      const r = await fetch("/api/desk-options?symbol=" + encodeURIComponent(sym) + "&out=" + want, {cache: "no-store"});
       const body = await r.json();
-      if (demoOn) return;
+      if (demoOn || want !== daysOut()) return;   // the switch moved while this was loading
       by[sym] = r.ok ? {data: body, at: Date.now(), err: ""} : {...c, at: Date.now(), err: body.error || "Options unavailable"};
     } catch (e) {
       if (demoOn) return;
@@ -132,5 +140,5 @@
   function demo(sym, card) { demoOn = true; by[sym] = {data: card, at: Date.now(), err: ""}; }
   function clear() { demoOn = false; Object.keys(by).forEach((k) => delete by[k]); }
 
-  window.DeskOpts = {html, refresh, priceAt, side, count, demo, clear};
+  window.DeskOpts = {html, refresh, priceAt, side, count, demo, clear, daysOut, setDaysOut};
 })();

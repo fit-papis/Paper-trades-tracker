@@ -85,11 +85,11 @@ def _gamma(sym: str, now) -> Optional[dict]:
             "state": (L.get("freshness") or {}).get("state")}
 
 
-def _weekly_chain(sym: str, now) -> dict:
+def _weekly_chain(sym: str, now, days_out: int = 0) -> dict:
     """The same expiry the desk's option rows use (not a same-day one, whose prices say little)."""
     from tracker import options
     first = optchain.chain(sym)
-    exp = options.pick_expiry(first.get("expirations") or [], now.date(), "weekly")
+    exp = options.pick_expiry(first.get("expirations") or [], now.date(), "weekly", days_out)
     return first if not exp or exp == first.get("expiry") else optchain.chain(sym, exp)
 
 
@@ -126,11 +126,14 @@ def strikes_page(q: dict, cfg: dict) -> tuple[int, dict]:
     kind = str(q.get("kind") or "").lower()
     if len(syms) != 1 or kind not in ("call", "put"):
         return 400, {"error": "need one ticker and call or put"}
+    out = str(q.get("out") or "0")
+    if out not in ("0", "3", "7"):
+        return 400, {"error": "out must be 0, 3 or 7"}
     max_loss, max_order, exits = options.option_limits(cfg)
     stop = (exits or {}).get("stop_pct") or 15.0
     now = clock.now_ny()
     try:
-        return 200, {"symbol": syms[0], **strikes.compare(_weekly_chain(syms[0], now), kind, now, max_order, max_loss, stop)}
+        return 200, {"symbol": syms[0], **strikes.compare(_weekly_chain(syms[0], now, int(out)), kind, now, max_order, max_loss, stop)}
     except optchain.ChainError as e:
         return 502, {"error": "Couldn't read %ss from Yahoo: %s" % (kind, str(e)[:120])}
     except ValueError as e:

@@ -149,11 +149,19 @@ OCC_RE = re.compile(r"[A-Z]{1,6}\d{6}[CP]\d{8}")
 QTY_RE = re.compile(r"[1-9]\d?")  # 1 to 99 contracts
 
 
+def days_out(q: dict) -> int:
+    """The expiry switch: 0 = the next expiry, 3 or 7 = the first at least that many days out."""
+    v = q.get("out") or "0"
+    if v not in ("0", "3", "7"):
+        raise BadInput("out must be 0, 3 or 7")
+    return int(v)
+
+
 def options_args(q: dict) -> list[str]:
     kind, style = q.get("kind", "call"), q.get("style", "weekly")
     if kind not in ("call", "put") or style not in ("weekly", "leaps"):
         raise BadInput("kind must be call or put, style weekly or leaps")
-    return ["options", sym(q.get("symbol")), "--kind", kind, "--style", style, "--json"]
+    return ["options", sym(q.get("symbol")), "--kind", kind, "--style", style, "--days-out", str(days_out(q)), "--json"]
 
 
 def build_args(action: str, p: dict) -> list[str]:
@@ -247,7 +255,7 @@ def flow_page(q: dict) -> dict:
 
 CANDLE_TTL_S = 15     # the desk asks every ~30s per stock; one Yahoo read serves every open tab
 _candles: dict = {}
-_desk_opts: dict = {}   # symbol -> (read at, call + put for the Live Desk)
+_desk_opts: dict = {}   # (symbol, days out) -> (read at, call + put for the Live Desk)
 _candles_lock = threading.Lock()
 
 
@@ -454,21 +462,25 @@ def desk_options_page(q) -> tuple[int, dict]:
     raw = (q.get("symbol") or "").strip().upper()
     if not SYMBOL_RE.fullmatch(raw):
         return 400, {"error": "Not a ticker: %r" % raw[:12]}
+    try:
+        out_days = days_out(q)
+    except BadInput as e:
+        return 400, {"error": str(e)}
     with _candles_lock:
-        hit = _desk_opts.get(raw)
+        hit = _desk_opts.get((raw, out_days))
     if hit and time.time() - hit[0] < DESK_OPT_TTL_S:
         return 200, hit[1]
     from tracker import options
     max_loss, max_order, _ = options.option_limits(rules())
-    out = {"symbol": raw, "at": time.time(), "limits": {"max_loss": max_loss, "max_order": max_order}}
+    out = {"symbol": raw, "at": time.time(), "days_out": out_days, "limits": {"max_loss": max_loss, "max_order": max_order}}
     for kind in ("call", "put"):
-        text = run_quick(["options", raw, "--kind", kind, "--style", "weekly", "--json"], None)
+        text = run_quick(["options", raw, "--kind", kind, "--style", "weekly", "--days-out", str(out_days), "--json"], None)
         try:
             out[kind] = _desk_contract(json.loads(text))
         except ValueError:
             out[kind] = {"kind": kind, "verdict": "NO DATA", "reasons": ["Couldn't read %ss from Yahoo right now." % kind]}
     with _candles_lock:
-        _desk_opts[raw] = (time.time(), out)
+        _desk_opts[(raw, out_days)] = (time.time(), out)
     return 200, out
 
 

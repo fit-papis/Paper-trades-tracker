@@ -1070,7 +1070,7 @@ def cmd_signals(a: argparse.Namespace) -> int:
     return 0
 
 
-def options_card(symbol: str, kind: str, style: str, now_pinned: Optional[str]) -> dict:
+def options_card(symbol: str, kind: str, style: str, now_pinned: Optional[str], days_out: int = 0) -> dict:
     from tracker import monitor, optchain, options
     if now_pinned:
         return {"verdict": "NO DATA", "reasons": ["Option chains are live only: practice replays can't show past option prices."]}
@@ -1078,7 +1078,7 @@ def options_card(symbol: str, kind: str, style: str, now_pinned: Optional[str]) 
     sym = monitor.norm(symbol)
     try:
         first = optchain.chain(sym)
-        exp = options.pick_expiry(first["expirations"], now.date(), style)
+        exp = options.pick_expiry(first["expirations"], now.date(), style, days_out)
         ch = first if not exp or exp == first["expiry"] else optchain.chain(sym, exp)
     except optchain.ChainError as e:
         return {"symbol": sym, "verdict": "NO DATA", "reasons": [str(e)]}
@@ -1150,7 +1150,7 @@ def print_options(c: dict) -> None:
 def cmd_options(a: argparse.Namespace) -> int:
     import json
     try:
-        c = options_card(a.symbol, a.kind, a.style, a.now)
+        c = options_card(a.symbol, a.kind, a.style, a.now, a.days_out)
     except ValueError as e:
         c = {"verdict": "NO DATA", "reasons": [str(e)]}
     if a.json:
@@ -1164,7 +1164,7 @@ def cmd_option_order(a: argparse.Namespace) -> int:
     """A paper option order: the contract from the options card, through trader-risk, as a trader-broker ticket."""
     from tracker import options
     cfg = load_config()
-    c = options_card(a.symbol, a.kind, a.style, a.now)
+    c = options_card(a.symbol, a.kind, a.style, a.now, a.days_out)
     try:
         o = options.order(c, a.contract, a.qty)
     except ValueError as e:
@@ -1745,12 +1745,15 @@ def build_parser() -> argparse.ArgumentParser:
     op.add_argument("symbol")
     op.add_argument("--kind", choices=("call", "put"), default="call")
     op.add_argument("--style", choices=("weekly", "leaps"), default="weekly")
+    op.add_argument("--days-out", type=int, choices=(0, 3, 7), default=0,
+                    help="weekly only: the first expiry at least this many days out (0 = the next one)")
     op.add_argument("--json", action="store_true")
     op.set_defaults(fn=cmd_options)
     oo = sub.add_parser("option-order", help="propose a paper option order: risk check, ticket, stock-price alerts")
     oo.add_argument("symbol")
     oo.add_argument("--kind", choices=("call", "put"), default="call")
     oo.add_argument("--style", choices=("weekly", "leaps"), default="weekly")
+    oo.add_argument("--days-out", type=int, choices=(0, 3, 7), default=0)
     oo.add_argument("--contract", help="OCC contract symbol from the card (default: the suggested one)")
     oo.add_argument("--qty", type=int, help="contracts (default: as many as your max loss allows)")
     oo.set_defaults(fn=cmd_option_order)

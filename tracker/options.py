@@ -80,11 +80,17 @@ def years_left(exp: dt.date, at: dt.datetime) -> float:
     return max(0.0, (close - at).total_seconds() / (365 * 86400))
 
 
-def pick_expiry(stamps: list[int], today: dt.date, style: str) -> Optional[int]:
+DAYS_OUT = (0, 3, 7)        # the Desk's expiry switch: next one, or the first at least 3 / 7 calendar days out
+
+
+def pick_expiry(stamps: list[int], today: dt.date, style: str, days_out: int = 0) -> Optional[int]:
     later = sorted(s for s in stamps if expiry_date(s) > today)
     if not later:
         return None
     if style == "weekly":
+        if days_out:
+            far = [s for s in later if (expiry_date(s) - today).days >= days_out]
+            return far[0] if far else later[-1]
         return later[0]
     far = [s for s in later if (expiry_date(s) - today).days >= LEAPS_MIN_DTE]
     return far[0] if far else later[-1]

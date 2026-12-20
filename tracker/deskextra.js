@@ -188,7 +188,7 @@
       <div class="dx-btns"><button class="primary" value="ok">Close</button></div></form>`;
     d.showModal();
     let r;
-    try { const res = await fetch(`/api/strikes?symbol=${encodeURIComponent(sym)}&kind=${encodeURIComponent(kind)}`, {cache: "no-store"}); r = await res.json(); }
+    try { const res = await fetch(`/api/strikes?symbol=${encodeURIComponent(sym)}&kind=${encodeURIComponent(kind)}&out=${window.DeskOpts ? DeskOpts.daysOut() : "0"}`, {cache: "no-store"}); r = await res.json(); }
     catch (e) { r = {error: "Tracker not responding"}; }
     d.querySelector(".sx").innerHTML = r.error ? `<p class="dx-err">${esc(r.error)}</p>` : strikeTable(r);
   }

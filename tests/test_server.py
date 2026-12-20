@@ -82,15 +82,17 @@ class MonitorArgsTests(unittest.TestCase):
 
     def test_options_args_are_validated(self):
         self.assertEqual(server.options_args({"symbol": "$stx", "kind": "put", "style": "leaps"}),
-                         ["options", "STX", "--kind", "put", "--style", "leaps", "--json"])
-        for bad in ({"symbol": "STX", "kind": "straddle"}, {"symbol": "STX", "style": "monthly"}, {"symbol": "STX; ls"}):
+                         ["options", "STX", "--kind", "put", "--style", "leaps", "--days-out", "0", "--json"])
+        self.assertEqual(server.options_args({"symbol": "STX", "out": "7"})[-3:], ["--days-out", "7", "--json"])
+        for bad in ({"symbol": "STX", "kind": "straddle"}, {"symbol": "STX", "style": "monthly"}, {"symbol": "STX; ls"},
+                    {"symbol": "STX", "out": "5"}, {"symbol": "STX", "out": "7; ls"}):
             with self.assertRaises(server.BadInput):
                 server.options_args(bad)
 
     def test_option_order_args_are_validated(self):
         self.assertEqual(server.build_args("option_order", {"symbol": "sofi", "kind": "call", "style": "weekly",
                                                             "contract": "SOFI261030C00017000", "qty": "3"}),
-                         ["option-order", "SOFI", "--kind", "call", "--style", "weekly",
+                         ["option-order", "SOFI", "--kind", "call", "--style", "weekly", "--days-out", "0",
                           "--contract", "SOFI261030C00017000", "--qty", "3"])
         for bad in ({"contract": "SOFI; ls"}, {"qty": "0"}, {"qty": "500"}, {"qty": "-1"}, {"kind": "straddle"}):
             with self.assertRaises(server.BadInput):
