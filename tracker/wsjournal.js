@@ -105,7 +105,17 @@
 .jn-day th:nth-child(7){width:26%}.jn-day th:nth-child(8){width:270px}.jn-open{cursor:pointer}.jn-open:hover td{background:var(--soft)}
 .jn-link{all:unset;cursor:pointer;font-weight:600;border-radius:4px}.jn-link:hover{text-decoration:underline}
 .jn-link:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-.jn-act{text-align:right;white-space:nowrap}.jn-ask{font-size:12.5px;color:var(--muted)}
+.jn-act{text-align:right;white-space:nowrap}
+@media (max-width:760px){
+.jn-day .tbl{table-layout:auto;min-width:0}.jn-day thead{display:none}.jn-day tbody{display:block}
+.jn-day tr{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.jn-day tr:last-child{border-bottom:none}.jn-day td,.jn-day td.num{display:block;padding:0;border:none;text-align:left}
+.jn-day td:nth-child(1){grid-column:1;grid-row:1}.jn-day td:nth-child(2){grid-column:2;grid-row:1}.jn-day td.num:nth-child(6){grid-column:3;grid-row:1;text-align:right}
+.jn-day td:nth-child(3),.jn-day td:nth-child(4),.jn-day td:nth-child(5){grid-row:2;font-size:12.5px;color:var(--muted)}
+.jn-day td:nth-child(3){grid-column:1}.jn-day td:nth-child(4){grid-column:2}.jn-day td.num:nth-child(5){grid-column:3;text-align:right}
+.jn-day td:nth-child(3)::before{content:"Qty "}.jn-day td:nth-child(4)::before{content:"In "}.jn-day td:nth-child(5)::before{content:"Out "}
+.jn-day td:nth-child(7){grid-column:1/-1;grid-row:3}.jn-day td.jn-act{grid-column:1/-1;grid-row:4;text-align:left;white-space:normal}
+.jn-day td.jn-act:empty{display:none}}.jn-ask{font-size:12.5px;color:var(--muted)}
 .btn.danger{background:var(--sell);color:#fff;border-color:transparent}.btn.ghost{background:transparent}
 .jn-note{margin:0;font-size:13px;color:var(--muted)}.jn-note:focus{outline:none}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}`;
