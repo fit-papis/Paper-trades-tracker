@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Journal, money stats, expiry switch, chart sizing
+- Journal on the new Desk: every trade in your journal (stock and option) plus open option positions, newest
+  first, grouped by day with each day's P&L; search and an All / Options / Stock filter; option trades open in
+  the trade drawer. A trade you typed in or imported from a CSV can be removed (Remove, then confirm); fills and
+  trades the tracker recorded can't. Each removal is written to the change log.
+- Results: biggest drop of your running P&L from a high (and the day it bottomed), how far below your high you
+  are, losses in a row now and the longest run (closed trades in the current view; open positions left out,
+  repeats kept), and a "Trade number of the day" breakdown (numbered before any filter).
+- Expiry switch for the option picks: Next (the default, unchanged) / 3d+ / 7d+ picks the first expiration at
+  least 3 or 7 calendar days out. On the new Desk's Signals card, the Live Desk's top bar (shared setting), the
+  strikes dialog, and the options ticket on the Tracker screen (Weekly only). Options flow gets Nearest / 3d+ /
+  7d+ buttons that set the tracked expiration. Your rules are unchanged.
+- Charts: the opening-range and index-lean charts draw at their real width, so labels stay readable on any
+  screen (fewer time labels on a phone). Live Desk candles: a line further than 1.2x the candles' range is
+  pinned to the edge with an arrow instead of squashing the candles, and once the session has 6 candles only the
+  last 30 minutes of pre-market are kept.
+
 ### Palette, day strip, alerts, add a trade, morning brief (phase 5)
 - Go to (⌘K, Ctrl+K or `/` when not typing): jump to any screen, open any ticker's chart (board or not), or
   add a trade. Arrow keys, Enter, Esc; focus returns where it was.
