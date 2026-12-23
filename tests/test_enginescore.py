@@ -226,5 +226,87 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(rep["min_sessions"], es.MIN_SESSIONS)
 
 
+class MatchedBaselineTests(unittest.TestCase):
+    def test_baseline_scored_only_where_the_lean_called(self):
+        e = [{"claim": "neither", "m30": None}, {"claim": "calls", "m30": "right"}, {"claim": "calls", "m30": None}]
+        b = [{"claim": "puts", "m30": "wrong"}, {"claim": "puts", "m30": "wrong"}, {"claim": "puts", "m30": "right"}]
+        self.assertEqual(es.matched(e, b, "m30"), [b[1]])
+
+    def test_day_with_no_lean_read_is_not_even(self):
+        flat = mk(RANGE + [100.2] * 72)
+        rep = es.report({DAY: es.lean_day(flat, flat, DAY)}, gamma=[], records=[])
+        self.assertEqual(rep["engines"][0]["days"], {"ahead": 0, "behind": 0, "tied": 0, "no_read": 1})
+        self.assertEqual(rep["engines"][0]["baseline"]["main"]["scored"], 0)
+
+
+class VersionTests(unittest.TestCase):
+    def test_old_rule_file_is_rebuilt(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(es, "store_dir", return_value=Path(d)):
+            (Path(d) / ("%s.json" % DAY)).write_text(json.dumps({"lean_or30": [], "open30": []}))
+            now = dt.datetime(2026, 12, 21, 9, 0, tzinfo=NY)
+            out = es.lean_history(now, lambda s, day: mk(trend_day()), days=[DAY])
+            self.assertEqual(out[DAY]["rules_version"], es.RULES_VERSION)
+            self.assertEqual(json.loads((Path(d) / ("%s.json" % DAY)).read_text())["rules_version"], es.RULES_VERSION)
+
+
+class RecordedTests(unittest.TestCase):
+    def test_final_result_is_kept_after_the_bars_are_gone(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(es, "store_dir", return_value=Path(d)):
+            rec = {"engine": "room_tight", "symbol": "NVDA", "day": DAY, "slot": 630, "m": 630, "kind": "call",
+                   "wall": 101.0, "spot": 100.0}
+            (Path(d) / ("reads-%s.jsonl" % DAY)).write_text(json.dumps(rec) + "\n")
+            now = dt.datetime(2026, 12, 21, 9, 0, tzinfo=NY)
+            first = es.recorded(now, lambda s, day: mk(RANGE + [100.5] * 72))
+            self.assertEqual(first[0]["result"], "right")
+            later = es.recorded(now, lambda s, day: [])         # bars no longer available
+            self.assertEqual(later[0]["result"], "right")
+
+
+class GammaHistoryTests(unittest.TestCase):
+    def test_today_waits_for_tomorrow(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(es.skills, "TRADER", Path(d)):
+            (Path(d) / "levels").mkdir()
+            for day in ("2026-12-17", DAY):
+                (Path(d) / "levels" / ("%s.json" % day)).write_text(json.dumps({"SPY": {"regime": "positive"}}))
+            rows = []
+            for k in range(11):
+                day = (dt.date(2026, 12, 8) + dt.timedelta(days=k)).isoformat()
+                rows += mk(RANGE + [100.2] * 72, day=day)
+            now = dt.datetime(2026, 12, 18, 17, 0, tzinfo=NY)
+            got = es.gamma_history(now, lambda sym, day: rows)
+            self.assertEqual([g["day"] for g in got], ["2026-12-17"])
+            self.assertTrue((Path(d) / "engines" / "gamma-2026-12-17.json").exists())
+            again = es.gamma_history(now, lambda sym, day: [])     # bars gone: the saved result stays
+            self.assertEqual(again, got)
+
+    def test_daily_from_5m_skips_thin_days(self):
+        rows = mk(RANGE + [100.2] * 72) + mk([100.0] * 5, day="2026-12-19")
+        d = es.daily_from_5m(rows)
+        self.assertEqual([r["date"] for r in d], [DAY])
+        self.assertEqual((d[0]["open"], d[0]["high"]), (100.0, 100.6))
+
+
+class RouteTests(unittest.TestCase):
+    def test_engine_scores_route(self):
+        import http.client
+        import threading
+        from http.server import ThreadingHTTPServer
+        from tracker import server
+        with mock.patch.object(es, "page", return_value={"engines": [], "ok": True}):
+            httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            try:
+                c = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=5)
+                c.request("GET", "/api/engine-scores", headers={"Host": "127.0.0.1"})
+                r = c.getresponse()
+                body = json.loads(r.read())
+                c.close()
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+        self.assertEqual(r.status, 200)
+        self.assertTrue(body["ok"])
+
+
 if __name__ == "__main__":
     unittest.main()

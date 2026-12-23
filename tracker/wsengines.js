@@ -18,7 +18,7 @@
   function row(e, need) {
     const [word, tone, why] = VERDICT[e.verdict] || [e.verdict, "info", ""];
     const base = e.baseline && e.baseline.main;
-    const days = e.days ? `${e.days.ahead} ahead · ${e.days.behind} behind · ${e.days.tied} even` : "–";
+    const days = e.days ? `${e.days.ahead} ahead · ${e.days.behind} behind · ${e.days.tied} even` + (e.days.no_read ? `<small>${e.days.no_read} with no read</small>` : "") : "–";
     const flat = e.main ? `${e.main.flat} flat · ${e.main.no_read} no read` : "";
     const sixty = e.m60 ? `<small>+60 min: ${e.m60.rate == null ? "–" : e.m60.rate.toFixed(1) + "%"}</small>` : "";
     return `<tr><th scope="row">${esc(e.label)}<small>${e.sessions} session${e.sessions === 1 ? "" : "s"} · ${esc(e.main_label)} · ${flat}</small></th>` +
@@ -38,7 +38,7 @@
       `<p class="meta">${esc(d.basis)} A verdict waits for ${need.s} sessions and ${need.r} scored reads. Information only: no score changes a signal.</p>` +
       `<div class="eg-wrap"><table class="eg"><thead><tr><th scope="col">Read</th><th scope="col">Right</th><th scope="col">Baseline</th>` +
       `<th scope="col">Days vs baseline</th><th scope="col">Verdict</th></tr></thead><tbody>${d.engines.map((e) => row(e, need)).join("")}</tbody></table></div>` +
-      `<p class="meta">Index lean: SPY and QQQ's average move 30 minutes after each half-hour read. Gamma regime: positive says a smaller day than the last 5, negative a bigger one. ROOM TIGHT and STRETCHED are recorded when an options card shows the tag, scored 60 minutes later.</p></section>`;
+      `<p class="meta">Index lean: SPY and QQQ's average move 30 minutes after each half-hour read; the baseline is scored on the same slots, and a day counts ahead when the lean got more of them right. Gamma regime: positive says a smaller day than the last 5, negative a bigger one. ROOM TIGHT and STRETCHED are recorded when an options card shows the tag, scored 60 minutes later.</p></section>`;
   }
 
   function mount(box) {

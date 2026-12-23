@@ -15,8 +15,13 @@ How a read is scored
 - The move is the average % change of SPY and QQQ: right if >= FLAT_PCT the read's way, wrong if >= FLAT_PCT
   against, flat otherwise. Rate = right / (right + wrong). "Neither" is no read, not wrong. A read with no bar
   30 / 60 minutes later (late slot, early close) is unscored (None), never counted as wrong.
-- Baselines: the lean against "the side of the first 30 minutes" (open to the 10:00 close, held all day); the
-  gamma regime against "yesterday's range" (bigger than its 5-day average -> says larger again).
+- Baselines: the lean against "the side of the first 30 minutes" (open to the 10:00 close, held all day), scored
+  on the SAME slots where the lean made a call (matched), so both rates cover the same moments; the gamma regime
+  against "yesterday's range" (bigger than its 5-day average -> says larger again). The 10:00 slot can't carry a
+  30-minute-range read (its bar is still inside the range); it is there for the 15-minute version.
+- Gamma is scored on the whole session's range (built from 5-minute bars), once the day is over.
+- Saved day files carry RULES_VERSION and are rebuilt from bars when the rules change. Recorded tag reads keep
+  their result once it is final, so they outlive Yahoo's ~60 days of 5-minute bars.
 - Verdict: "collecting" until MIN_SESSIONS sessions and MIN_READS scored reads. Then "helps" if its 95% range
   sits wholly above the baseline's, "worse" if wholly below, "no_better" if they overlap.
 
@@ -46,9 +51,9 @@ MIN_SESSIONS = 20
 MIN_READS = 100
 GAMMA_DAYS = 5
 DONE_MIN = 16 * 60 + 15          # a day's file is saved after this, once every slot can be scored
-RECORD_DAYS = 58                 # recorded reads are scored while Yahoo still has their 5-minute bars
 CACHE_S = 300
 SOURCE = "Yahoo 5-minute and daily bars (delayed)"
+RULES_VERSION = 1                # bump when a scoring rule changes, so saved days are rebuilt
 DIRECTIONAL = ("calls", "puts", "smaller", "larger", "stall", "revert")
 
 LABELS = {
@@ -188,34 +193,57 @@ def gamma_read(daily: list[dict], day: str, regime: Optional[str]) -> Optional[d
             "result": result(claim), "base_claim": base_claim, "base_result": result(base_claim)}
 
 
-def gamma_history(now: dt.datetime, load_daily: Callable = bars.daily) -> list[dict]:
-    """One read per index per finished day that has a 9:00 key-levels file."""
+def daily_from_5m(rows: list[dict]) -> list[dict]:
+    """Regular-hours open / high / low / close per day, built from 5-minute bars (Yahoo's daily series can skip a
+    day; the 5-minute one is the same data the lean uses)."""
+    by: dict = {}
+    for r in rows:
+        if OPEN_MIN <= bar_min(r) < CLOSE_MIN:
+            by.setdefault(r["t"][:10], []).append(r)
+    return [{"date": d, "open": b[0]["open"], "high": max(x["high"] for x in b), "low": min(x["low"] for x in b),
+             "close": b[-1]["close"]} for d, b in sorted(by.items()) if len(b) >= 12]
+
+
+def gamma_history(now: dt.datetime, load: Callable = bars.intraday) -> list[dict]:
+    """One read per index per finished day that has a 9:00 key-levels file. Results are saved in
+    gamma-<day>.json, so they outlive the 5-minute bars they were scored from."""
     folder = skills.TRADER / "levels"
     if not folder.exists():
         return []
     today = now.date().isoformat()
-    done_today = now.hour * 60 + now.minute >= DONE_MIN
+    ref = (now.date() - dt.timedelta(days=1)).isoformat()
     out, daily = [], {}
     for f in sorted(folder.glob("*.json")):
         day = f.stem
-        if day > today or (day == today and not done_today):
+        if day >= today:            # score a day once it is over and the next has begun
             continue
+        spath = store_dir() / ("gamma-%s.json" % day)
         try:
+            saved = json.loads(spath.read_text()) if spath.exists() else {}
             levels = json.loads(f.read_text())
         except (OSError, ValueError) as e:
             log.warning("engines: skipped %s: %s", f.name, e)
             continue
+        fresh = {}
         for sym, lv in levels.items():
             if not isinstance(lv, dict) or not lv.get("regime"):
                 continue
-            try:
-                daily.setdefault(sym, load_daily(sym))
-            except bars.BarsError as e:
-                log.warning("engines: no daily bars for %s: %s", sym, e)
-                daily[sym] = []
-            r = gamma_read(daily[sym], day, lv["regime"])
+            r = saved.get(sym)
+            if r is None:
+                if sym not in daily:
+                    try:
+                        daily[sym] = daily_from_5m(load(sym, ref))
+                    except bars.BarsError as e:
+                        log.warning("engines: no bars for %s: %s", sym, e)
+                        daily[sym] = []
+                r = gamma_read(daily[sym], day, lv["regime"])
+                if r:
+                    fresh[sym] = r
             if r:
                 out.append({**r, "symbol": sym})
+        if fresh:
+            spath.parent.mkdir(parents=True, exist_ok=True)
+            spath.write_text(json.dumps({**saved, **fresh}))
     return out
 
 
@@ -275,25 +303,45 @@ def score_record(rec: dict, rows: list[dict]) -> Optional[str]:
     return None
 
 
+def _rec_key(rec: dict) -> str:
+    return "%s|%s|%s" % (rec["engine"], rec["symbol"], rec["slot"])
+
+
 def recorded(now: dt.datetime, load: Callable = bars.intraday) -> list[dict]:
+    """Every recorded tag read with its result. A final result is saved in scores-<day>.json; the rest are scored
+    from the 5-minute bars Yahoo still has (a read whose bars are gone stays unscored)."""
     folder = store_dir()
     if not folder.exists():
         return []
-    oldest = (now.date() - dt.timedelta(days=RECORD_DAYS)).isoformat()
+    today = now.date().isoformat()
+    ref = (now.date() - dt.timedelta(days=1)).isoformat()
     out, cache = [], {}
     for f in sorted(folder.glob("reads-*.jsonl")):
-        if f.stem[6:] < oldest:
-            continue
+        day = f.stem[6:]
+        spath = folder / ("scores-%s.json" % day)
+        try:
+            saved = json.loads(spath.read_text()) if spath.exists() else {}
+        except (OSError, ValueError) as e:
+            log.warning("engines: rescoring %s: %s", spath.name, e)
+            saved = {}
+        fresh = {}
         for line in f.read_text().splitlines():
             try:
                 rec = json.loads(line)
-                key = (rec["symbol"], rec["day"])
-                if key not in cache:
-                    cache[key] = load(rec["symbol"], rec["day"])
-                out.append({**rec, "claim": "stall" if rec["engine"] == "room_tight" else "revert",
-                            "result": score_record(rec, cache[key])})
+                key = _rec_key(rec)
+                result = saved.get(key)
+                if result is None:
+                    asked = day if day == today else ref
+                    if (rec["symbol"], asked) not in cache:
+                        cache[(rec["symbol"], asked)] = load(rec["symbol"], asked)
+                    result = score_record(rec, cache[(rec["symbol"], asked)])
+                    if result is not None:
+                        fresh[key] = result
+                out.append({**rec, "claim": "stall" if rec["engine"] == "room_tight" else "revert", "result": result})
             except (ValueError, KeyError, bars.BarsError) as e:
                 log.warning("engines: skipped a recorded read in %s: %s", f.name, e)
+        if fresh:
+            spath.write_text(json.dumps({**saved, **fresh}))
     return out
 
 
@@ -328,9 +376,11 @@ def lean_history(now: dt.datetime, load: Callable = bars.intraday, days: Optiona
         path = store_dir() / ("%s.json" % day)
         if path.exists():
             try:
-                out[day] = json.loads(path.read_text())
-                continue
-            except (OSError, ValueError) as e:
+                saved = json.loads(path.read_text())
+                if saved.get("rules_version") == RULES_VERSION:
+                    out[day] = saved
+                    continue
+            except (OSError, ValueError, AttributeError) as e:
                 log.warning("engines: rebuilding %s: %s", path.name, e)
         try:
             res = lean_day(rows("SPY", day), rows("QQQ", day), day)
@@ -339,6 +389,7 @@ def lean_history(now: dt.datetime, load: Callable = bars.intraday, days: Optiona
             continue
         if not any(r["claim"] != "neither" or r["m30"] for r in res["open30"]):
             continue                                   # no bars for this day
+        res = {**res, "rules_version": RULES_VERSION}
         out[day] = res
         if day < today or finished:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -346,30 +397,38 @@ def lean_history(now: dt.datetime, load: Callable = bars.intraday, days: Optiona
     return out
 
 
-def _day_rate(reads: list[dict]) -> Optional[float]:
-    t = tally(reads, "m30")
-    return t["right"] / t["scored"] if t["scored"] else None
+def matched(reads: list[dict], base: list[dict], key: str) -> list[dict]:
+    """The baseline's reads on only the slots where the engine made a scored call."""
+    return [b for e, b in zip(reads, base) if e.get("claim") in DIRECTIONAL and e.get(key) is not None]
 
 
 def _lean_engine(name: str, days: dict) -> dict:
-    reads = [r for d in days.values() for r in d.get(name, [])]
-    base = [r for d in days.values() for r in d.get("open30", [])]
-    m30, m60 = tally(reads, "m30"), tally(reads, "m60")
-    b30, b60 = tally(base, "m30"), tally(base, "m60")
-    ahead = behind = tied = 0
+    reads, base30, base60, every = [], [], [], []
+    ahead = behind = tied = no_read = 0
     for d in days.values():
-        e, b = _day_rate(d.get(name, [])), _day_rate(d.get("open30", []))
-        if e is None or b is None or e == b:
+        e, b = d.get(name, []), d.get("open30", [])
+        reads += e
+        every += b
+        mb = matched(e, b, "m30")
+        base30 += mb
+        base60 += matched(e, b, "m60")
+        te, tb = tally(e, "m30"), tally(mb, "m30")
+        if not te["scored"]:
+            no_read += 1
+        elif not tb["scored"] or te["right"] == tb["right"]:
             tied += 1
-        elif e > b:
+        elif te["right"] > tb["right"]:
             ahead += 1
         else:
             behind += 1
+    m30, m60 = tally(reads, "m30"), tally(reads, "m60")
+    b30, b60 = tally(base30, "m30"), tally(base60, "m60")
     sessions = len(days)
-    return {"engine": name, "label": LABELS[name][0], "baseline_label": LABELS[name][1], "sessions": sessions,
-            "main_label": "+30 min", "main": m30, "m30": m30, "m60": m60,
-            "baseline": {"m30": b30, "m60": b60, "main": b30},
-            "days": {"ahead": ahead, "behind": behind, "tied": tied}, "verdict": verdict(m30, b30, sessions)}
+    return {"engine": name, "label": LABELS[name][0], "baseline_label": LABELS[name][1] + " (same slots)",
+            "sessions": sessions, "main_label": "+30 min", "main": m30, "m30": m30, "m60": m60,
+            "baseline": {"m30": b30, "m60": b60, "main": b30, "every_slot": tally(every, "m30")},
+            "days": {"ahead": ahead, "behind": behind, "tied": tied, "no_read": no_read},
+            "verdict": verdict(m30, b30, sessions)}
 
 
 def _simple_engine(name: str, reads: list[dict], base: Optional[list[dict]], horizon: str) -> dict:

@@ -11,7 +11,8 @@
   went the read's way by at least 0.05% after 30 minutes (60 minutes shown too). "Neither" is no read; a slot with
   no later bar is unscored, never wrong. Rates carry Wilson 95% ranges.
 - Verdict: Collecting until 20 sessions and 100 scored reads; then Helps / No better / Worse by whether its range
-  sits above, overlaps or sits below the baseline's. The lean is replayed from about 60 days of 5-minute bars, so
+  sits above, overlaps or sits below the baseline's. The lean's baseline is scored on the same slots where the
+  lean made a call, so both rates cover the same moments. The lean is replayed from about 60 days of 5-minute bars, so
   it has a score from the first run; finished days are saved in `trader/engines/` and kept.
 - `track.py engines [--json]`, `/api/engine-scores`. Information only: no score changes a signal.
 
