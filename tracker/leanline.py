@@ -82,6 +82,11 @@ def timeline(spy: list[dict], qqq: list[dict], or_minutes: int, now_min: Optiona
             "now": changes[-1] if changes else None}
 
 
+def _close_min(day: str) -> int:
+    h, m = events.close_time(day).split(":")
+    return int(h) * 60 + int(m)
+
+
 def _session_day(now: dt.datetime, rows: list[dict]) -> Optional[str]:
     """Today if it has bars, else the latest day in the rows (weekends and holidays show the last session)."""
     days = sorted({r["t"][:10] for r in rows if OPEN_MIN <= bar_min(r) < CLOSE_MIN})
@@ -109,7 +114,9 @@ def page(or_minutes: int, now: Optional[dt.datetime] = None, load=bars.intraday)
     last = out["points"][-1]["m"] if out["points"] else None
     as_of = (dt.datetime.combine(dt.date.fromisoformat(day), dt.time(last // 60, last % 60), clock.NY)
              if last is not None else None)
-    state = freshness.stamp(SOURCE, as_of, now, 10 * 60, delayed=True) if live else \
+    shut = now.hour * 60 + now.minute >= _close_min(day)
+    state = freshness.stamp(SOURCE, as_of, now, 10 * 60, delayed=True,
+                            reason=freshness.CLOSED_REASON if shut else None) if live else \
         freshness.stamp(SOURCE, as_of, now, 0, delayed=True, reason=freshness.CLOSED_REASON)
     out = {**out, "day": day, "live": live, "asked": now.date().isoformat(), "or_minutes": or_minutes,
            "early_close": events.close_time(day) != "16:00", "freshness": state}

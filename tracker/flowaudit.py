@@ -52,29 +52,46 @@ def quote_counts(prev: dict, cur: dict) -> dict:
     return n
 
 
-def note(doc: Optional[dict], now: dt.datetime, ok: bool, source: Optional[str] = None,
+def _clean(doc: object) -> Optional[dict]:
+    """The saved audit if it has the shape note() writes, else None (a damaged file starts over)."""
+    if not isinstance(doc, dict) or not isinstance(doc.get("expiries"), dict) or not isinstance(doc.get("failed"), list):
+        return None
+    return doc
+
+
+def _blank_exp(source: str, restarted: bool) -> dict:
+    return {"source": source, "delayed": source == "yahoo", "polls_ok": 0, "resets": 0, "looks": [],
+            "counts": dict.fromkeys(COUNT_KEYS, 0), "started_partial": restarted}
+
+
+def note(doc: object, now: dt.datetime, ok: bool, expiry: Optional[int] = None, source: Optional[str] = None,
          counts: Optional[dict] = None, reset: bool = False, error: Optional[str] = None,
          restarted: bool = False) -> dict:
-    """The audit with one more look added (a new dict; the old one is left as it was)."""
-    d = doc or {"policy": POLICY, "method": METHOD, "source": source or "yahoo", "delayed": True,
-                "polls_ok": 0, "polls_failed": 0, "resets": 0, "looks": [], "failed": [],
-                "counts": dict.fromkeys(COUNT_KEYS, 0), "started_partial": restarted}
-    t = now.strftime("%H:%M:%S")
-    out = {**d, "policy": POLICY, "updated": now.isoformat(timespec="seconds")}
-    if ok:
-        src = source or d.get("source") or "yahoo"
-        out = {**out, "polls_ok": d["polls_ok"] + 1, "looks": (d["looks"] + [t])[-MAX_LOOKS:],
-               "resets": d["resets"] + int(reset), "source": src, "delayed": src == "yahoo",
-               "counts": {k: d["counts"].get(k, 0) + (counts or {}).get(k, 0) for k in COUNT_KEYS}}
-    else:
-        out = {**out, "polls_failed": d["polls_failed"] + 1,
-               "failed": (d["failed"] + [{"t": t, "error": (error or "unknown")[:MAX_ERROR]}])[-MAX_FAILED:]}
-    return out
+    """The audit with one more look added (a new dict; the old one is left as it was). Looks are kept per
+    expiration, one per minute; failed reads are kept per ticker (the expiration isn't known when a read fails)."""
+    d = _clean(doc) or {"policy": POLICY, "method": METHOD, "polls_failed": 0, "failed": [], "expiries": {}}
+    t = now.strftime("%H:%M")
+    out = {**d, "policy": POLICY, "method": METHOD, "updated": now.isoformat(timespec="seconds")}
+    if not ok:
+        return {**out, "polls_failed": int(d.get("polls_failed") or 0) + 1,
+                "failed": (d["failed"] + [{"t": now.strftime("%H:%M:%S"), "error": (error or "unknown")[:MAX_ERROR]}])[-MAX_FAILED:]}
+    if expiry is None:
+        return out
+    src = source or "yahoo"
+    key = str(expiry)
+    e = d["expiries"].get(key)
+    e = e if isinstance(e, dict) and isinstance(e.get("looks"), list) else _blank_exp(src, restarted)
+    looks = e["looks"] if e["looks"] and e["looks"][-1] == t else (e["looks"] + [t])[-MAX_LOOKS:]
+    old = e.get("counts") if isinstance(e.get("counts"), dict) else {}
+    e = {**e, "polls_ok": int(e.get("polls_ok") or 0) + 1, "looks": looks, "resets": int(e.get("resets") or 0) + int(reset),
+         "source": src, "delayed": src == "yahoo",
+         "counts": {k: int(old.get(k) or 0) + int((counts or {}).get(k) or 0) for k in COUNT_KEYS}}
+    return {**out, "expiries": {**d["expiries"], key: e}}
 
 
-def _min(hms: str) -> float:
-    h, m, s = (int(x) for x in hms.split(":"))
-    return h * 60 + m + s / 60
+def _min(hm: str) -> int:
+    h, m = hm.split(":")[:2]
+    return int(h) * 60 + int(m)
 
 
 def _hm(m: float) -> str:
@@ -82,31 +99,38 @@ def _hm(m: float) -> str:
     return "%d:%02d" % (m // 60, m % 60)
 
 
-def summary(doc: Optional[dict], now: dt.datetime, day: str) -> dict:
-    """{"state": complete / partial / none, "from", "to", "gaps": [[from, to]], counts, polls, policy, reason}.
-    A gap is any stretch of the session over GAP_S with no successful look, including a late start and, once the
-    day is over, an early stop."""
-    if not doc or not doc.get("looks"):
-        return {"state": "none", "gaps": [], "reason": "Nothing recorded for this day.",
-                "polls_failed": (doc or {}).get("polls_failed", 0)}
-    looks = sorted(_min(t) for t in doc["looks"])
+def summary(doc: object, now: dt.datetime, day: str, expiry: Optional[int], close_min: int = CLOSE_MIN) -> dict:
+    """{"state": complete / partial / none, "from", "to", "gaps": [[from, to]], counts, polls, policy, reason}
+    for one expiration. Only looks inside the session count; a gap is any stretch of it over GAP_S with no
+    successful look, including a late start and, once the day is over, an early stop."""
+    d = _clean(doc)
+    failed = int((d or {}).get("polls_failed") or 0)
+    e = (d or {}).get("expiries", {}).get(str(expiry)) if expiry is not None else None
+    try:
+        looks = sorted({_min(t) for t in (e or {}).get("looks", []) if OPEN_MIN <= _min(t) <= close_min})
+    except (TypeError, ValueError, AttributeError):
+        looks = []
+    if not looks:
+        why = "Audit file couldn't be read." if doc is not None and d is None else "Nothing recorded in the session for this expiration."
+        return {"state": "none", "gaps": [], "reason": why, "polls_failed": failed}
     gap_m = GAP_S / 60
-    live = day == now.date().isoformat() and now.hour * 60 + now.minute < CLOSE_MIN
-    end = now.hour * 60 + now.minute + now.second / 60 if live else CLOSE_MIN
+    now_m = now.hour * 60 + now.minute
+    live = day == now.date().isoformat() and now_m < close_min
+    end = now_m if live else close_min
     gaps = []
     if looks[0] - OPEN_MIN > gap_m:
         gaps.append([OPEN_MIN, looks[0]])
     gaps += [[a, b] for a, b in zip(looks, looks[1:]) if b - a > gap_m]
     if end - looks[-1] > gap_m:
         gaps.append([looks[-1], end])
-    partial = bool(gaps) or doc.get("started_partial")
+    partial = bool(gaps) or bool(e.get("started_partial"))
     reason = None
-    if doc.get("started_partial"):
+    if e.get("started_partial"):
         reason = "Recording began before coverage was tracked: earlier minutes aren't checked."
     elif gaps:
         reason = "%d gap%s in the session with no read." % (len(gaps), "" if len(gaps) == 1 else "s")
     return {"state": "partial" if partial else "complete", "from": _hm(looks[0]), "to": _hm(looks[-1]),
-            "gaps": [[_hm(a), _hm(b)] for a, b in gaps], "reason": reason, "policy": doc.get("policy"),
-            "method": doc.get("method"), "source": doc.get("source"), "delayed": doc.get("delayed"),
-            "polls_ok": doc.get("polls_ok", 0), "polls_failed": doc.get("polls_failed", 0),
-            "resets": doc.get("resets", 0), "counts": doc.get("counts") or {}, "last_error": (doc.get("failed") or [None])[-1]}
+            "gaps": [[_hm(a), _hm(b)] for a, b in gaps], "reason": reason, "policy": d.get("policy"),
+            "method": d.get("method"), "source": e.get("source"), "delayed": e.get("delayed"),
+            "polls_ok": e.get("polls_ok", 0), "polls_failed": failed, "resets": e.get("resets", 0),
+            "counts": e.get("counts") or {}, "last_error": (d.get("failed") or [None])[-1]}

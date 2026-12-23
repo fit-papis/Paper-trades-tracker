@@ -78,7 +78,7 @@
     if (b.error) return row("unavailable", "unavailable");
     const c = (b.coverage || {}).premarket;
     if (!c) return row(b.stocks.some((s) => s.pre) ? "fresh" : "unavailable", "Yahoo 1-minute bars, delayed");
-    const dot = c.state === "observed" ? "fresh" : c.state === "partial" || c.state === "pending" ? "stale" : "unavailable";
+    const dot = !c.of ? "none" : c.state === "observed" ? "fresh" : c.state === "partial" || c.state === "pending" ? "stale" : "unavailable";
     const counts = c.of ? ` · ${c.have} of ${c.of} stocks` : "";
     return row(dot, `Yahoo 1-minute bars, delayed · ${c.state}${counts}${c.reason ? " · " + c.reason : ""}`);
   }

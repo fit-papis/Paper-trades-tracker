@@ -23,7 +23,7 @@ import threading
 from pathlib import Path
 from typing import Callable, Optional
 
-from tracker import clock, flowaudit, freshness, optchain
+from tracker import clock, events, flowaudit, freshness, optchain
 from tracker.bars import SYMBOL_RE
 from tracker.skills import TRADER, read_json, write_json
 
@@ -151,9 +151,10 @@ def record_info(symbol: str, chain: dict, now: dt.datetime) -> tuple[Optional[di
     state_path = folder / (_name(symbol, cur["expiry"]) + ".last.json")
     lines_path = folder / (_name(symbol, cur["expiry"]) + ".jsonl")
     prev = _state(read_json(state_path))
+    had_state = prev is not None
     gap = (now - dt.datetime.fromisoformat(prev["polled"])).total_seconds() if prev else 0
     if prev and gap < MIN_GAP_S:
-        return None, {"counts": {}, "reset": False, "skipped": True}
+        return None, {"counts": {}, "reset": False, "skipped": True, "expiry": cur["expiry"], "had_state": True}
     reset = bool(prev and (gap > MAX_GAP_S or prev.get("source", "yahoo") != cur["source"]))
     if reset:
         # a long pause, or a switch of data source: volumes don't line up
@@ -169,7 +170,7 @@ def record_info(symbol: str, chain: dict, now: dt.datetime) -> tuple[Optional[di
     since = prev["since"] if prev else (cur["as_of"] or now.strftime("%H:%M:%S"))
     contracts = merged(prev["contracts"], cur["contracts"]) if prev else cur["contracts"]
     write_json(state_path, {**cur, "contracts": contracts, "polled": now.isoformat(), "since": since})
-    return tick, {"counts": counts, "reset": reset, "skipped": False}
+    return tick, {"counts": counts, "reset": reset, "skipped": False, "expiry": cur["expiry"], "had_state": had_state}
 
 
 def audit(symbol: str, now: dt.datetime, ok: bool, source: Optional[str] = None, info: Optional[dict] = None,
@@ -177,10 +178,13 @@ def audit(symbol: str, now: dt.datetime, ok: bool, source: Optional[str] = None,
     """Add one look (or a failed one) to the ticker's audit for the day."""
     folder = _day_dir(now.strftime("%Y-%m-%d"))
     apath = flowaudit.path(folder, symbol)
-    doc = read_json(apath) if apath.exists() else None
-    restarted = doc is None and folder.exists() and any(folder.glob(symbol + "-*.last.json"))
+    doc = flowaudit._clean(read_json(apath)) if apath.exists() else None
     info = info or {}
-    write_json(apath, flowaudit.note(doc, now, ok, source=source, counts=info.get("counts"),
+    expiry = info.get("expiry")
+    seen = expiry is not None and doc is not None and str(expiry) in doc["expiries"]
+    # this expiration was being recorded today before its audit existed: earlier minutes can't be checked
+    restarted = not seen and bool(info.get("had_state"))
+    write_json(apath, flowaudit.note(doc, now, ok, expiry=expiry, source=source, counts=info.get("counts"),
                                      reset=info.get("reset", False), error=error, restarted=restarted))
 
 
@@ -375,7 +379,8 @@ def page(symbol: Optional[str], window_min: int, strikes: int, at: Optional[str]
         body = {**body, **view(ticks, window_min, strikes, at), "expiry": expiry,
                 "expirations": state.get("expirations") or [], "polled": polled,
                 "since": state.get("since"), "source": state.get("source") or "yahoo",
-                "audit": flowaudit.summary(read_json(flowaudit.path(folder, item["symbol"])), now, day),
+                "audit": flowaudit.summary(read_json(flowaudit.path(folder, item["symbol"])), now, day, expiry,
+                                           _close_min(day)),
                 "freshness": freshness.stamp("Yahoo option chains (about 15 min behind)", polled_at, now,
                                              freshness.FLOW_STALE_S, delayed=True,
                                              reason=None if live else freshness.CLOSED_REASON)}
@@ -385,6 +390,11 @@ def page(symbol: Optional[str], window_min: int, strikes: int, at: Optional[str]
 
 
 # ---------------------------------------------------------------- the collector
+
+def _close_min(day: str) -> int:
+    h, m = events.close_time(day).split(":")
+    return int(h) * 60 + int(m)
+
 
 def fetch_chain(symbol: str, expiry: Optional[int], max_age_s: int) -> dict:
     """The option chain from Yahoo (free, about 15 minutes behind)."""
@@ -435,7 +445,7 @@ class Collector:
                error: Optional[str] = None) -> None:
         try:
             audit(symbol, now, ok, source, info, error)
-        except (OSError, ValueError) as e:   # the audit must never stop the flow itself
+        except Exception as e:  # noqa: BLE001 - the audit must never stop the flow itself
             log.warning("flow: audit for %s not saved: %r", symbol, e)
 
     def wake(self) -> None:

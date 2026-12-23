@@ -84,3 +84,47 @@ class CoverageTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ServerServedTests(unittest.TestCase):
+    def test_backoff_becomes_the_reason(self):
+        import tempfile
+        from unittest import mock
+        from tracker import netguard, server
+        with tempfile.TemporaryDirectory() as d:
+            state = Path(d) / "backoff.json"
+            netguard.pushed_back(429, path=state)
+            with mock.patch.object(netguard, "STATE", state), mock.patch.object(server.clock, "now_ny", return_value=NOW):
+                out = server.served({"freshness": freshness.stamp("Yahoo", None, NOW, 60)})
+        self.assertIn("slow down", out["freshness"]["reason"])
+
+
+class SessionOpenTests(unittest.TestCase):
+    def test_open_closed_and_weekend(self):
+        from tracker import keylevels
+        self.assertTrue(keylevels.session_open(dt.datetime(2026, 12, 23, 10, 0, tzinfo=NY)))
+        self.assertFalse(keylevels.session_open(dt.datetime(2026, 12, 23, 16, 30, tzinfo=NY)))
+        self.assertFalse(keylevels.session_open(dt.datetime(2026, 12, 26, 11, 0, tzinfo=NY)))   # Saturday
+
+
+class BriefCoverageTests(unittest.TestCase):
+    def brief(self, now, symbols, pre):
+        from unittest import mock
+        from tracker import liveapi, monitor, premarket
+        with mock.patch.object(liveapi, "_cached", return_value=None), mock.patch.object(liveapi, "_put"), \
+                mock.patch.object(liveapi.clock, "now_ny", return_value=now), \
+                mock.patch.object(monitor, "positions", return_value={}), \
+                mock.patch.object(monitor, "board_symbols", return_value=[(s, "") for s in symbols]), \
+                mock.patch.object(premarket, "for_symbol", side_effect=lambda s, t, n: pre.get(s)), \
+                mock.patch.object(liveapi, "_yesterday", return_value={"high": 1, "low": 1, "close": 1}):
+            return liveapi.brief_page({})["coverage"]
+
+    def test_pending_before_four(self):
+        c = self.brief(dt.datetime(2026, 12, 21, 3, 30, tzinfo=NY), ["NVDA"], {})
+        self.assertEqual(c["premarket"]["state"], "pending")
+
+    def test_partial_and_empty_board(self):
+        c = self.brief(dt.datetime(2026, 12, 21, 8, 0, tzinfo=NY), ["NVDA", "TSLA"], {"NVDA": {"gap_pct": 1.0}})
+        self.assertEqual((c["premarket"]["state"], c["premarket"]["have"]), ("partial", 1))
+        empty = self.brief(dt.datetime(2026, 12, 21, 8, 0, tzinfo=NY), [], {})
+        self.assertEqual(empty["premarket"]["reason"], "Your board is empty.")

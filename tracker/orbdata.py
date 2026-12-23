@@ -47,8 +47,10 @@ def compose(symbol: str, rows: list[dict], day: str, live: bool, or_minutes: int
         as_of = dt.datetime.combine(dt.date.fromisoformat(day), dt.time(end // 60, end % 60), clock.NY)
         if live:
             as_of = min(as_of, now)
+    h, m = events.close_time(day).split(":")
+    shut = not live or now.hour * 60 + now.minute >= int(h) * 60 + int(m)
     stamp = freshness.stamp(SOURCE, as_of, now, STALE_S, delayed=True,
-                            reason=None if live else freshness.CLOSED_REASON)
+                            reason=freshness.CLOSED_REASON if shut else None)
     if not live and as_of:
         stamp = {**stamp, "state": freshness.STALE, "reason": freshness.CLOSED_REASON}
     lv = levels if levels and not levels.get("error") else {}
