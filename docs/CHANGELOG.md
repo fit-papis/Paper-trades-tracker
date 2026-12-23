@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Flow audit trail
+- Each tracked ticker gets a daily audit beside its flow files (`trader/flow/<day>/<SYMBOL>.audit.json`): the
+  rule version (`flow-rules-2026-12-23`), the method (`chain_diff`: new volume between two looks x last price x
+  100), the source and whether it is delayed, every minute the collector read, failed reads with their error,
+  and how often the running totals had to restart. It is a separate file rather than a header line in the
+  `.jsonl`, because it changes all day while the flow lines are append-only.
+- It also counts how each traded row's buy / sell side was decided: from a usable quote, from the price change
+  (no quote, or a crossed one), with a very wide spread, or not counted because Yahoo served an older copy. It
+  only counts: flow numbers and the plays scanner's inputs are unchanged.
+- Options flow shows one coverage line: complete or partial, the minutes read, any gaps, failed reads, the share
+  of rows sided from quotes and the rule version. A day that started recording before this update shows as
+  partial.
+
 ### Freshness v2 and coverage
 - Every freshness stamp now also says how old the number is (`age_s`), when it turns stale (`stale_after_s`), how
   it arrived (`via`: rest or stream), whether the source runs behind (`delayed`) and, when it isn't fresh, why in

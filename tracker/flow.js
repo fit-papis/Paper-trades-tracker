@@ -67,6 +67,8 @@
 .fl-chart text{font-size:11px;fill:var(--muted)}.fl-chart .tc{fill:var(--accent);font-weight:650}.fl-chart .tp{fill:var(--put);font-weight:650}
 .fl h3{font-size:12px;text-transform:uppercase;letter-spacing:.05em;margin:0 0 8px;color:var(--muted)}
 .fl-note{font-size:12.5px;color:var(--muted);margin:0}.fl-note b{color:var(--ink)}
+.fl-cov{font-size:12.5px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin:0}.fl-cov b{color:var(--ink)}
+.fl-cov .ok{color:var(--buy)}.fl-cov .part{color:var(--warn)}
 @media (max-width:520px){.fl-chart text{display:none}}.fl-warn{color:var(--warn);font-size:13px;margin:0}
 .fl-empty{color:var(--muted);text-align:center;padding:26px 8px}
 .fl-x{border:none;background:none;color:var(--muted);padding:2px 6px;font-size:12.5px;text-decoration:underline}
@@ -279,6 +281,7 @@
           <span>Updated: <b>${esc(clock(v.updated))}</b></span><span>Showing: <b>${WINDOW_WORDS[view.window]}</b></span><span>Tracking since: <b>${esc(clock(v.since))}</b></span>
           <span>Data: <b>Yahoo, ~15 min behind</b></span>
           <button class="fl-x" data-remove="${esc(v.symbol)}">Stop tracking ${esc(v.symbol)}</button></div>
+        ${coverage(v)}
         <div class="fl-tiles">${tiles(v)}</div>
         <div class="fl-legend"><span><i class="fl-sw buy"></i>Buy</span><b>CALLS ← → PUTS</b><span><i class="fl-sw sell"></i>Sell</span></div>
         <div class="fl-box">${ladder(v)}</div>
@@ -287,6 +290,23 @@
           Buy means the trade printed near the ask, sell near the bid; that split is an estimate from quotes, not the exchange tape.
           Totals run from when tracking started that day (${esc(clock(v.since))}); keep the app open from 9:30 to catch the open.
           Read-only: nothing here places orders.</p></div>`;
+    }
+
+    function coverage(v) {
+      const a = v.audit;
+      if (!a || a.state === "none") return "";
+      const c = a.counts || {}, n = c.traded || 0;
+      const quoted = n ? Math.round((c.by_quote || 0) / n * 100) : null;
+      const guessed = (c.no_quote || 0) + (c.crossed || 0);
+      const gaps = (a.gaps || []).map((g) => `${esc(g[0])}–${esc(g[1])}`).join(", ");
+      const f = v.freshness || {};
+      return `<p class="fl-cov" title="${esc(a.reason || "")}"><span>Coverage: <b class="${a.state === "complete" ? "ok" : "part"}">${esc(a.state)}</b></span>` +
+        `<span>Read ${esc(a.from)}–${esc(a.to)}</span>${gaps ? `<span>Gaps: <b>${gaps}</b></span>` : ""}` +
+        (a.polls_failed ? `<span>${a.polls_failed} failed read${a.polls_failed > 1 ? "s" : ""}</span>` : "") +
+        (a.resets ? `<span>Totals restarted ${a.resets}×</span>` : "") +
+        (quoted != null ? `<span>Side from quotes: <b>${quoted}%</b> of ${n} rows${guessed ? ` · ${guessed} by price change` : ""}${c.wide ? ` · ${c.wide} wide spread` : ""}</span>` : "") +
+        (f.state && f.state !== "fresh" && f.reason ? `<span>${esc(f.reason)}</span>` : "") +
+        `<span>Rules: ${esc(a.policy || "")}</span></p>`;
     }
 
     function draw() {

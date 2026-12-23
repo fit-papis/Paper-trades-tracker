@@ -72,6 +72,11 @@ def trading_day(day: dt.date) -> bool:
     return day.weekday() < 5 and not events.closed_all_day(day.isoformat())
 
 
+def session_open(now: dt.datetime) -> bool:
+    mins = now.hour * 60 + now.minute
+    return trading_day(now.date()) and 9 * 60 + 30 <= mins < int(events.close_time(now.date().isoformat())[:2]) * 60
+
+
 def levels_freshness(as_of: Optional[dt.datetime], built: Optional[dt.datetime], now: dt.datetime) -> dict:
     """as_of is the chain's own quote time. Fresh only when worked out today on a trading day: on a weekend or
     holiday the card shows the last session's levels as stale, with that session's time."""
@@ -95,7 +100,8 @@ def relocate(card: dict, s: Optional[float], now: dt.datetime, price_as_of: Opti
             "regime": ("positive" if s >= flip else "negative") if flip else card.get("regime"),
             "to_flip": {"usd": round(flip - s, 2), "pct": _pct(flip, s)} if flip else None,
             "corridor": gex.corridor(s, cw, pw), "ladder": rows, "nearest": nearest(s, rows),
-            "price_freshness": freshness.stamp(PRICE_SOURCE, price_as_of, now, PRICE_STALE_S)}
+            "price_freshness": freshness.stamp(PRICE_SOURCE, price_as_of, now, PRICE_STALE_S,
+                                               reason=None if session_open(now) else freshness.CLOSED_REASON)}
 
 
 def compose(symbol: str, near: list[dict], week: Optional[dict], s: Optional[float], today: dt.date,

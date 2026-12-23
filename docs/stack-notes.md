@@ -28,6 +28,7 @@ A short map for anyone adding a feature. Information only: nothing in this app p
 | Source, as-of time and fresh / stale / unavailable | `freshness.py` |
 | Live Desk candles and price lines | `candles.js`, `desk.js` |
 | Which reads help: lean, gamma regime and tags scored vs a baseline | `enginescore.py`, `wsengines.js`, `/api/engine-scores` |
+| Options flow audit (coverage, gaps, how sides were decided) | `flowaudit.py`, `flow.py` |
 | Plays finder and outcome math | `playscan.py`, `playreads.py`, `plays.py` |
 | Journal and results | `journal.py`, `insights.py`, `results.js` |
 

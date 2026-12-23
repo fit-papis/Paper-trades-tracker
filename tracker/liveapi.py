@@ -175,8 +175,9 @@ def brief_page(cfg: dict) -> dict:
     stocks.sort(key=lambda x: -abs((x["pre"] or {}).get("gap_pct") or 0))
     early = now.hour * 60 + now.minute < premarket.PRE_START
     have_pre = sum(1 for x in stocks if x["pre"])
-    coverage = {"premarket": freshness.section(have_pre, len(stocks), pending=early, reason=None if have_pre else (
-                    "Pre-market starts at 4:00 AM ET." if early else "No pre-market prices yet, or Yahoo didn't answer.")),
+    pre_why = ("Your board is empty." if not stocks else None if have_pre else
+               "Pre-market starts at 4:00 AM ET." if early else "No pre-market prices yet, or Yahoo didn't answer.")
+    coverage = {"premarket": freshness.section(have_pre, len(stocks), pending=early, reason=pre_why),
                 "yesterday": freshness.section(sum(1 for x in stocks if x["yesterday"]), len(stocks)),
                 "calendar": freshness.section(1, 1)}
     out = {"date": today, "now": now.strftime("%H:%M"), "coverage": coverage, "events_today": events.on_day(today),
