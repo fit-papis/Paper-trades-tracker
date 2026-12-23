@@ -13,6 +13,7 @@ import datetime as dt
 import re
 from typing import Optional
 
+from tracker.clock import NY
 from tracker.skills import TRADER, read_json
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -91,6 +92,39 @@ def closed_all_day(day: str, events: Optional[list] = None) -> bool:
 def close_time(day: str, events: Optional[list] = None) -> str:
     """When the market shuts that day: 13:00 on an early close, else 16:00."""
     return EARLY_CLOSE_TIME if any(e["kind"] == "early_close" for e in on_day(day, events)) else "16:00"
+
+
+SESSION_OPEN_MIN = 9 * 60 + 30
+
+
+def session_bounds(day: str, events: Optional[list] = None) -> Optional[tuple[int, int]]:
+    """(open, close) minute of the regular session that day; None on a weekend or market holiday."""
+    if dt.date.fromisoformat(day).weekday() >= 5 or closed_all_day(day, events):
+        return None
+    h, m = close_time(day, events).split(":")
+    return SESSION_OPEN_MIN, int(h) * 60 + int(m)
+
+
+def tradable_points(points: list, events: Optional[list] = None) -> list:
+    """The [[epoch_s, price], ...] points stamped inside a regular session (9:30 up to the close, 1:00 PM on an
+    early-close day; none on weekends or holidays). Quotes outside it aren't prices anyone could trade at."""
+    evs = events if events is not None else all_events()
+    bounds: dict = {}
+    out = []
+    for pt in points or []:
+        t = dt.datetime.fromtimestamp(float(pt[0]), NY)
+        day = t.date().isoformat()
+        if day not in bounds:
+            bounds[day] = session_bounds(day, evs)
+        b = bounds[day]
+        if b and b[0] <= t.hour * 60 + t.minute < b[1]:
+            out.append(pt)
+    return out
+
+
+def tradable(when: dt.datetime, events: Optional[list] = None) -> bool:
+    """Is this moment inside a regular session?"""
+    return bool(tradable_points([[when.timestamp(), 1]], events))
 
 
 def flat_by(day: str, usual: str, events: Optional[list] = None) -> str:

@@ -7,7 +7,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tracker import tradestats as ts  # noqa: E402
+from tracker import plays, tradestats as ts  # noqa: E402
+from unittest import mock  # noqa: E402
 from tracker.clock import NY  # noqa: E402
 
 CFG = {"options_take_profit_pct": 30, "options_scale_step_pct": 25, "options_scale_step_share": 0.25,
@@ -100,6 +101,7 @@ class GatherTests(unittest.TestCase):
         return ts.gather(CFG, lambda: self.journal(), lambda: {"open": [trade("cccc0003", "2026-12-18T10:40-05:00")]},
                          lambda pid: paths.get(pid, []))
 
+    @mock.patch.object(plays, "MAX_GAP_MIN", 10 ** 6)   # sparse made-up paths
     def test_unpriced_trades_are_counted_not_zeroed(self):
         rows = self.rows()
         self.assertEqual([r["status"] for r in rows], ["closed", "closed", "open"])   # the open repeat stays listed
@@ -115,6 +117,7 @@ class GatherTests(unittest.TestCase):
                         trade("c", "2026-12-18T11:00-05:00")])
         self.assertEqual([r.get("repeat_of") for r in rows], [None, "a", None])
 
+    @mock.patch.object(plays, "MAX_GAP_MIN", 10 ** 6)   # sparse made-up paths
     def test_a_repeat_keeps_its_pnl_but_counts_once_in_hit_rates(self):
         clean = [[at(10, 30), 2.0], [at(10, 50), 2.7]]
         rows = ts.fold([{**ts._row(trade("a"), "a", "closed"), "outcome": ts.outcome(trade("a"), clean, CFG), "pnl": 40.0},

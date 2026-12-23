@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Peaks stop at the close
+- Play and held-option paths now count only prices stamped inside a regular session: 9:30 up to the close (1:00
+  PM on early-close days), never on weekends or holidays. After-hours quotes on contracts that have stopped
+  trading (or expired) were being counted as peaks. **Past peaks shrink after this update**: a 0DTE call that
+  showed +331% at 4:18 PM now shows its real +247% at 3:52 PM. Stored files are not rewritten; the cut is applied
+  whenever a path is scored, so history is corrected too.
+- The play sampler and the held-option recorder stop taking prices after the close.
+- A play or trade whose price record has a gap over 10 minutes before its peak (the app or the data stopped) is
+  marked and left out of hit rates, like an unpriced one; Results and the plays edge table say how many.
+- Each outcome now carries `last_tradable_at` and `gap_min`.
+
 ### Flow audit trail
 - Each tracked ticker gets a daily audit beside its flow files (`trader/flow/<day>/<SYMBOL>.audit.json`): the
   rule version (`flow-rules-2026-12-23`), the method (`chain_diff`: new volume between two looks x last price x

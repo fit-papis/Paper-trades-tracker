@@ -391,6 +391,7 @@ class FilterTests(unittest.TestCase):
 
 
 class EdgeTests(unittest.TestCase):
+    @mock.patch.object(plays, "MAX_GAP_MIN", 10 ** 6)   # sparse made-up paths: this test is about grouping
     def test_groups_and_shrinkage(self):
         win = {**intc(SCREENSHOT), "prime": True, "side": "ask", "status": "expired"}
         lose = {**intc([(10, 55, 0.975), (11, 0, 0.8)]), "prime": False, "side": "bid", "status": "expired"}

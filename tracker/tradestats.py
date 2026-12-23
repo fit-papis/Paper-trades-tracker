@@ -72,7 +72,7 @@ def outcome(trade: dict, path: list, cfg: dict) -> Optional[dict]:
             "day_peak_pct": day["peak_pct"], "day_peak_at": day["peak_at"],
             # would your stop have cut a winner: it dipped to the stop before the peak, and the peak reached step 1
             "stop_cut_winner": day["low_pct"] <= -stop and day["peak_pct"] >= steps[0],
-            "spark": mine["spark"], "day_spark": day["spark"]}
+            "spark": mine["spark"], "day_spark": day["spark"], "data_gap": mine["data_gap"], "gap_min": mine["gap_min"]}
 
 
 def pnl(trade: dict) -> Optional[float]:
@@ -173,7 +173,7 @@ def fold(rows: list[dict]) -> list[dict]:
 
 def counted(rows: list[dict]) -> list[dict]:
     """The trades that count in hit rates: priced, and not a repeat."""
-    return [r for r in rows if r["outcome"] and not r.get("repeat_of")]
+    return [r for r in rows if r["outcome"] and not r.get("repeat_of") and not r["outcome"].get("data_gap")]
 
 
 # ---------------------------------------------------------------- filters
@@ -267,6 +267,7 @@ def stats(rows: list[dict], cfg: dict) -> dict:
     repeats = sum(1 for r in rows if r.get("repeat_of"))
     return {"trades": len(rows), "measured": n, "repeats": repeats,
             "unpriced": sum(1 for r in rows if not r["outcome"] and not r.get("repeat_of")), "small": n < SMALL_SAMPLE,
+            "gaps": sum(1 for r in rows if r["outcome"] and r["outcome"].get("data_gap") and not r.get("repeat_of")),
             "steps": list(steps), "stop_pct": stop_pct(cfg), "ladder": ladder,
             "stopped": rate(sum(1 for x in o if x["stopped"]), n),
             "mix": [{"band": b, "count": mix[b]} for b in

@@ -28,7 +28,7 @@ import logging
 import threading
 from typing import Callable, Optional
 
-from tracker import clock, flow, optchain, playfilters, playreads, plays
+from tracker import clock, events, flow, optchain, playfilters, playreads, plays
 from tracker.skills import TRADER, append_jsonl, read_json, write_json
 
 log = logging.getLogger("tracker.plays")
@@ -452,6 +452,8 @@ def track(now: dt.datetime, path=None, chain_for: Callable = _chain,
           bars_for: Callable[[str], list] = playreads.session) -> int:
     """One pass: the midpoint of every open play (one chain read per ticker+expiry), and today's triggers."""
     path = path or plays.FILE
+    if not events.tradable(now):
+        return 0      # outside the session a quote isn't a price anyone could trade at (and 0DTE has expired)
     with _lock:
         items = plays.tidy(plays.load(path), now.date())
     groups: dict = {}

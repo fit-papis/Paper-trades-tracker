@@ -8,14 +8,13 @@ import datetime as dt
 import re
 import threading
 from pathlib import Path
-from tracker import clock
+from tracker import clock, events
 from tracker.skills import TRADER, read_json, write_json
 
 DIR = TRADER / "trade_paths"
 ID_RE = re.compile(r"^[0-9a-f]{8}$")
 MAX_POINTS = 2400            # about six sessions of one point a minute
 KEEP_DAYS = 45               # past this the journal's saved outcome is what results use
-SESSION_END = dt.time(16, 0)
 _LOCK = threading.Lock()     # the Desk's held poll and the live watcher both add points
 
 
@@ -35,8 +34,9 @@ def load(pid: str, root: Path = DIR) -> list:
 
 def add_point(pid: str, epoch_s: float, px: float, root: Path = DIR) -> bool:
     """One more point. A newer price in the same minute replaces the last one; no write when nothing changed."""
-    if not px or px <= 0:
-        return False
+    _file(pid, root)      # refuse a bad id first
+    if not px or px <= 0 or not events.tradable_points([[epoch_s, px]]):
+        return False      # no price outside the regular session
     point = [round(epoch_s), round(float(px), 4)]
     with _LOCK:
         path = load(pid, root)
@@ -54,7 +54,7 @@ def recording(rec: dict, now: dt.datetime, closed: bool) -> bool:
     if not closed:
         return True
     sells = rec.get("sells") or []
-    return bool(sells) and sells[-1]["at"][:10] == now.date().isoformat() and now.time() < SESSION_END
+    return bool(sells) and sells[-1]["at"][:10] == now.date().isoformat() and events.tradable(now)
 
 
 def held_part(path: list, rec: dict) -> list:

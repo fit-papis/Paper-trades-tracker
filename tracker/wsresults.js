@@ -93,7 +93,7 @@
     const small = s.small ? `<span class="pill warn">Small sample: under 10 priced trades</span>` : "";
     box.innerHTML = filt +
       `<div class="rgrid"><section class="card"><div class="chead"><h2>Sell-ladder steps reached</h2>${small}<span class="spacer"></span>` +
-      `<span class="meta">${esc(d.basis)}</span></div><p class="meta">Counted ${s.measured} of ${s.trades} · unpriced ${s.unpriced} (no recorded path)${s.repeats ? ` · ${s.repeats} repeat${s.repeats > 1 ? "s" : ""} of the same contract within 15 min left out` : ""}</p>` +
+      `<span class="meta">${esc(d.basis)}</span></div><p class="meta">Counted ${s.measured} of ${s.trades} · unpriced ${s.unpriced} (no recorded path)${s.gaps ? ` · ${s.gaps} with a price gap over 10 min left out` : ""}${s.repeats ? ` · ${s.repeats} repeat${s.repeats > 1 ? "s" : ""} of the same contract within 15 min left out` : ""}</p>` +
       s.ladder.map((r) => rateRow(`+${r.step}%`, r)).join("") + rateRow(`Stopped −${s.stop_pct}%`, s.stopped, "", true) +
       `<p class="meta">A step counts when the bid reached it while you held. Peaks are price moves after your entry, not what you sold for.</p></section>` +
       `<section class="card"><h2>Outcome mix</h2><div class="donut">${donut(s.mix, s.trades)}</div></section></div>` +

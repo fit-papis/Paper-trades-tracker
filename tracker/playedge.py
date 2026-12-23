@@ -15,7 +15,7 @@ import datetime as dt
 import math
 from typing import Callable, Optional
 
-from tracker import plays
+from tracker import events, plays
 
 MIN_SAMPLE = 30       # change no rule on fewer plays than this
 TRUST_SAMPLE = 100    # and only trust a difference past this many, when the ranges don't overlap
@@ -81,8 +81,11 @@ def report(items: list[dict], stop_pct: float = plays.DEFAULT_STOP_PCT, today: O
     """{"all": score, "features": [{"name", "groups": [{"value", ...score}]}], "tags": [...]}.
     Only plays with at least an hour of tracking (or finished) count, so a play posted a minute ago isn't a 'loss'."""
     today = today or dt.date.today()
-    done = [p for p in items if _settled(p, today)]
-    outs = {p["id"]: plays.outcome(p, stop_pct) for p in done}
+    settled = [p for p in items if _settled(p, today)]
+    all_outs = {p["id"]: plays.outcome(p, stop_pct) for p in settled}
+    # a play whose price record has a long gap before its peak may have missed the stop or the peak: shown, not scored
+    done = [p for p in settled if not all_outs[p["id"]]["data_gap"]]
+    outs = {p["id"]: all_outs[p["id"]] for p in done}
     overall = _score(list(outs.values()))
     base = overall["clean_25"] / 100
     features = []
@@ -100,10 +103,11 @@ def report(items: list[dict], stop_pct: float = plays.DEFAULT_STOP_PCT, today: O
         for t in tags_of(p):
             tag_groups.setdefault(t, []).append(outs[p["id"]])
     tags = sorted(({"value": t, **_score(o, base)} for t, o in tag_groups.items()), key=lambda r: -r["n"])
-    return {"all": overall, "features": features, "tags": tags, "min_sample": MIN_SAMPLE, "trust_sample": TRUST_SAMPLE}
+    return {"all": overall, "features": features, "tags": tags, "min_sample": MIN_SAMPLE, "trust_sample": TRUST_SAMPLE,
+            "data_gaps": len(settled) - len(done), "max_gap_min": plays.MAX_GAP_MIN}
 
 
 def _settled(p: dict, today: dt.date) -> bool:
-    path = p.get("path") or []
+    path = events.tradable_points(p.get("path") or [])
     tracked_s = (path[-1][0] - p["alert_ts"]) if path else 0
     return p.get("status") != "open" or p["date"] < today.isoformat() or tracked_s >= 3600
