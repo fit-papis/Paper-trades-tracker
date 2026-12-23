@@ -5,7 +5,7 @@
 ### Flow audit trail
 - Each tracked ticker gets a daily audit beside its flow files (`trader/flow/<day>/<SYMBOL>.audit.json`): the
   rule version (`flow-rules-2026-12-23`), the method (`chain_diff`: new volume between two looks x last price x
-  100), the source and whether it is delayed, every minute the collector read, failed reads with their error,
+  100), the source and whether it is delayed, every minute the collector read (per expiration, session minutes only), failed reads with their error,
   and how often the running totals had to restart. It is a separate file rather than a header line in the
   `.jsonl`, because it changes all day while the flow lines are append-only.
 - It also counts how each traded row's buy / sell side was decided: from a usable quote, from the price change
