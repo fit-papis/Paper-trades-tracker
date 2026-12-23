@@ -6,7 +6,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Callable, Optional
 
-from tracker import clock, entryctx, orbdata, tradestats
+from tracker import clock, entryctx, freshness, orbdata, tradestats
 
 RECAP_FROM = dt.time(16, 5)
 
@@ -77,4 +77,11 @@ def page(cfg: dict, asked: Optional[str] = None, now: Optional[dt.datetime] = No
         orb = orb_page("SPY", int(cfg.get("or_minutes") or 30), float(cfg.get("chase_limit_pct") or 1.0), now)
     except Exception:  # noqa: BLE001 - the recap still shows your trades without SPY
         orb = None
-    return {**build(gather(cfg), cfg, day, orb), "final": day < now.date().isoformat() or now.time() >= RECAP_FROM}
+    out = build(gather(cfg), cfg, day, orb)
+    final = day < now.date().isoformat() or now.time() >= RECAP_FROM
+    spy_ok = bool(out.get("spy"))
+    coverage = {"trades": freshness.section(1, 1),
+                "spy": freshness.section(int(spy_ok), 1, reason=None if spy_ok else out.get("spy_note")),
+                "session": freshness.section(int(final), 1, pending=not final,
+                                             reason=None if final else "The session is still open.")}
+    return {**out, "final": final, "coverage": coverage}

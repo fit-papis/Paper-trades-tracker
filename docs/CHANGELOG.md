@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Freshness v2 and coverage
+- Every freshness stamp now also says how old the number is (`age_s`), when it turns stale (`stale_after_s`), how
+  it arrived (`via`: rest or stream), whether the source runs behind (`delayed`) and, when it isn't fresh, why in
+  plain words (`reason`): "Market closed: last session shown.", "Last value is 12 min old.", "Yahoo asked us to
+  slow down; trying again in 40 s." The server works the age and state out again when it serves a cached page, so
+  a number can't look fresher than it is. Old saved stamps still load.
+- The index lean, opening-range chart, key levels and morning brief show the reason next to a number that isn't
+  fresh, and mark Yahoo data as delayed.
+- Morning brief, session recap and the Today strip carry a `coverage` block per section (observed / partial /
+  pending / unavailable, with counts): pre-market before 4:00 AM is pending, not missing; a recap for a session
+  still open is pending. The Today strip has no market numbers, so its coverage is always observed.
+- Freshness limits for later use: quotes 75 s, options flow 5 min, sector reads 15 min (`freshness.py`).
+
 ### Which reads help (engine scorecard)
 - Results gets a "Which reads help" table: the app's own market reads scored against what SPY and QQQ did next,
   each beside a plain baseline. Index lean (30- and 15-minute range) against "the side of the first 30 minutes";

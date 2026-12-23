@@ -47,9 +47,10 @@ def compose(symbol: str, rows: list[dict], day: str, live: bool, or_minutes: int
         as_of = dt.datetime.combine(dt.date.fromisoformat(day), dt.time(end // 60, end % 60), clock.NY)
         if live:
             as_of = min(as_of, now)
-    stamp = freshness.stamp(SOURCE, as_of, now, STALE_S)
+    stamp = freshness.stamp(SOURCE, as_of, now, STALE_S, delayed=True,
+                            reason=None if live else freshness.CLOSED_REASON)
     if not live and as_of:
-        stamp = {**stamp, "state": freshness.STALE}
+        stamp = {**stamp, "state": freshness.STALE, "reason": freshness.CLOSED_REASON}
     lv = levels if levels and not levels.get("error") else {}
     return {"symbol": symbol, "day": day, "live": live, "or_minutes": or_minutes, "close": events.close_time(day),
             "candles": candles,
@@ -74,10 +75,10 @@ def page(symbol: str, or_minutes: int, chase_pct: float, now: Optional[dt.dateti
     except bars.BarsError as e:
         log.warning("orb: %s: %s", symbol, e)
         return {"symbol": symbol, "error": "Couldn't read %s's bars right now." % symbol,
-                "freshness": freshness.stamp(SOURCE, None, now, 0)}
+                "freshness": freshness.stamp(SOURCE, None, now, 0, delayed=True)}
     day = _session_day(now, rows)
     if not day:
-        return {"symbol": symbol, "error": "No bars for %s yet." % symbol, "freshness": freshness.stamp(SOURCE, None, now, 0)}
+        return {"symbol": symbol, "error": "No bars for %s yet." % symbol, "freshness": freshness.stamp(SOURCE, None, now, 0, delayed=True)}
     try:
         lv = get_levels(symbol, now)
     except Exception as e:  # noqa: BLE001 - levels are extra; the chart still draws without them

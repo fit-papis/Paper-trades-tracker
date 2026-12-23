@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import parse_qs, urlparse
 
-from tracker import (accounts, bars, clock, enginescore, flow, follows, health, indicators, keylevels, leanline, liveapi, orbdata, recap, tradestats, monitor, netguard, plays,
+from tracker import (accounts, bars, clock, enginescore, flow, freshness, follows, health, indicators, keylevels, leanline, liveapi, orbdata, recap, tradestats, monitor, netguard, plays,
                      playscan, playspage, secure)
 from tracker.skills import APP_ROOT, TRADER, read_json
 
@@ -292,12 +292,19 @@ def candles_page(q) -> tuple[int, dict]:
     return 200, out
 
 
+def served(out: dict) -> dict:
+    """The payload with its freshness stamps aged for this moment, and Yahoo's back-off as the reason when it applies."""
+    st = netguard.status(netguard.STATE)
+    push = "Yahoo asked us to slow down; trying again in %d s." % st["seconds_left"] if st["cooling"] else None
+    return freshness.served(out, clock.now_ny(), push)
+
+
 def levels_page(q) -> tuple[int, dict]:
     """Key levels (gamma regime, walls, flip, max pain, 7-day expected move) for one symbol, saved once a day."""
     sym = (q.get("symbol") or "SPY").strip().upper()
     if not bars.valid(sym):
         return 400, {"error": "Not a ticker: %r" % sym[:12]}
-    return 200, keylevels.get(sym, refresh=q.get("refresh") == "1")
+    return 200, served(keylevels.get(sym, refresh=q.get("refresh") == "1"))
 
 
 RESULT_CHOICES = {"sessions": ("all", "1", "5", "20"), "side": ("all", "call", "put"),
@@ -744,12 +751,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(code, out)
             if url.path == "/api/orb":
                 r = rules()
-                return self._json(200, orbdata.page(q.get("symbol") or "SPY", int(r.get("or_minutes") or 30),
-                                                    float(r.get("chase_limit_pct") or 1.0)))
+                return self._json(200, served(orbdata.page(q.get("symbol") or "SPY", int(r.get("or_minutes") or 30),
+                                                           float(r.get("chase_limit_pct") or 1.0))))
             if url.path == "/api/lean":
-                return self._json(200, leanline.page(int(rules().get("or_minutes") or 30)))
+                return self._json(200, served(leanline.page(int(rules().get("or_minutes") or 30))))
             if url.path == "/api/engine-scores":
-                return self._json(200, enginescore.page())
+                return self._json(200, served(enginescore.page()))
             if url.path == "/api/levels":
                 return self._json(*levels_page(q))
             if url.path == "/api/sectors":

@@ -149,7 +149,7 @@
         read.textContent = ""; off.innerHTML = ""; return;
       }
       const f = data.freshness || {};
-      meta.innerHTML = `${data.live ? "" : `<b>Last session · ${esc(data.day)}</b> · `}<i class="dot ${f.state === "fresh" ? "open" : f.state === "stale" ? "warn" : ""}"></i> ${esc(f.state)}` +
+      meta.innerHTML = `${data.live ? "" : `<b>Last session · ${esc(data.day)}</b> · `}<i class="dot ${f.state === "fresh" ? "open" : f.state === "stale" ? "warn" : ""}"></i> <span title="${esc([f.source, f.reason].filter(Boolean).join(" · "))}">${esc(f.state)}${f.delayed ? " · delayed" : ""}</span>` +
         ` · levels ${esc(data.levels_state)} (estimated) · ${data.range ? "" : "range building until 10:00 · "}${data.close === "13:00" ? "<b>early close 1:00 PM</b> · " : ""}times ET`;
       const out = draw(svg, data, lean, style, cursor, g);
       drawnW = g.W;

@@ -462,10 +462,10 @@ def page(now: Optional[dt.datetime] = None) -> dict:
         days = lean_history(now)
     except bars.BarsError as e:
         log.warning("engines: %s", e)
-        return {"error": "Couldn't read SPY / QQQ bars right now.", "freshness": freshness.stamp(SOURCE, None, now, 0)}
+        return {"error": "Couldn't read SPY / QQQ bars right now.", "freshness": freshness.stamp(SOURCE, None, now, 0, delayed=True)}
     out = report(days, gamma_history(now), recorded(now))
     last = out["last_day"]
     as_of = dt.datetime.combine(dt.date.fromisoformat(last), dt.time(16), clock.NY) if last else None
-    out = {**out, "freshness": freshness.same_day(SOURCE, as_of, now) if as_of else freshness.stamp(SOURCE, None, now, 0)}
+    out = {**out, "freshness": freshness.same_day(SOURCE, as_of, now, delayed=True) if as_of else freshness.stamp(SOURCE, None, now, 0, delayed=True)}
     _cache["v"] = (time.time(), out)
     return out

@@ -88,7 +88,7 @@
     const since = d.now ? ` since ${esc(d.now.time)}` : "";
     head.innerHTML = `${d.live ? "" : `<span class="ln-last">Last session · ${esc(dayLabel(d.day))}</span>`}` +
       `${chip(d.now)}<span class="ln-since">${since}</span><span class="spacer"></span>` +
-      `<span class="ln-dot ${esc(f.state)}" title="${esc(f.source)}"></span><span class="ln-fresh">${esc(f.state)}</span>`;
+      `<span class="ln-dot ${esc(f.state)}" title="${esc(f.source)}"></span><span class="ln-fresh" title="${esc([f.source, f.reason].filter(Boolean).join(" · "))}">${esc(f.state)}${f.delayed ? " · delayed" : ""}</span>`;
     svg.setAttribute("aria-label", summary(d));
     drawChart(svg, d, geom(svg.getBoundingClientRect().width || box.clientWidth));
     svg.dataset.w = String(Math.round(svg.getBoundingClientRect().width));

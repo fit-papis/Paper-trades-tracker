@@ -54,7 +54,7 @@
       const em = k.expected_move, f = k.freshness || {};
       return `<tr><td><b>${esc(k.symbol)}</b> <span class="small">${px(k.spot)}</span></td><td class="num">${px(k.flip)}</td><td class="num up">${px(k.call_wall)}</td>` +
         `<td class="num down">${px(k.put_wall)}</td><td>${em ? `${px(em.low)} – ${px(em.high)} <span class="small">±${em.pct}% by ${esc(nice(em.expiry))}</span>` : "–"}</td>` +
-        `<td><i class="dot ${f.state === "fresh" ? "open" : f.state === "stale" ? "warn" : ""}"></i> <span class="small">${esc(f.state || "unavailable")}</span></td></tr>`;
+        `<td><i class="dot ${f.state === "fresh" ? "open" : f.state === "stale" ? "warn" : ""}"></i> <span class="small" title="${esc(f.reason || "")}">${esc(f.state || "unavailable")}${f.state !== "fresh" && f.reason ? " · " + esc(f.reason) : ""}</span></td></tr>`;
     }).join("");
     return card("Index levels", "estimated from open interest", `<div class="scroller"><table class="tbl"><thead><tr><th>Index</th><th class="num">Gamma flip</th>` +
       `<th class="num">Call wall</th><th class="num">Put wall</th><th>Week's expected move</th><th>Data</th></tr></thead><tbody>${rows}</tbody></table></div>`);
@@ -73,13 +73,23 @@
       `</tbody></table></div>${have.length ? "" : `<p class="meta">No pre-market prices yet (they start at 4:00 AM ET).</p>`}`);
   }
 
+  function preRow(b) {
+    const row = (state, note) => `<li><i class="dot ${state === "fresh" ? "open" : state === "stale" ? "warn" : ""}"></i><b>Pre-market gaps</b><span class="meta">${esc(note)}</span></li>`;
+    if (b.error) return row("unavailable", "unavailable");
+    const c = (b.coverage || {}).premarket;
+    if (!c) return row(b.stocks.some((s) => s.pre) ? "fresh" : "unavailable", "Yahoo 1-minute bars, delayed");
+    const dot = c.state === "observed" ? "fresh" : c.state === "partial" || c.state === "pending" ? "stale" : "unavailable";
+    const counts = c.of ? ` · ${c.have} of ${c.of} stocks` : "";
+    return row(dot, `Yahoo 1-minute bars, delayed · ${c.state}${counts}${c.reason ? " · " + c.reason : ""}`);
+  }
+
   function sources(b, c, cards) {
     const row = (name, state, note) => `<li><i class="dot ${state === "fresh" ? "open" : state === "stale" ? "warn" : ""}"></i><b>${esc(name)}</b><span class="meta">${esc(note)}</span></li>`;
     const lv = cards.map((k) => row(`${k.symbol} levels`, k.error ? "unavailable" : (k.freshness || {}).state, k.error ? "unavailable" : ((k.freshness || {}).state || "") + " · Yahoo option chains, delayed")).join("");
     return card("Where these numbers come from", "", `<ul class="br-src">` +
       row("Calendar", "fresh", "built into the tracker plus your own events") +
       row("Earnings + implied moves", c.error ? "unavailable" : c.market_open ? "fresh" : "stale", c.error ? "unavailable" : `Yahoo, delayed · checked ${new Date(c.as_of).toLocaleTimeString("en-US", {timeZone: "America/New_York", hour: "numeric", minute: "2-digit"})} ET${c.market_open ? "" : " · market closed: last session's prices"}`) +
-      row("Pre-market gaps", b.error ? "unavailable" : b.stocks.some((s) => s.pre) ? "fresh" : "unavailable", b.error ? "unavailable" : "Yahoo 1-minute bars, delayed") +
+      preRow(b) +
       lv + `</ul>`);
   }
 

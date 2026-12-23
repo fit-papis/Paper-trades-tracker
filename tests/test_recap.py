@@ -54,6 +54,13 @@ class RecapTests(unittest.TestCase):
             raise RuntimeError("down")
         out = recap.page(CFG, None, dt.datetime(2026, 12, 18, 16, 10, tzinfo=NY), lambda cfg: rows(), boom)
         self.assertEqual((out["day"], out["final"], out["tiles"]["trades"]), ("2026-12-18", True, 2))
+        self.assertEqual(out["coverage"]["spy"]["state"], "unavailable")
+        self.assertTrue(out["coverage"]["spy"]["reason"])
+        self.assertEqual(out["coverage"]["session"]["state"], "observed")
+
+    def test_open_session_is_pending(self):
+        out = recap.page(CFG, "2026-12-18", dt.datetime(2026, 12, 18, 11, 0, tzinfo=NY), lambda cfg: rows(), lambda *a: ORB)
+        self.assertEqual(out["coverage"]["session"]["state"], "pending")
 
 
 if __name__ == "__main__":

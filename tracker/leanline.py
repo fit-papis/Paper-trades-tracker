@@ -99,18 +99,18 @@ def page(or_minutes: int, now: Optional[dt.datetime] = None, load=bars.intraday)
         raw = {s: load(s, now.date().isoformat()) for s in INDEXES}
     except bars.BarsError as e:
         log.warning("lean: %s", e)
-        return {"error": "Couldn't read SPY / QQQ bars right now.", "freshness": freshness.stamp(SOURCE, None, now, 0)}
+        return {"error": "Couldn't read SPY / QQQ bars right now.", "freshness": freshness.stamp(SOURCE, None, now, 0, delayed=True)}
     day = _session_day(now, raw["SPY"])
     if not day:
-        return {"error": "No SPY bars yet.", "freshness": freshness.stamp(SOURCE, None, now, 0)}
+        return {"error": "No SPY bars yet.", "freshness": freshness.stamp(SOURCE, None, now, 0, delayed=True)}
     live = day == now.date().isoformat()
     now_min = now.hour * 60 + now.minute if live else None
     out = timeline(day_bars(raw["SPY"], day), day_bars(raw["QQQ"], day), or_minutes, now_min)
     last = out["points"][-1]["m"] if out["points"] else None
     as_of = (dt.datetime.combine(dt.date.fromisoformat(day), dt.time(last // 60, last % 60), clock.NY)
              if last is not None else None)
-    state = freshness.stamp(SOURCE, as_of, now, 10 * 60) if live else {
-        **freshness.stamp(SOURCE, as_of, now, 0), "state": freshness.STALE if as_of else freshness.UNAVAILABLE}
+    state = freshness.stamp(SOURCE, as_of, now, 10 * 60, delayed=True) if live else \
+        freshness.stamp(SOURCE, as_of, now, 0, delayed=True, reason=freshness.CLOSED_REASON)
     out = {**out, "day": day, "live": live, "asked": now.date().isoformat(), "or_minutes": or_minutes,
            "early_close": events.close_time(day) != "16:00", "freshness": state}
     _cache["v"] = (time.time(), out)

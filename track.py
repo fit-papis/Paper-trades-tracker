@@ -954,7 +954,9 @@ def today_strip(now: dt.datetime) -> dict:
             "entries": [cfg.get("no_entries_before"), events.flat_by(today, cfg.get("no_entries_after") or "15:30")],
             "flat_by": events.flat_by(today, cfg.get("flat_by") or "15:55"),
             "lock": lock, "losses_in_a_row": insights.streaks(trades)["losses_in_a_row_now"],
-            "events_today": events.on_day(today), "upcoming": events.upcoming(today)[:6]}
+            "events_today": events.on_day(today), "upcoming": events.upcoming(today)[:6],
+            # your own journal and the built-in calendar: no market numbers on this strip
+            "coverage": {"journal": {"state": "observed"}, "calendar": {"state": "observed"}}}
 
 
 def cmd_today(a: argparse.Namespace) -> int:

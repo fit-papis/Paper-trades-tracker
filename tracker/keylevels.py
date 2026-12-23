@@ -76,10 +76,11 @@ def levels_freshness(as_of: Optional[dt.datetime], built: Optional[dt.datetime],
     """as_of is the chain's own quote time. Fresh only when worked out today on a trading day: on a weekend or
     holiday the card shows the last session's levels as stale, with that session's time."""
     if as_of is None or built is None:
-        return freshness.stamp(SOURCE, None, now, 0)
+        return freshness.stamp(SOURCE, None, now, 0, delayed=True)
     ok = built.date() == now.date() and trading_day(now.date())
-    return {"source": SOURCE, "as_of": as_of.isoformat(timespec="seconds"),
-            "state": freshness.FRESH if ok else freshness.STALE}
+    base = freshness.stamp(SOURCE, as_of, now, None, delayed=True)
+    return {**base, "state": freshness.FRESH if ok else freshness.STALE,
+            "reason": None if ok else "Worked out for an earlier session; today's levels come at 9:00 on a trading day."}
 
 
 def relocate(card: dict, s: Optional[float], now: dt.datetime, price_as_of: Optional[dt.datetime] = None) -> dict:

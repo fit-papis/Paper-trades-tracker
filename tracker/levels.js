@@ -74,8 +74,9 @@
     const f = L.freshness || {};
     const state = f.state || "unavailable";
     const p = L.price_freshness;
-    return `<div class="kl-fresh" title="${esc(f.source || "")}"><i class="kl-dot ${esc(state)}"></i>Levels ${esc(state)} · ${esc(asOf(f))} · estimated</div>` +
-      (p ? `<div class="kl-fresh" title="${esc(p.source)}"><i class="kl-dot ${esc(p.state)}"></i>Price ${esc(p.state)} · ${esc(asOf(p))}</div>` : "");
+    const why = (x) => x && x.state !== "fresh" && x.reason ? ` · ${esc(x.reason)}` : "";
+    return `<div class="kl-fresh" title="${esc(f.source || "")}"><i class="kl-dot ${esc(state)}"></i>Levels ${esc(state)} · ${esc(asOf(f))} · estimated${f.delayed ? ", delayed" : ""}${why(f)}</div>` +
+      (p ? `<div class="kl-fresh" title="${esc(p.source)}"><i class="kl-dot ${esc(p.state)}"></i>Price ${esc(p.state)} · ${esc(asOf(p))}${why(p)}</div>` : "");
   }
   function regime(L) {
     if (!L.regime) return `<div class="kl-regime"><span class="kl-pill">Gamma regime unavailable</span></div>`;

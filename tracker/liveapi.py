@@ -10,7 +10,7 @@ import threading
 import time
 from typing import Optional
 
-from tracker import bars, clock, entryctx, events, health, held, indicators, insights, optchain, regime, secure, tradepath
+from tracker import bars, clock, entryctx, events, freshness, health, held, indicators, insights, optchain, regime, secure, tradepath
 from tracker.skills import TRADER, read_json
 
 log = logging.getLogger("liveapi")
@@ -173,7 +173,13 @@ def brief_page(cfg: dict) -> dict:
         syms = []
     stocks = [{"symbol": s, "pre": premarket.for_symbol(s, today, now), "yesterday": _yesterday(s, today)} for s in syms]
     stocks.sort(key=lambda x: -abs((x["pre"] or {}).get("gap_pct") or 0))
-    out = {"date": today, "now": now.strftime("%H:%M"), "events_today": events.on_day(today),
+    early = now.hour * 60 + now.minute < premarket.PRE_START
+    have_pre = sum(1 for x in stocks if x["pre"])
+    coverage = {"premarket": freshness.section(have_pre, len(stocks), pending=early, reason=None if have_pre else (
+                    "Pre-market starts at 4:00 AM ET." if early else "No pre-market prices yet, or Yahoo didn't answer.")),
+                "yesterday": freshness.section(sum(1 for x in stocks if x["yesterday"]), len(stocks)),
+                "calendar": freshness.section(1, 1)}
+    out = {"date": today, "now": now.strftime("%H:%M"), "coverage": coverage, "events_today": events.on_day(today),
            "upcoming": events.upcoming(today)[:4], "stocks": stocks,
            "rules": {"entries": [cfg.get("no_entries_before"), events.flat_by(today, cfg.get("no_entries_after") or "15:30")],
                      "flat_by": events.flat_by(today, cfg.get("flat_by") or "15:55"),
