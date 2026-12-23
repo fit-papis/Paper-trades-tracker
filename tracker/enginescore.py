@@ -1,0 +1,412 @@
+"""Which reads help: scores the app's own market reads against what the market did next, beside a plain baseline.
+
+Engines scored
+- lean_or30 / lean_or15: the index lean (rules R1-R6) with a 30- or 15-minute opening range, replayed from SPY's
+  and QQQ's 5-minute bars, so it has history from the first run (Yahoo keeps about 60 days; finished days are
+  saved in trader/engines/<day>.json and kept after that).
+- gamma_regime: the 9:00 key-levels regime per index. Positive says today's range will be smaller than the
+  average of the 5 sessions before; negative says larger.
+- room_tight / stretched: recorded when an options card shows the tag (one per symbol, tag and 30-minute slot).
+
+How a read is scored
+- Read unit: fixed slots 30 minutes apart (10:00 ... 15:30). The read is the lean on the bar that closed at the
+  slot. Slots, not every bar: bars 5 minutes apart scored over 30 minutes would overlap and make the counts look
+  surer than they are. The +30 score drives the verdict; +60 windows overlap by half and are shown for reference.
+- The move is the average % change of SPY and QQQ: right if >= FLAT_PCT the read's way, wrong if >= FLAT_PCT
+  against, flat otherwise. Rate = right / (right + wrong). "Neither" is no read, not wrong. A read with no bar
+  30 / 60 minutes later (late slot, early close) is unscored (None), never counted as wrong.
+- Baselines: the lean against "the side of the first 30 minutes" (open to the 10:00 close, held all day); the
+  gamma regime against "yesterday's range" (bigger than its 5-day average -> says larger again).
+- Verdict: "collecting" until MIN_SESSIONS sessions and MIN_READS scored reads. Then "helps" if its 95% range
+  sits wholly above the baseline's, "worse" if wholly below, "no_better" if they overlap.
+
+Information only: no score changes a signal.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import logging
+import time
+from pathlib import Path
+from typing import Callable, Optional
+
+from tracker import bars, clock, freshness, playedge, skills
+from tracker.leanline import day_bars, sides
+from tracker.signals import BAR_MIN, CLOSE_MIN, OPEN_MIN, bar_min
+from tracker.tradectx import lean_from_sides
+
+log = logging.getLogger(__name__)
+
+SLOTS = tuple(range(10 * 60, 15 * 60 + 31, 30))
+HORIZONS = {"m30": 30, "m60": 60}
+FLAT_PCT = 0.05
+MIN_SESSIONS = 20
+MIN_READS = 100
+GAMMA_DAYS = 5
+DONE_MIN = 16 * 60 + 15          # a day's file is saved after this, once every slot can be scored
+RECORD_DAYS = 58                 # recorded reads are scored while Yahoo still has their 5-minute bars
+CACHE_S = 300
+SOURCE = "Yahoo 5-minute and daily bars (delayed)"
+DIRECTIONAL = ("calls", "puts", "smaller", "larger", "stall", "revert")
+
+LABELS = {
+    "lean_or30": ("Index lean (30-min range)", "Side of the first 30 minutes"),
+    "lean_or15": ("Index lean (15-min range)", "Side of the first 30 minutes"),
+    "gamma_regime": ("Gamma regime (range size)", "Yesterday's range"),
+    "room_tight": ("ROOM TIGHT (stalls before the wall)", None),
+    "stretched": ("STRETCHED (moves back toward yesterday's close)", None),
+}
+_cache: dict = {}
+
+
+def store_dir() -> Path:
+    return skills.TRADER / "engines"
+
+
+def _hm(m: int) -> str:
+    return "%d:%02d" % (m // 60, m % 60)
+
+
+def closes_at(rows: list[dict]) -> dict[int, float]:
+    """{minute the bar closed: close} for regular-hours bars."""
+    return {bar_min(r) + BAR_MIN: r["close"] for r in rows if OPEN_MIN <= bar_min(r) < CLOSE_MIN}
+
+
+def pct(a: Optional[float], b: Optional[float]) -> Optional[float]:
+    return None if a is None or b is None or not a else (b - a) / a * 100
+
+
+def judge(claim: Optional[str], move: Optional[float]) -> Optional[str]:
+    """right / wrong / flat for a calls or puts read and a % move; None when there is no read or no move."""
+    if move is None or claim not in ("calls", "puts"):
+        return None
+    s = move if claim == "calls" else -move
+    return "right" if s >= FLAT_PCT else "wrong" if s <= -FLAT_PCT else "flat"
+
+
+def _avg_move(closes: list[dict[int, float]], m: int, h: int) -> Optional[float]:
+    moves = [pct(c.get(m), c.get(m + h)) for c in closes]
+    return None if any(x is None for x in moves) else sum(moves) / len(moves)
+
+
+def _scored(claim: str, closes: list[dict[int, float]], m: int, extra: dict) -> dict:
+    out = {"at": _hm(m), "claim": claim, **extra}
+    for key, h in HORIZONS.items():
+        out[key] = judge(claim, _avg_move(closes, m, h))
+    return out
+
+
+def _open30_side(rows: list[list[dict]]) -> str:
+    moves = []
+    for r in rows:
+        c = closes_at(r)
+        moves.append(pct(r[0]["open"], c.get(OPEN_MIN + 30)) if r else None)
+    if any(x is None for x in moves):
+        return "neither"
+    avg = sum(moves) / len(moves)
+    return "calls" if avg > 0 else "puts" if avg < 0 else "neither"
+
+
+def lean_day(spy: list[dict], qqq: list[dict], day: str) -> dict:
+    """Every slot's read for each lean engine and the baseline, scored at +30 and +60 minutes."""
+    a, b = day_bars(spy, day), day_bars(qqq, day)
+    closes = [closes_at(a), closes_at(b)]
+    out: dict = {}
+    for name, minutes in (("lean_or30", 30), ("lean_or15", 15)):
+        sa, sb = sides(a, minutes), sides(b, minutes)
+        reads = []
+        for m in SLOTS:
+            if m in sa and m in sb:
+                lean = lean_from_sides(sa[m][1], sb[m][1])
+                extra = {"weight": lean["weight"], "rule_id": lean["rule_id"]}
+                reads.append(_scored(lean["lean"] or "neither", closes, m, extra))
+            else:
+                reads.append(_scored("neither", closes, m, {}))
+        out[name] = reads
+    base = _open30_side([a, b])
+    out["open30"] = [_scored(base if m in closes[0] else "neither", closes, m, {}) for m in SLOTS]
+    return out
+
+
+def tally(reads: list[dict], key: str) -> dict:
+    """Counts, rate (right / (right + wrong), %) and its Wilson 95% range."""
+    n = {"right": 0, "wrong": 0, "flat": 0, "no_read": 0, "unscored": 0}
+    for r in reads:
+        if r.get("claim") not in DIRECTIONAL:
+            n["no_read"] += 1
+        elif r.get(key) is None:
+            n["unscored"] += 1
+        else:
+            n[r[key]] += 1
+    scored = n["right"] + n["wrong"]
+    return {**n, "scored": scored, "rate": round(n["right"] / scored * 100, 1) if scored else None,
+            "range": list(playedge.wilson(n["right"], scored))}
+
+
+def verdict(eng: dict, base: Optional[dict], sessions: int) -> str:
+    if sessions < MIN_SESSIONS or eng["scored"] < MIN_READS:
+        return "collecting"
+    if not base or not base.get("scored"):
+        return "no_baseline"
+    (elo, ehi), (blo, bhi) = eng["range"], base["range"]
+    return "helps" if elo > bhi else "worse" if ehi < blo else "no_better"
+
+
+# ---- gamma regime ----
+
+def _range_pct(row: dict) -> Optional[float]:
+    return (row["high"] - row["low"]) / row["open"] * 100 if row.get("open") else None
+
+
+def gamma_read(daily: list[dict], day: str, regime: Optional[str]) -> Optional[dict]:
+    """Was today's range smaller (positive gamma) or larger (negative) than the 5 sessions before? And the baseline:
+    yesterday's range against its own 5-day average, carried into today."""
+    if regime not in ("positive", "negative"):
+        return None
+    rows = sorted((r for r in daily if r["date"] <= day), key=lambda r: r["date"])
+    if not rows or rows[-1]["date"] != day or len(rows) < GAMMA_DAYS + 1:
+        return None
+    rng = [_range_pct(r) for r in rows]
+    if any(x is None for x in rng[-(GAMMA_DAYS + 1):]):
+        return None
+    today, avg = rng[-1], sum(rng[-(GAMMA_DAYS + 1):-1]) / GAMMA_DAYS
+
+    def result(claim: Optional[str]) -> Optional[str]:
+        if claim is None:
+            return None
+        if today == avg:
+            return "flat"
+        return "right" if (today < avg) == (claim == "smaller") else "wrong"
+    claim = "smaller" if regime == "positive" else "larger"
+    base_claim = None
+    if len(rows) >= GAMMA_DAYS + 2 and all(x is not None for x in rng[-(GAMMA_DAYS + 2):-1]):
+        yday, yavg = rng[-2], sum(rng[-(GAMMA_DAYS + 2):-2]) / GAMMA_DAYS
+        base_claim = "larger" if yday > yavg else "smaller"
+    return {"day": day, "regime": regime, "claim": claim, "today_pct": round(today, 2), "avg_pct": round(avg, 2),
+            "result": result(claim), "base_claim": base_claim, "base_result": result(base_claim)}
+
+
+def gamma_history(now: dt.datetime, load_daily: Callable = bars.daily) -> list[dict]:
+    """One read per index per finished day that has a 9:00 key-levels file."""
+    folder = skills.TRADER / "levels"
+    if not folder.exists():
+        return []
+    today = now.date().isoformat()
+    done_today = now.hour * 60 + now.minute >= DONE_MIN
+    out, daily = [], {}
+    for f in sorted(folder.glob("*.json")):
+        day = f.stem
+        if day > today or (day == today and not done_today):
+            continue
+        try:
+            levels = json.loads(f.read_text())
+        except (OSError, ValueError) as e:
+            log.warning("engines: skipped %s: %s", f.name, e)
+            continue
+        for sym, lv in levels.items():
+            if not isinstance(lv, dict) or not lv.get("regime"):
+                continue
+            try:
+                daily.setdefault(sym, load_daily(sym))
+            except bars.BarsError as e:
+                log.warning("engines: no daily bars for %s: %s", sym, e)
+                daily[sym] = []
+            r = gamma_read(daily[sym], day, lv["regime"])
+            if r:
+                out.append({**r, "symbol": sym})
+    return out
+
+
+# ---- recorded badges ----
+
+def record_badges(symbol: str, kind: str, spot: Optional[float], prev_close: Optional[float], walls: dict,
+                  tags: list[dict], now: dt.datetime) -> None:
+    """Save ROOM TIGHT / STRETCHED reads from an options card, once per symbol, tag and 30-minute slot."""
+    mins = now.hour * 60 + now.minute
+    if not spot or not (OPEN_MIN <= mins < CLOSE_MIN):
+        return
+    names = {t.get("tag") for t in tags or []}
+    want = []
+    wall = (walls or {}).get("call_wall" if kind == "call" else "put_wall")
+    if "ROOM TIGHT" in names and wall:
+        want.append({"engine": "room_tight", "kind": kind, "wall": wall})
+    if "STRETCHED" in names and prev_close:
+        want.append({"engine": "stretched", "prev_close": prev_close})
+    if not want:
+        return
+    day, slot = now.date().isoformat(), mins - mins % 30
+    path = store_dir() / ("reads-%s.jsonl" % day)
+    seen = set()
+    if path.exists():
+        for line in path.read_text().splitlines():
+            try:
+                r = json.loads(line)
+                seen.add((r["engine"], r["symbol"], r["slot"]))
+            except (ValueError, KeyError):
+                continue
+    new = [{**w, "symbol": symbol, "day": day, "slot": slot, "m": mins - mins % BAR_MIN, "spot": spot}
+           for w in want if (w["engine"], symbol, slot) not in seen]
+    if not new:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as fh:
+        for r in new:
+            fh.write(json.dumps(r) + "\n")
+
+
+def score_record(rec: dict, rows: list[dict]) -> Optional[str]:
+    """room_tight: right if no 5-minute close went past the wall in the next 60 minutes.
+    stretched: right if price moved back toward yesterday's close by FLAT_PCT within 60 minutes."""
+    day = rec.get("day")
+    closes = closes_at([r for r in rows if not day or r["t"][:10] == day])
+    m, end = rec["m"], rec["m"] + 60
+    if end not in closes:
+        return None
+    if rec["engine"] == "room_tight":
+        window = [c for t, c in closes.items() if m < t <= end]
+        past = any(c > rec["wall"] for c in window) if rec["kind"] == "call" else any(c < rec["wall"] for c in window)
+        return "wrong" if past else "right"
+    if rec["engine"] == "stretched":
+        move = pct(rec["spot"], closes[end])
+        toward = -1 if rec["spot"] > rec["prev_close"] else 1
+        return judge("calls", move * toward)
+    return None
+
+
+def recorded(now: dt.datetime, load: Callable = bars.intraday) -> list[dict]:
+    folder = store_dir()
+    if not folder.exists():
+        return []
+    oldest = (now.date() - dt.timedelta(days=RECORD_DAYS)).isoformat()
+    out, cache = [], {}
+    for f in sorted(folder.glob("reads-*.jsonl")):
+        if f.stem[6:] < oldest:
+            continue
+        for line in f.read_text().splitlines():
+            try:
+                rec = json.loads(line)
+                key = (rec["symbol"], rec["day"])
+                if key not in cache:
+                    cache[key] = load(rec["symbol"], rec["day"])
+                out.append({**rec, "claim": "stall" if rec["engine"] == "room_tight" else "revert",
+                            "result": score_record(rec, cache[key])})
+            except (ValueError, KeyError, bars.BarsError) as e:
+                log.warning("engines: skipped a recorded read in %s: %s", f.name, e)
+    return out
+
+
+# ---- history and report ----
+
+def _available_days(now: dt.datetime, load: Callable) -> list[str]:
+    days = set()
+    for asked in ((now.date() - dt.timedelta(days=1)).isoformat(), now.date().isoformat()):
+        try:
+            days |= {r["t"][:10] for r in load("SPY", asked) if OPEN_MIN <= bar_min(r) < CLOSE_MIN}
+        except bars.BarsError as e:
+            log.warning("engines: %s", e)
+    if store_dir().exists():
+        days |= {f.stem for f in store_dir().glob("????-??-??.json")}
+    return sorted(d for d in days if d <= now.date().isoformat())
+
+
+def lean_history(now: dt.datetime, load: Callable = bars.intraday, days: Optional[list[str]] = None) -> dict:
+    """{day: lean_day(...)}: finished days from the store, the rest replayed from bars (and saved once finished)."""
+    today = now.date().isoformat()
+    finished = now.hour * 60 + now.minute >= DONE_MIN
+    ref = (now.date() - dt.timedelta(days=1)).isoformat()   # any recent past day returns the whole 60-day set
+    memo: dict = {}
+
+    def rows(sym: str, day: str) -> list[dict]:
+        asked = day if day == today else ref
+        if (sym, asked) not in memo:
+            memo[(sym, asked)] = load(sym, asked)
+        return memo[(sym, asked)]
+    out = {}
+    for day in days if days is not None else _available_days(now, load):
+        path = store_dir() / ("%s.json" % day)
+        if path.exists():
+            try:
+                out[day] = json.loads(path.read_text())
+                continue
+            except (OSError, ValueError) as e:
+                log.warning("engines: rebuilding %s: %s", path.name, e)
+        try:
+            res = lean_day(rows("SPY", day), rows("QQQ", day), day)
+        except bars.BarsError as e:
+            log.warning("engines: no bars for %s: %s", day, e)
+            continue
+        if not any(r["claim"] != "neither" or r["m30"] for r in res["open30"]):
+            continue                                   # no bars for this day
+        out[day] = res
+        if day < today or finished:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(res))
+    return out
+
+
+def _day_rate(reads: list[dict]) -> Optional[float]:
+    t = tally(reads, "m30")
+    return t["right"] / t["scored"] if t["scored"] else None
+
+
+def _lean_engine(name: str, days: dict) -> dict:
+    reads = [r for d in days.values() for r in d.get(name, [])]
+    base = [r for d in days.values() for r in d.get("open30", [])]
+    m30, m60 = tally(reads, "m30"), tally(reads, "m60")
+    b30, b60 = tally(base, "m30"), tally(base, "m60")
+    ahead = behind = tied = 0
+    for d in days.values():
+        e, b = _day_rate(d.get(name, [])), _day_rate(d.get("open30", []))
+        if e is None or b is None or e == b:
+            tied += 1
+        elif e > b:
+            ahead += 1
+        else:
+            behind += 1
+    sessions = len(days)
+    return {"engine": name, "label": LABELS[name][0], "baseline_label": LABELS[name][1], "sessions": sessions,
+            "main_label": "+30 min", "main": m30, "m30": m30, "m60": m60,
+            "baseline": {"m30": b30, "m60": b60, "main": b30},
+            "days": {"ahead": ahead, "behind": behind, "tied": tied}, "verdict": verdict(m30, b30, sessions)}
+
+
+def _simple_engine(name: str, reads: list[dict], base: Optional[list[dict]], horizon: str) -> dict:
+    main = tally(reads, "result")
+    b = tally(base, "result") if base is not None else None
+    sessions = len({r["day"] for r in reads})
+    return {"engine": name, "label": LABELS[name][0], "baseline_label": LABELS[name][1], "sessions": sessions,
+            "main_label": horizon, "main": main, "baseline": {"main": b} if b else None, "days": None,
+            "verdict": verdict(main, b, sessions)}
+
+
+def report(days: dict, gamma: list[dict], records: list[dict]) -> dict:
+    gamma_base = [{"claim": g["base_claim"], "result": g["base_result"], "day": g["day"]} for g in gamma]
+    engines = [_lean_engine("lean_or30", days), _lean_engine("lean_or15", days),
+               _simple_engine("gamma_regime", gamma, gamma_base, "whole day"),
+               _simple_engine("room_tight", [r for r in records if r["engine"] == "room_tight"], None, "+60 min"),
+               _simple_engine("stretched", [r for r in records if r["engine"] == "stretched"], None, "+60 min")]
+    return {"engines": engines, "min_sessions": MIN_SESSIONS, "min_reads": MIN_READS, "flat_pct": FLAT_PCT,
+            "first_day": min(days) if days else None, "last_day": max(days) if days else None,
+            "basis": "Reads every 30 minutes, scored on SPY and QQQ's average move. Right ÷ (right + wrong); "
+                     "moves under %.2f%% count as flat." % FLAT_PCT}
+
+
+def page(now: Optional[dt.datetime] = None) -> dict:
+    """The scorecard for the Results view, cached CACHE_S."""
+    now = now or clock.now_ny()
+    hit = _cache.get("v")
+    if hit and time.time() - hit[0] < CACHE_S:
+        return hit[1]
+    try:
+        days = lean_history(now)
+    except bars.BarsError as e:
+        log.warning("engines: %s", e)
+        return {"error": "Couldn't read SPY / QQQ bars right now.", "freshness": freshness.stamp(SOURCE, None, now, 0)}
+    out = report(days, gamma_history(now), recorded(now))
+    last = out["last_day"]
+    as_of = dt.datetime.combine(dt.date.fromisoformat(last), dt.time(16), clock.NY) if last else None
+    out = {**out, "freshness": freshness.same_day(SOURCE, as_of, now) if as_of else freshness.stamp(SOURCE, None, now, 0)}
+    _cache["v"] = (time.time(), out)
+    return out

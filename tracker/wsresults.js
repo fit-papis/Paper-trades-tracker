@@ -108,8 +108,9 @@
     let refocus = null;   // the filter button that was pressed, so focus stays on it after the redraw
     let f = {...store.get("resFilters", {sessions: "20", side: "all", scope: "all", grade: "all"}), day: ""}, data = null, token = 0;
     const keep = ({day, ...rest}) => rest;   // the picked day isn't remembered between visits
-    box.innerHTML = `<div class="rs-strip"></div><div class="rs-body"></div>`;
+    box.innerHTML = `<div class="rs-strip"></div><div class="rs-body"></div><div class="rs-engines"></div>`;
     const body = box.querySelector(".rs-body");
+    const engines = window.WsEngines ? WsEngines.mount(box.querySelector(".rs-engines")) : null;
     const strip = WsDays.mount(box.querySelector(".rs-strip"), {name: "Show one session", clearable: true, onPick(d) { f = {...f, day: d || ""}; load(); }});
     async function load() {
       const my = ++token;
@@ -138,11 +139,11 @@
       const row = e.target.closest("[data-trade]");
       if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(row.dataset.trade, row, f.day ? f : keep(f)); }
     });
-    return {load, refresh() { strip.reload(); load(); }};
+    return {load, refresh() { strip.reload(); load(); if (engines) engines.load(); }};
   }
 
   const STYLES = `
-.rf{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.rf .spacer{flex:1}.rf-add{min-height:44px}.rs-body{display:flex;flex-direction:column;gap:16px}
+.rf{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.rf .spacer{flex:1}.rf-add{min-height:44px}.rs-body{display:flex;flex-direction:column;gap:16px}.rs-engines{margin-top:16px}
 .rgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px}
 @media (max-width:900px){.rgrid{grid-template-columns:1fr}}
 .rr{display:grid;grid-template-columns:110px 64px 56px minmax(80px,1fr) 170px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:13.5px}

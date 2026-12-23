@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -745,6 +746,25 @@ def setups_report(now: dt.datetime, symbols: str = "", leverage: float = 0) -> d
     return setuptest.run(syms, lambda s: bars.intraday(s, past), lev, order, skip_date=today)
 
 
+def cmd_engines(a: argparse.Namespace) -> int:
+    from tracker import enginescore
+    r = enginescore.page()
+    if a.json:
+        print(json.dumps(r))
+        return 0
+    if r.get("error"):
+        print(r["error"])
+        return 1
+    print("Which reads help (%s to %s). %s" % (r["first_day"], r["last_day"], r["basis"]))
+    for e in r["engines"]:
+        m, b = e["main"], (e.get("baseline") or {}).get("main")
+        fmt = lambda t: "-" if not t or t["rate"] is None else "%.1f%% (%d/%d, 95%% %d-%d%%)" % (
+            t["rate"], t["right"], t["scored"], t["range"][0], t["range"][1])
+        print("  %-48s %2d sessions  %s  vs %s %s  -> %s" % (e["label"], e["sessions"], fmt(m),
+              e.get("baseline_label") or "no baseline", fmt(b), e["verdict"]))
+    return 0
+
+
 def cmd_setups(a: argparse.Namespace) -> int:
     r = setups_report(clock.now_ny(a.now), a.symbols or "", a.leverage or 0)
     if a.json:
@@ -1105,6 +1125,12 @@ def with_context(c: dict, first: dict, sig: dict, spy: Optional[dict], qqq: Opti
     lean = tradectx.index_lean(spy, qqq)
     tags = tradectx.badges(c["kind"], spot, sig.get("prev_close"), c.get("dealers") or {}, move1d, lean,
                            c.get("expiry"), now.date())
+    try:
+        from tracker import enginescore
+        enginescore.record_badges(c.get("symbol") or "", c["kind"], spot, sig.get("prev_close"), c.get("dealers") or {},
+                                  tags, now)
+    except (OSError, ValueError) as e:
+        logging.getLogger(__name__).warning("engines: couldn't record %s tags: %s", c.get("symbol"), e)
     return {**c, "badges": tags, "index_lean": lean, "move_1d": move1d}
 
 
@@ -1676,6 +1702,9 @@ def build_parser() -> argparse.ArgumentParser:
     su.add_argument("--symbols", help="comma-separated tickers (default: your watchlist)")
     su.add_argument("--leverage", type=float, help="option %% move per 1%% stock move (default 25)")
     su.set_defaults(fn=cmd_setups)
+    en = sub.add_parser("engines", help="which reads help: the lean, gamma regime and tags scored against the market")
+    en.add_argument("--json", action="store_true")
+    en.set_defaults(fn=cmd_engines)
     ins = sub.add_parser("insights", help="your results by call/put, time of day and trade number; streaks; skips")
     ins.add_argument("--json", action="store_true")
     ins.set_defaults(fn=cmd_insights)

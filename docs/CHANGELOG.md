@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Which reads help (engine scorecard)
+- Results gets a "Which reads help" table: the app's own market reads scored against what SPY and QQQ did next,
+  each beside a plain baseline. Index lean (30- and 15-minute range) against "the side of the first 30 minutes";
+  gamma regime (positive says a smaller day than the last 5, negative a bigger one) against "yesterday's range";
+  ROOM TIGHT and STRETCHED, recorded when an options card shows the tag and scored 60 minutes later.
+- Reads are taken every 30 minutes (10:00 to 15:30) so the windows don't overlap; right = the average SPY/QQQ move
+  went the read's way by at least 0.05% after 30 minutes (60 minutes shown too). "Neither" is no read; a slot with
+  no later bar is unscored, never wrong. Rates carry Wilson 95% ranges.
+- Verdict: Collecting until 20 sessions and 100 scored reads; then Helps / No better / Worse by whether its range
+  sits above, overlaps or sits below the baseline's. The lean is replayed from about 60 days of 5-minute bars, so
+  it has a score from the first run; finished days are saved in `trader/engines/` and kept.
+- `track.py engines [--json]`, `/api/engine-scores`. Information only: no score changes a signal.
+
 ### Journal, money stats, expiry switch, chart sizing
 - Journal on the new Desk: every trade in your journal (stock and option) plus open option positions, newest
   first, grouped by day with each day's P&L; search and an All / Options / Stock filter; option trades open in

@@ -27,6 +27,7 @@ A short map for anyone adding a feature. Information only: nothing in this app p
 | Expected move (ATM straddle), IV rank | `indicators.py` |
 | Source, as-of time and fresh / stale / unavailable | `freshness.py` |
 | Live Desk candles and price lines | `candles.js`, `desk.js` |
+| Which reads help: lean, gamma regime and tags scored vs a baseline | `enginescore.py`, `wsengines.js`, `/api/engine-scores` |
 | Plays finder and outcome math | `playscan.py`, `playreads.py`, `plays.py` |
 | Journal and results | `journal.py`, `insights.py`, `results.js` |
 
