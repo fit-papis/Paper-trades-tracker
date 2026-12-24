@@ -255,8 +255,9 @@ def max_gap_min(path: list) -> int:
     count). A long one means a peak or a stop may have been missed."""
     worst = 0.0
     for (a, _), (b, _) in zip(path, path[1:]):
-        if dt.datetime.fromtimestamp(a, NY).date() == dt.datetime.fromtimestamp(b, NY).date():
-            worst = max(worst, (b - a) / 60)
+        gap = (b - a) / 60
+        if gap > worst and dt.datetime.fromtimestamp(a, NY).date() == dt.datetime.fromtimestamp(b, NY).date():
+            worst = gap      # the date check only runs for a gap longer than any seen so far
     return int(worst)
 
 

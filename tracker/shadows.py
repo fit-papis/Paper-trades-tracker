@@ -2,8 +2,9 @@
 
 Blocked bursts are tracked like plays but never shown as plays or alerted:
 - shadow: a burst a filter blocked. Every reason that would have blocked it is kept (`reasons`), so a filter's
-  cost can be read on the bursts it ALONE blocked. Pick rule (fixed, so it can't be tuned after the fact): the
-  first PER_REASON blocked bursts per reason per day, one per contract per day, at most the daily cap.
+  cost can be read on the bursts it ALONE blocked. Pick rule (fixed, so it can't be tuned after the fact): one
+  shadow per ticker, side and 15-minute slot (bursts fold the way plays stack, so 20 neighbouring strikes in one
+  minute count once), the first PER_REASON per reason per day, at most the daily cap.
 - baseline: each time a play posts, the at-the-money call and put of the same ticker and expiry at that minute.
   If the finder adds nothing, posted plays should do no better than these.
 
@@ -30,10 +31,12 @@ log = logging.getLogger(__name__)
 
 PER_REASON = 20          # blocked bursts kept per reason per day
 MAX_PER_DAY = 150        # all shadows and baseline records on one day (setting: shadow_max_per_day)
+MAX_BASELINE_PER_DAY = 120  # two per posted play: about 60 plays a day
 MAX_NEW_CHAINS = 10      # chain reads per pass beyond the ones the play pass already made
 TRACK_DAYS = 7           # calendar days a record is priced (swings beyond this stop)
 KEEP_DAYS = 45
-PICK_RULE = "first %d blocked bursts per reason per day, one per contract" % PER_REASON
+SLOT_S = 15 * 60         # one shadow per ticker + side in each slot
+PICK_RULE = "one per ticker, side and 15-minute slot; first %d per reason per day" % PER_REASON
 _lock = threading.Lock()
 
 # (key, label, how the finder words it): the order is the order the finder checks them
@@ -80,15 +83,30 @@ def _file(day: str) -> Path:
     return folder() / ("%s.json" % day)
 
 
+_READ: dict = {}          # path -> (mtime_ns, size, records): a day file is read again only when it changes
+
+
 def load(day: str) -> list[dict]:
+    """The day's records. Callers never change them in place (every update builds new dicts)."""
+    f = _file(day)
     try:
-        data = json.loads(_file(day).read_text())
+        st = f.stat()
     except FileNotFoundError:
         return []
+    except OSError as e:
+        log.warning("shadows: %s unreadable: %r", day, e)
+        return []
+    hit = _READ.get(str(f))
+    if hit and hit[:2] == (st.st_mtime_ns, st.st_size):
+        return list(hit[2])
+    try:
+        data = json.loads(f.read_text())
     except (OSError, ValueError) as e:
         log.warning("shadows: %s unreadable: %r", day, e)
         return []
-    return [x for x in data if isinstance(x, dict) and x.get("id")] if isinstance(data, list) else []
+    out = [x for x in data if isinstance(x, dict) and x.get("id")] if isinstance(data, list) else []
+    _READ[str(f)] = (st.st_mtime_ns, st.st_size, tuple(out))
+    return list(out)
 
 
 def save(day: str, items: list[dict]) -> None:
@@ -117,12 +135,19 @@ def _cap(cfg: Optional[dict]) -> int:
         return MAX_PER_DAY
 
 
-def wants(day: str, reason: str, contract: str, cfg: Optional[dict] = None) -> bool:
-    """Is there room for one more shadow blocked by `reason` on this contract today? Cheap: one file read."""
-    items = load(day)
-    if len(items) >= _cap(cfg) or any(x.get("contract") == contract for x in items):
+def slot_of(epoch_s: float) -> int:
+    return int(epoch_s // SLOT_S)
+
+
+def wants(day: str, reason: str, sym: str, kind: str, epoch_s: float, cfg: Optional[dict] = None) -> bool:
+    """Is there room for one more shadow blocked by `reason` for this ticker and side in this slot? Cheap: one
+    file read. Baseline records don't count against the cap."""
+    blocked = [x for x in load(day) if x.get("shadow")]
+    slot = slot_of(epoch_s)
+    if len(blocked) >= _cap(cfg) or any(
+            (x["symbol"], x["kind"], slot_of(x["alert_ts"])) == (sym, kind, slot) for x in blocked):
         return False
-    return sum(1 for x in items if x.get("blocked_by") == reason) < PER_REASON
+    return sum(1 for x in blocked if x.get("blocked_by") == reason) < PER_REASON
 
 
 def _record(sym: str, kind: str, strike: float, expiry: str, entry: float, now: dt.datetime, contract: str,
@@ -145,7 +170,7 @@ def add_blocked(sym: str, expiry: str, b: dict, row: Optional[dict], spot: Optio
     contract = (row or {}).get("contractSymbol") or plays.occ(sym, expiry, b["kind"], b["strike"])
     day = now.date().isoformat()
     with _lock:
-        if not wants(day, keys[0], contract, cfg):
+        if not wants(day, keys[0], sym, b["kind"], now.timestamp(), cfg):
             return None
         rec = _record(sym, b["kind"], b["strike"], expiry, px, now, contract, spot, shadow=True,
                       blocked_by=keys[0], reasons=keys, why=[str(r)[:120] for r in reasons][:12],
@@ -167,14 +192,16 @@ def atm_rows(ch: dict, spot: Optional[float]) -> dict:
 
 
 def add_baseline(play: dict, ch: dict, spot: Optional[float], now: dt.datetime, cfg: Optional[dict] = None) -> list[dict]:
-    """The at-the-money call and put on the same ticker and expiry as a play that just posted."""
+    """The at-the-money call and put on the same ticker and expiry as a play that just posted (one pair per play,
+    outside the shadow cap; MAX_BASELINE_PER_DAY keeps the file bounded)."""
     day, made = now.date().isoformat(), []
     with _lock:
         items = load(day)
+        if any(x.get("of_play") == play.get("id") for x in items) or \
+                sum(1 for x in items if x.get("baseline")) >= MAX_BASELINE_PER_DAY:
+            return []
         for kind, row in atm_rows(ch, spot).items():
             contract = row.get("contractSymbol") or plays.occ(play["symbol"], play["expiry"], kind, row["strike"])
-            if len(items) >= _cap(cfg) or any(x.get("contract") == contract and x.get("baseline") for x in items):
-                continue
             rec = _record(play["symbol"], kind, float(row["strike"]), play["expiry"], plays.mid(row), now, contract,
                           spot, baseline=True, of_play=play.get("id"))
             items = items + [rec]

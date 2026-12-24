@@ -5,10 +5,13 @@
 ### What the filters cost (shadow plays) and a random baseline
 - Blocked flow bursts are now tracked in the background like plays, never shown as plays or alerted, in
   trader/shadows/<day>.json. Each keeps every reason that would have blocked it, so a filter's cost is read on
-  the bursts it alone blocked. Fixed pick rule: the first 20 per reason per day, one per contract, at most 150
-  records a day (`shadow_max_per_day`). Bad quotes, the time window and repeats aren't filters and aren't tracked.
+  the bursts it alone blocked. Fixed pick rule: one shadow per ticker, side and 15-minute slot (bursts fold the
+  way plays stack, so twenty neighbouring strikes in one minute count once), the first 20 per reason per day, at
+  most 150 a day (`shadow_max_per_day`). Bad quotes, the time window, repeats and bursts that would have folded
+  into a posted play aren't tracked.
 - Each time a play posts, the at-the-money call and put on the same expiry are tracked too, as the baseline the
-  finder has to beat. Plays, shadows and baseline all store how far out of the money they were (`otm_pct`).
+  finder has to beat. Every play gets its own pair, outside the shadow cap. The posted-plays row
+  only counts plays found in the flow on the days shadows were collected. Plays, shadows and baseline all store how far out of the money they were (`otm_pct`).
 - Priced once a minute in the session from the chains the play pass already read, plus at most 10 more per pass;
   each record is priced until expiry or 7 days.
 - Plays page: "What the filters cost · random baseline" compares +25% before the stop for posted plays, the

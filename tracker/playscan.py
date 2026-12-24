@@ -202,14 +202,17 @@ def _checks(b: dict, f: dict, r: dict, row: Optional[dict], spot: Optional[float
 
 def _shadow(sym: str, expiry: str, b: dict, ch: dict, row: Optional[dict], f: dict, spot: Optional[float],
             now: dt.datetime, mode: str, first: str, read_for: Callable, ctx_for: Optional[Callable], c: Optional[dict],
-            r: Optional[dict] = None, ctx: Optional[dict] = None) -> None:
+            r: Optional[dict] = None, ctx: Optional[dict] = None, path=None) -> None:
     """Track a blocked burst as a shadow play, with every reason that would have blocked it. Reads that weren't
     needed to block it are only made when there is room for the shadow. Never affects the real play."""
     try:
         key = shadows.reason_key(first)
-        contract = (row or {}).get("contractSymbol") or plays.occ(sym, expiry, b["kind"], b["strike"])
-        if not key or not row or not shadows.wants(now.date().isoformat(), key, contract, c):
+        day = now.date().isoformat()
+        if not key or not row or not shadows.wants(day, key, sym, b["kind"], now.timestamp(), c):
             return
+        items = plays.load(path or plays.FILE)
+        if plays.find_same(items, sym, b["kind"], b["strike"], expiry, day) or _stack_root(items, sym, b["kind"], day, now.timestamp()):
+            return      # it would have folded into a posted play: not a burst a filter kept out
         reasons = [first]
         if mode != "flow":
             ts, day = now.timestamp(), now.date().isoformat()
@@ -283,7 +286,7 @@ def _consider(sym: str, expiry: str, b: dict, ch: dict, newest: int, spot: Optio
         entry = {**entry, "score": round(entry["score"] / 2)}
     if why:
         _log(day, {**entry, "posted": False, "why": why})
-        _shadow(sym, expiry, b, ch, row, f, spot, now, mode, why, read_for, ctx_for, c)
+        _shadow(sym, expiry, b, ch, row, f, spot, now, mode, why, read_for, ctx_for, c, path=path)
         return None
     with _lock:
         items = plays.load(path)
@@ -299,7 +302,7 @@ def _consider(sym: str, expiry: str, b: dict, ch: dict, newest: int, spot: Optio
     blocked = gate(r, mode)
     if blocked:
         _log(day, {**entry, "posted": False, "why": blocked, "reads": reads_of(r)})
-        _shadow(sym, expiry, b, ch, row, f, spot, now, mode, blocked, read_for, ctx_for, c, r=r)
+        _shadow(sym, expiry, b, ch, row, f, spot, now, mode, blocked, read_for, ctx_for, c, r=r, path=path)
         return None
     ctx = (ctx_for or context_data)(sym, ch, spot, now)
     checks = _checks(b, f, r, row, spot, ctx)
@@ -309,7 +312,7 @@ def _consider(sym: str, expiry: str, b: dict, ch: dict, newest: int, spot: Optio
     blocked = next(iter(post_filters(b, ctx, r, checks, spot, now, expiry, c)), None)
     if blocked and mode != "flow":
         _log(day, {**entry, "posted": False, "why": blocked, "reads": reads_of(r)})
-        _shadow(sym, expiry, b, ch, row, f, spot, now, mode, blocked, read_for, ctx_for, c, r=r, ctx=ctx)
+        _shadow(sym, expiry, b, ch, row, f, spot, now, mode, blocked, read_for, ctx_for, c, r=r, ctx=ctx, path=path)
         return None
     tags = playfilters.risk_tags(ctx.get("vix_change"), ctx.get("day_kind"))
     tags += [t for t in (pair, wall and "wall in the way", ctx.get("spy_regime") and "SPY %s gamma" % ctx["spy_regime"],

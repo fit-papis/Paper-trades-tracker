@@ -108,18 +108,41 @@ def session_bounds(day: str, events: Optional[list] = None) -> Optional[tuple[in
 def tradable_points(points: list, events: Optional[list] = None) -> list:
     """The [[epoch_s, price], ...] points stamped inside a regular session (9:30 up to the close, 1:00 PM on an
     early-close day; none on weekends or holidays). Quotes outside it aren't prices anyone could trade at."""
-    evs = events if events is not None else all_events()
-    bounds: dict = {}
+    if not points:
+        return []
+    evs = events if events is not None else _cached_events()
     out = []
-    for pt in points or []:
-        t = dt.datetime.fromtimestamp(float(pt[0]), NY)
-        day = t.date().isoformat()
-        if day not in bounds:
-            bounds[day] = session_bounds(day, evs)
-        b = bounds[day]
-        if b and b[0] <= t.hour * 60 + t.minute < b[1]:
+    span: tuple = (None, None, None)       # (day start epoch, day end epoch, (open_s, close_s) or None)
+    for pt in points:
+        e = float(pt[0])
+        if not (span[0] is not None and span[0] <= e < span[1]):
+            t = dt.datetime.fromtimestamp(e, NY)
+            start = dt.datetime.combine(t.date(), dt.time(), NY)
+            b = session_bounds(t.date().isoformat(), evs)
+            day0 = start.timestamp()
+            span = (day0, (start + dt.timedelta(days=1)).timestamp(),
+                    (day0 + b[0] * 60, day0 + b[1] * 60) if b else None)
+        if span[2] and span[2][0] <= e < span[2][1]:
             out.append(pt)
     return out
+
+
+_EVENTS_CACHE: dict = {}
+
+
+def _cached_events() -> list[dict]:
+    """all_events(), re-read only when trader/events.json changes (paths are scored thousands of times a page)."""
+    f = TRADER / "events.json"
+    try:
+        stamp = f.stat().st_mtime_ns
+    except OSError:
+        stamp = None
+    hit = _EVENTS_CACHE.get("v")
+    if hit and hit[0] == (str(f), stamp):
+        return hit[1]
+    evs = all_events()
+    _EVENTS_CACHE["v"] = ((str(f), stamp), evs)
+    return evs
 
 
 def tradable(when: dt.datetime, events: Optional[list] = None) -> bool:

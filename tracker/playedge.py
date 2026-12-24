@@ -108,16 +108,21 @@ def report(items: list[dict], stop_pct: float = plays.DEFAULT_STOP_PCT, today: O
             "data_gaps": len(settled) - len(done), "max_gap_min": plays.MAX_GAP_MIN}
 
 
-def costs(records: list[dict], posted: dict, stop_pct: float = plays.DEFAULT_STOP_PCT,
+def costs(records: list[dict], items: list[dict], stop_pct: float = plays.DEFAULT_STOP_PCT,
           today: Optional[dt.date] = None) -> dict:
     """What the filters cost, and the random baseline, from shadow records (tracker/shadows.py).
-    posted: the posted plays' score (report()["all"]). Each filter row: shadows that filter blocked at all, and
+    items: the plays. Only plays found in the flow on days shadows were collected are compared, so all three
+    rows cover the same sessions. Each filter row: shadows that filter blocked at all, and
     the ones it alone blocked (its true cost: nothing else would have stopped them). A filter whose blocked plays
     do as well as the posted ones, past TRUST_SAMPLE, is a candidate to relax or turn into a tag."""
     from tracker import shadows
     today = today or dt.date.today()
+    since = min((x["date"] for x in records), default=None)
+    mine = [p for p in items if since and p.get("source") == "flow" and p["date"] >= since and _settled(p, today)]
+    mine_outs = [o for o in (plays.outcome(p, stop_pct) for p in mine) if not o["data_gap"]]
+    posted = {**_score(mine_outs), "otm_pct": _avg([p.get("otm_pct") for p in mine])}
     done = [x for x in records if _settled(x, today)]
-    outs = {x["id"]: plays.outcome(x, stop_pct) for x in done}
+    outs = {x["id"]: _outcome_cached(x, stop_pct) for x in done}
     done = [x for x in done if not outs[x["id"]]["data_gap"]]
     blocked = [x for x in done if x.get("shadow")]
     rows = []
@@ -134,8 +139,23 @@ def costs(records: list[dict], posted: dict, stop_pct: float = plays.DEFAULT_STO
     base = [x for x in done if x.get("baseline")]
     return {"filters": rows, "baseline": {**_score([outs[x["id"]] for x in base]),
                                           "otm_pct": _avg([x.get("otm_pct") for x in base])},
-            "pick": shadows.PICK_RULE, "per_reason": shadows.PER_REASON, "collecting_since": min(
-                (x["date"] for x in records), default=None)}
+            "posted": posted, "pick": shadows.PICK_RULE, "per_reason": shadows.PER_REASON, "collecting_since": since}
+
+
+_OUTS: dict = {}
+_OUTS_MAX = 50_000
+
+
+def _outcome_cached(x: dict, stop_pct: float) -> dict:
+    """plays.outcome for a shadow record, kept until its path grows (finished records are scored once)."""
+    path = x.get("path") or []
+    key = (x["id"], x.get("date"), len(path), path[-1][0] if path else None, stop_pct)
+    hit = _OUTS.get(key)
+    if hit is None:
+        if len(_OUTS) > _OUTS_MAX:
+            _OUTS.clear()
+        hit = _OUTS[key] = plays.outcome(x, stop_pct)
+    return hit
 
 
 def _avg(xs: list) -> Optional[float]:

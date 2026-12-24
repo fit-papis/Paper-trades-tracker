@@ -4,6 +4,7 @@ and the full read-out of one play. Read-only."""
 from __future__ import annotations
 
 import datetime as dt
+import time
 from typing import Optional
 
 from tracker import events, flow, habits, playedge, playreads, plays, playscan, shadows
@@ -30,6 +31,20 @@ def _sorted(rows: list[dict], sort: str) -> list[dict]:
     return sorted(rows, key=lambda r: (r["date"], r["time"]), reverse=True)
 
 
+COSTS_TTL_S = 300
+_COSTS: dict = {}
+
+
+def _costs(items: list[dict], stop: float, today: dt.date) -> dict:
+    """The filter-cost table re-scores every kept shadow record: worked out at most every COSTS_TTL_S."""
+    key, hit = (today.isoformat(), stop), _COSTS.get("v")
+    if hit and hit[0] == key and time.monotonic() - hit[1] < COSTS_TTL_S:
+        return hit[2]
+    out = playedge.costs(shadows.recent(today), items, stop, today)
+    _COSTS["v"] = (key, time.monotonic(), out)
+    return out
+
+
 def page(now: dt.datetime, sort: str = "newest", pick: Optional[str] = None, path=None) -> dict:
     if sort not in SORTS:
         raise plays.PlayError("bad sort")
@@ -44,7 +59,7 @@ def page(now: dt.datetime, sort: str = "newest", pick: Optional[str] = None, pat
     done = [rows[p["id"]] for p in items if p["date"] < today.isoformat() and not plays.alive(p, today)]
     week_start = (today - dt.timedelta(days=today.weekday())).isoformat()
     edge = playedge.report(items, stop, today)
-    edge = {**edge, "costs": playedge.costs(shadows.recent(today), edge["all"], stop, today)}
+    edge = {**edge, "costs": _costs(items, stop, today)}
     out = {"date": today.isoformat(), "sort": sort, "stop_pct": stop,
            "today": _sorted(todays, sort), "earlier": _sorted(earlier, sort), "finished": _sorted(done, sort)[:60],
            "stats": {"today": plays.stats([p for p in items if p["date"] == today.isoformat()], stop),

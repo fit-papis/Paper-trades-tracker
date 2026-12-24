@@ -74,13 +74,15 @@ class FinderTests(Base):
 
     def test_one_per_contract_and_per_reason_cap(self):
         r = {**agree_reads(), "strength": {"ok": False, "gap": -0.4}}
-        for m in range(55, 59):
+        for m in range(46, 59):      # neighbouring minutes in one 15-minute slot fold into one shadow
             self.flag({"C61": [65000, 0]}, at(10, m), [fresh_opt(61, 0.95, 1.0)], reads=r)
         self.assertEqual(len(shadows.load(DAY)), 1)
-        with mock.patch.object(shadows, "PER_REASON", 0):
-            self.assertFalse(shadows.wants(DAY, "strength", "X"))
-        self.assertFalse(shadows.wants(DAY, "chart", "Y", {"shadow_max_per_day": 1}))
-        self.assertTrue(shadows.wants(DAY, "chart", "Y"))
+        self.flag({"C61": [65000, 0]}, at(11, 0), [fresh_opt(61, 0.95, 1.0)], reads=r)   # next slot
+        self.assertEqual(len(shadows.load(DAY)), 2)
+        with mock.patch.object(shadows, "PER_REASON", 2):
+            self.assertFalse(shadows.wants(DAY, "strength", "INTC", "put", ts(12, 0)))
+        self.assertFalse(shadows.wants(DAY, "chart", "INTC", "put", ts(12, 0), {"shadow_max_per_day": 2}))
+        self.assertTrue(shadows.wants(DAY, "chart", "INTC", "put", ts(12, 0)))
 
     def test_posting_adds_an_at_the_money_baseline_and_the_play_is_unchanged(self):
         rows = [fresh_opt(61, 0.95, 1.0), {**opt(62, 0.40, 0.42, "INTC261204C00062000"), "strike": 62.0}]
@@ -103,6 +105,25 @@ class FinderTests(Base):
         with mock.patch.object(shadows, "add_blocked", side_effect=OSError("disk full")):
             self.assertEqual(playscan.flag(w, at(10, 56), self.path, lambda s, e: chain([], [put]), lambda *a: r), [])
         self.assertEqual(len(plays.load(self.path)), 1)
+
+
+    def test_a_burst_that_would_fold_into_a_posted_play_is_not_shadowed(self):
+        self.assertEqual(len(self.flag({"C61": [65000, 0]}, at(10, 55), [fresh_opt(61, 0.95, 1.0)])), 1)
+        n = len(shadows.load(DAY))                                     # the baseline pair
+        r = {**agree_reads(), "strength": {"ok": False, "gap": -0.4}}
+        playscan._shadow("INTC", EXP, {"kind": "call", "strike": 62.0, "premium": 65000, "side": "ask"},
+                         chain([fresh_opt(62, 0.95, 1.0)]), fresh_opt(62, 0.95, 1.0), {}, 61.6, at(10, 57), "all",
+                         "strength vs SPY disagrees", lambda *a: r, None, {}, r=r, ctx={}, path=self.path)
+        self.assertEqual(len(shadows.load(DAY)), n)
+
+    def test_every_play_gets_its_own_baseline_outside_the_cap(self):
+        ch = chain([{**opt(62, 0.40, 0.42, "INTC261204C00062000"), "strike": 62.0}])
+        for i in range(3):
+            shadows.add_baseline({"id": "pl%06d" % i, "symbol": "INTC", "expiry": EXP}, ch, 61.9, at(10, 55 + i),
+                                 {"shadow_max_per_day": 0})
+        self.assertEqual(len(shadows.load(DAY)), 3)
+        shadows.add_baseline({"id": "pl000000", "symbol": "INTC", "expiry": EXP}, ch, 61.9, at(11, 0))
+        self.assertEqual(len(shadows.load(DAY)), 3)                   # one pair per play
 
 
 class TrackTests(Base):
@@ -136,8 +157,10 @@ class CostTests(unittest.TestCase):
         recs = [self.rec(1, 0.5, shadow=True, reasons=["chart"], otm_pct=2.0),
                 self.rec(2, 0.0, shadow=True, reasons=["chart", "strength"]),
                 self.rec(3, 0.1, baseline=True, otm_pct=0.1), self.rec(4, 0.4, baseline=True, otm_pct=-0.1)]
-        posted = playedge._score([plays.outcome(self.rec(9, 0.5))])
-        c = playedge.costs(recs, posted, today=dt.date(2026, 12, 3))
+        mine = [self.rec(9, 0.5, source="flow"), self.rec(10, 0.5, source="typed"),
+                {**self.rec(11, 0.5, source="flow"), "date": "2026-12-01"}]
+        c = playedge.costs(recs, mine, today=dt.date(2026, 12, 3))
+        self.assertEqual(c["posted"]["n"], 1)          # flow plays on shadow days only
         chart = next(f for f in c["filters"] if f["key"] == "chart")
         self.assertEqual((chart["any"]["n"], chart["alone"]["n"], chart["alone"]["clean_25"]), (2, 1, 100))
         self.assertEqual(chart["verdict"], "too early to say")
