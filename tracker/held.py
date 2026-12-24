@@ -10,7 +10,7 @@ import re
 import secrets
 from typing import Optional
 
-from tracker import habits, pacecues, pctfmt
+from tracker import habits, pacecues, pctfmt, tradereview
 from tracker.skills import TRADER, read_json, write_json
 
 FILE = TRADER / "held_options.json"
@@ -110,16 +110,17 @@ def _find(book: dict, pid: str) -> dict:
     raise ValueError("unknown position")
 
 
-def sell(pid: str, qty: object, price: object, now: dt.datetime, path=FILE, grade: object = None) -> dict:
-    """Record contracts you sold (grade A/B/C: how well you followed your plan). When none are left the
-    position moves to the closed list."""
+def sell(pid: str, qty: object, price: object, now: dt.datetime, path=FILE, grade: object = None,
+         review: Optional[dict] = None) -> dict:
+    """Record contracts you sold (grade A/B/C: did you follow your plan, yes / partly / no; review: what went right
+    and what you would change, both optional). When none are left the position moves to the closed list."""
     book = load(path)
     rec = _find(book, pid)
-    n, px, g = _qty(qty), _num(price, "price"), _grade(grade)
+    n, px, g, notes = _qty(qty), _num(price, "price"), _grade(grade), tradereview.clean(review)
     if n > rec["qty_left"]:
         raise ValueError("you only hold %d" % rec["qty_left"])
     sells = rec["sells"] + [{"qty": n, "price": px, "at": now.isoformat(timespec="minutes")}]
-    new = {**rec, "qty_left": rec["qty_left"] - n, "sells": sells, **({"grade": g} if g else {})}
+    new = {**rec, "qty_left": rec["qty_left"] - n, "sells": sells, **({"grade": g} if g else {}), **notes}
     rest = [r for r in book["open"] if r["id"] != pid]
     if new["qty_left"] == 0:
         write_json(path, {"open": rest, "closed": (book["closed"] + [new])[-CLOSED_KEPT:]})
@@ -267,6 +268,7 @@ def as_trade(rec: dict, stop_pct: float = DEFAULT_STOP_PCT, outcome: Optional[di
             "label": rec.get("label"), "expiry": rec.get("expiry"), "qty_start": rec.get("qty_start"),
             "sells": rec.get("sells") or [], "opened": rec.get("opened"), "context": rec.get("context"),
             **{k: rec[k] for k in ("play_id", "signal_entry", "signal_at") if rec.get(k) is not None},
+            **{k: rec[k] for k in tradereview.FIELDS if rec.get(k)},
             **({"outcome": outcome} if outcome else {})}
 
 

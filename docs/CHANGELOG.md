@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### A short review after each trade
+- When you sell the last contracts of a Desk trade, the "I sold some" box offers a short, optional review:
+  Followed my plan? (Yes / Partly / No), What went right?, What would I change? It shows only once the contracts
+  you enter would close the trade. "Add a trade" asks the same (CSV files may add `went_right` and `would_change`
+  columns).
+- "Followed my plan?" is your A / B / C grade read in words (yes = A, partly = B, no = C), so trades you graded
+  before count as reviewed. The two answers are saved with the trade (`went_right`, `would_change`, 200
+  characters each, checked by the tracker); trades without them are unchanged.
+- The review shows in the Journal row (and the Journal search finds it) and in the trade's detail. Results adds
+  "Reviews by week": closed trades, how many you reviewed, the share that followed your plan, and the P&L of the
+  trades that followed it against the ones that partly or didn't.
+- Journal: trades marked on the Desk say "marked on the Desk" instead of "desk".
+
 ### Size calculator on each signal card
 - Each Desk signal card has an "Option price" box (filled with the card's buy limit) that says how many contracts
   fit your rules at that price: the most that keep the cost within your max a trade and the loss at your stop

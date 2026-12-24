@@ -36,6 +36,14 @@
     ];
     return `<dl class="kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v == null ? `<span class="small">not recorded</span>` : esc(v)}</dd>`).join("")}</dl>`;
   }
+  function review(d) {
+    const plan = window.WsUtil.planWord(d.grade);
+    if (!plan && !d.went_right && !d.would_change) {
+      return `<section><h3>Review</h3><p class="meta">${d.status === "open" ? "You can review it when you sell the last contracts." : "Not reviewed."}</p></section>`;
+    }
+    const rows = [["Followed plan", plan ? `${plan} (grade ${d.grade})` : null], ["Went right", d.went_right], ["Would change", d.would_change]];
+    return `<section><h3>Review</h3><dl class="kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v ? esc(v) : `<span class="small">not answered</span>`}</dd>`).join("")}</dl></section>`;
+  }
   function body(d) {
     const o = d.outcome;
     const status = d.status === "open" ? "Open" : o && o.stopped ? "Stopped" : "Closed";
@@ -47,7 +55,7 @@
       `<button class="iconbtn" type="button" data-dclose aria-label="Close">×</button></header><div class="dr-b">` +
       `<section><h3>Milestones <span class="meta">at the bid</span></h3>${track(d, o)}</section>` +
       `<section><h3>Playback</h3><ol class="pb">${d.playback.map((e) => `<li><span>${time12(e.at)}</span><b>${esc(e.what)}</b><span>${px(e.price)}</span><span class="${e.pct > 0 ? "up" : e.pct < 0 ? "down" : ""}">${pct(e.pct)}</span></li>`).join("")}</ol></section>` +
-      `<section><h3>Why I took it</h3><p>${esc(d.why || "No reason saved.")}</p><p class="meta">Grade: ${d.grade ? esc(d.grade) : "not graded"}</p></section>` +
+      `<section><h3>Why I took it</h3><p>${esc(d.why || "No reason saved.")}</p></section>` + review(d) +
       `<section><h3>Context at entry</h3>${context(d.context)}</section>` +
       `<section><h3>Rules check</h3><ul class="rc">${d.rules.map((r) => `<li class="${r.ok === true ? "ok" : r.ok === false ? "no" : ""}"><i>${r.ok === true ? "✓" : r.ok === false ? "✗" : "?"}</i>${esc(r.rule)}<span class="small">${esc(r.why || "")}</span></li>`).join("")}</ul></section>` +
       `</div>`;

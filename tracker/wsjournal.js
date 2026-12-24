@@ -5,7 +5,7 @@
   "use strict";
   const {esc, money, px} = window.WsUtil;
   const KINDS = [["all", "All"], ["option", "Options"], ["stock", "Stock"]];
-  const SOURCE = {manual: "typed in", csv: "CSV", tracker: "marked on the Desk", fill: "broker fill"};
+  const SOURCE = {manual: "typed in", csv: "CSV", tracker: "marked on the Desk", desk: "marked on the Desk", fill: "broker fill"};
 
   async function post(url, body) {
     const r = await fetch(url, {method: "POST", headers: {"Content-Type": "application/json", "X-Token": window.TT_TOKEN}, body: JSON.stringify(body)});
@@ -48,6 +48,13 @@
 
   const niceLabel = window.WsUtil.niceLabel;
 
+  /** The trade's review: followed the plan (the grade), what went right, what you'd change. */
+  function reviewHtml(t) {
+    const plan = window.WsUtil.planWord(t.grade);
+    if (!plan && !t.went_right && !t.would_change) return "";
+    return `<span class="jn-rv">${plan ? `<b class="rv-${esc(t.grade)}" title="Followed my plan? ${esc(plan)} (grade ${esc(t.grade)})">Plan: ${esc(plan)} · ${esc(t.grade)}</b>` : ""}` +
+      `${t.went_right ? `<span><b>Right:</b> ${esc(t.went_right)}</span>` : ""}${t.would_change ? `<span><b>Change:</b> ${esc(t.would_change)}</span>` : ""}</span>`;
+  }
   function rowHtml(t, confirming, grouped) {
     const name = t.kind === "option" ? esc(niceLabel(t.label)) : `${esc(t.symbol)} <span class="small">stock</span>`;
     const what = t.drawer ? `<button class="jn-link" type="button" data-trade="${esc(t.drawer)}" title="Open in detail">${name}</button>` : name;
@@ -58,7 +65,7 @@
     return `<tr class="${t.drawer ? "jn-open" : ""}"${open}><td>${esc(t.time || "–")}</td><td>${what}${t.status === "open" ? ` <span class="pill">open</span>` : ""}</td>` +
       `<td class="num">${t.qty == null ? "–" : esc(t.qty)}</td><td class="num">${t.entry == null ? "–" : px(t.entry)}</td>` +
       `<td class="num">${t.exit == null ? "–" : px(t.exit)}</td><td class="num ${tone(t.pnl)}">${t.pnl == null ? "–" : money(t.pnl)}${t.since_taken_pct != null ? `<br><span class="meta jn-mv" title="Exit against your entry${t.since_signal_pct != null ? ", and against the play's alert price" : ""}">${pctTxt(t.since_taken_pct)}</span>${t.since_signal_pct != null ? `<br><span class="meta jn-mv">alert ${pctTxt(t.since_signal_pct)}</span>` : ""}` : ""}</td>` +
-      `<td class="small">${esc(SOURCE[t.source] || t.source)}${grouped ? "" : " · " + esc(t.date)}${t.grade ? " · grade " + esc(t.grade) : ""}${t.why ? `<br>${esc(t.why)}` : ""}</td><td class="jn-act">${rm}</td></tr>`;
+      `<td class="small">${esc(SOURCE[t.source] || t.source)}${grouped ? "" : " · " + esc(t.date)}${t.why ? `<br>${esc(t.why)}` : ""}${reviewHtml(t)}</td><td class="jn-act">${rm}</td></tr>`;
   }
 
   function render(box, d, f, confirming, note) {
@@ -71,7 +78,7 @@
     if (d.error) return bar + `<section class="card err">${esc(d.error)} <button class="btn" type="button" data-jretry>Retry</button></section>`;
     const q = f.q.trim().toLowerCase();
     const picked = d.trades.filter((t) => (f.kind === "all" || t.kind === f.kind) &&
-      (!q || [t.symbol, t.label, t.why].some((v) => String(v || "").toLowerCase().includes(q))));
+      (!q || [t.symbol, t.label, t.why, t.went_right, t.would_change].some((v) => String(v || "").toLowerCase().includes(q))));
     const rows = SORTERS[f.sort] ? [...picked].sort(SORTERS[f.sort]) : picked;
     const grouped = f.sort === "new" || f.sort === "old";
     if (!d.trades.length) return bar + activityHtml(d.activity) + `<div class="empty"><b>Your journal is empty.</b> Trades you mark taken on the Desk land here after you sell, and you can add past trades with “+ Add a trade”.</div>`;
@@ -136,6 +143,8 @@
 
   const STYLES = `
 .jn-mv{white-space:nowrap}
+.jn-rv{display:flex;flex-direction:column;gap:2px;margin-top:4px}.jn-rv b{font-weight:600;color:var(--ink)}
+.jn-rv .rv-A{color:var(--buy)}.jn-rv .rv-C{color:var(--sell)}
 .jn-sort{display:flex;align-items:center;gap:6px}.jn-sort select{font:inherit;font-size:13px;padding:5px 8px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 .jn-grid{display:grid;grid-template-rows:repeat(7,12px);grid-auto-flow:column;grid-auto-columns:12px;gap:3px;margin:4px 0 8px}
 .jn-cell{width:12px;height:12px;border-radius:3px;background:var(--line)}.jn-cell.none{visibility:hidden}

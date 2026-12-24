@@ -146,5 +146,9 @@
       loss: Math.round(qty * lossC) / 100, limit: byCost === byLoss ? "both" : byCost < byLoss ? "cost" : "loss", broken};
   }
 
-  window.WsUtil = {esc, money, px, pct, time12, spark, dots, display, setDisplay, stream, streamPlan, niceLabel, sizeFor};
+  // Your grade read as the review's "Followed my plan?"
+  const PLAN_WORD = {A: "yes", B: "partly", C: "no"};
+  const planWord = (g) => PLAN_WORD[g] || "";
+
+  window.WsUtil = {esc, money, px, pct, time12, spark, dots, display, setDisplay, stream, streamPlan, niceLabel, sizeFor, planWord};
 })();

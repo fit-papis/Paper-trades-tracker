@@ -10,7 +10,7 @@ import math
 from collections import defaultdict
 from typing import Callable, Optional
 
-from tracker import entryctx, events, habits, held, plays, tradepath
+from tracker import entryctx, events, habits, held, plays, tradepath, tradereview
 from tracker.skills import read_json
 
 Z = 1.96
@@ -154,7 +154,7 @@ def _row(t: dict, pid: Optional[str], status: str) -> dict:
             "expiry": t.get("expiry"), "entry": t.get("entry"), "opened": t.get("opened"),
             "date": str(t.get("opened"))[:10], "entry_time": str(t.get("opened"))[11:16],
             "qty": t.get("qty_start") or t.get("qty"), "sells": t.get("sells") or [], "grade": t.get("grade"),
-            "why": t.get("why") or "", "context": t.get("context"), "status": status}
+            "why": t.get("why") or "", **tradereview.answers(t), "context": t.get("context"), "status": status}
 
 
 def fold(rows: list[dict]) -> list[dict]:
@@ -277,7 +277,7 @@ def stats(rows: list[dict], cfg: dict) -> dict:
             "stop_cut_winner": sum(1 for x in o if x["stop_cut_winner"]),
             "median_to_peak_min": _median([x["to_peak_min"] for x in o if x["peak_pct"] > 0]),
             "median_ratio": _median([x["ratio"] for x in o]),
-            "overall": _slice(rows, steps), "money": money(rows), **out}
+            "overall": _slice(rows, steps), "money": money(rows), "reviews": tradereview.weekly(rows), **out}
 
 
 # ---------------------------------------------------------------- one trade in detail

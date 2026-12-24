@@ -77,6 +77,20 @@
       `<div class="card tile"><span>Longest losing run</span><b>${m.losses_most}</b><small>in this view</small></div></div>`;
   }
 
+  /** Reviews by week: how many closed trades you reviewed, how often you followed your plan, and what it paid. */
+  function reviewsCard(weeks) {
+    if (!weeks || !weeks.length) return "";
+    const tone = (v) => v > 0 ? "up" : v < 0 ? "down" : "";
+    const day = (iso) => new Date(iso + "T12:00:00Z").toLocaleDateString("en-US", {timeZone: "UTC", month: "short", day: "numeric"});
+    const cash = (v) => v == null ? `<span class="small">–</span>` : `<span class="${tone(v)}">${money(v)}</span>`;
+    return `<section class="card"><div class="chead"><h2>Reviews by week</h2><span class="spacer"></span><span class="meta">closed trades in this view · followed = grade A</span></div>` +
+      `<div class="scroller"><table class="tbl rs-rv"><thead><tr><th>Week of</th><th class="num">Closed</th><th class="num">Reviewed</th><th class="num">Followed plan</th>` +
+      `<th class="num">P&amp;L followed</th><th class="num">P&amp;L partly / not</th></tr></thead><tbody>` +
+      weeks.map((w) => `<tr><td>${esc(day(w.week))}</td><td class="num">${w.closed}</td><td class="num">${w.reviewed}</td>` +
+        `<td class="num">${w.followed_pct == null ? `<span class="small">no grades</span>` : `${w.followed_pct}% <span class="small">${w.followed}/${w.graded}</span>`}</td>` +
+        `<td class="num">${cash(w.pnl_followed)}</td><td class="num">${cash(w.pnl_not)}</td></tr>`).join("") +
+      `</tbody></table></div><p class="meta">Review a trade when you sell the last contracts on the Desk, or when you add it by hand.</p></section>`;
+  }
   function render(box, d, f) {
     const filt = `<div class="rf">${FILTERS.map(([key, label, opts]) =>
       `<div class="seg" role="group" aria-label="${label}">${opts.map(([v, t]) => `<button type="button" data-f="${key}" data-v="${v}" aria-pressed="${f[key] === v && !(key === "sessions" && f.day)}">${t}</button>`).join("")}</div>`).join("")}` +
@@ -101,7 +115,7 @@
       `<div class="card tile"><span>Median time to peak</span><b>${s.median_to_peak_min == null ? "–" : s.median_to_peak_min + " min"}</b><small>priced trades that went up</small></div>` +
       `<div class="card tile"><span>Median peak ÷ dip</span><b>${s.median_ratio == null ? "–" : s.median_ratio + "×"}</b><small>gain to the peak over the dip before it</small></div>` +
       `<div class="card tile"><span>P&amp;L</span><b class="${s.overall.pnl > 0 ? "up" : s.overall.pnl < 0 ? "down" : ""}">${money(s.overall.pnl)}</b><small>${s.overall.wins} won of ${s.overall.closed} with sells</small></div></div>` +
-      moneyTiles(s.money) + tradeRows(d.trades, s.steps) + BREAKDOWNS.map(([k, t]) => breakdown(s[k], t)).join("");
+      moneyTiles(s.money) + reviewsCard(s.reviews) + tradeRows(d.trades, s.steps) + BREAKDOWNS.map(([k, t]) => breakdown(s[k], t)).join("");
   }
 
   function mount(box, onOpen) {

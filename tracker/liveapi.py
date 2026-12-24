@@ -334,7 +334,8 @@ def held_change(body: dict, cfg: Optional[dict] = None) -> dict:
         _save_context(rec, cfg or {}, now)
         return {"ok": True, "id": rec["id"]}
     if op == "sell":
-        rec = held.sell(str(body.get("id")), body.get("qty"), body.get("price"), now, grade=body.get("grade"))
+        rec = held.sell(str(body.get("id")), body.get("qty"), body.get("price"), now, grade=body.get("grade"),
+                        review={k: body.get(k) for k in ("went_right", "would_change")})
         secure.audit("held sell", {"contract": rec["contract"], "qty": body.get("qty"), "price": body.get("price")})
         if rec["qty_left"] == 0:
             t = _journal(rec, cfg or {})

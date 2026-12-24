@@ -41,6 +41,7 @@ A short map for anyone adding a feature. Information only: nothing in this app p
 | Key levels v1 vs v2 scoring | `keylevels.build_v2`, `levelscore.py` |
 | Plays finder and outcome math | `playscan.py`, `playreads.py`, `plays.py` |
 | Journal and results | `journal.py`, `insights.py`, `results.js` |
+| Review after each trade (followed plan, went right, would change), Reviews by week | `tradereview.py`, `held.sell`, `wscards.js`, `wsresults.js` |
 | Last close on the Desk outside market hours | `liveapi.last_close_page`, `/api/last-close`, `ws.js` loadCloses |
 
 ## Rules for new modules

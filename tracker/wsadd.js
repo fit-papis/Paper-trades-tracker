@@ -37,12 +37,15 @@
       <div class="add-seg" role="radiogroup" aria-label="Type"><label><input type="radio" name="side" value="call" checked> Call</label><label><input type="radio" name="side" value="put"> Put</label><span class="meta">Long only</span></div>
       <div class="add-grid">${FIELDS.map(([k, l, t, a]) => `<label>${l}<input name="${k}" type="${t}" ${attrs(a)} ${k === "exit_time" ? "" : "required"}></label>`).join("")}</div>
       <label class="add-wide">Why you took it <input name="why" type="text" maxlength="120" placeholder="Optional"></label>
-      <div class="add-seg" role="radiogroup" aria-label="Grade"><span class="meta">Grade</span>${["", "A", "B", "C"].map((g) => `<label><input type="radio" name="grade" value="${g}" ${g ? "" : "checked"}> ${g || "None"}</label>`).join("")}</div>
+      <fieldset class="add-review"><legend>Review <span class="meta">optional</span></legend>
+        <div class="add-seg" role="radiogroup" aria-label="Followed my plan?"><span class="meta">Followed my plan?</span>${[["", "Skip"], ["A", "Yes"], ["B", "Partly"], ["C", "No"]].map(([g, t]) => `<label><input type="radio" name="grade" value="${g}" ${g ? "" : "checked"}> ${t}</label>`).join("")}</div>
+        <div class="add-two"><label>What went right? <input name="went_right" type="text" maxlength="200" autocomplete="off"></label>
+        <label>What would I change? <input name="would_change" type="text" maxlength="200" autocomplete="off"></label></div></fieldset>
       <p class="add-msg" role="status" aria-live="polite"></p>
       <div class="add-actions"><button class="btn" type="button" data-xclose>Cancel</button><button class="btn primary" type="submit">Add trade</button></div>
       <details class="add-csv"><summary>Import a CSV instead</summary>
         <p class="meta">One trade a row with these columns (header row first): <code>date, entry_time, symbol, side, strike, expiry, contracts, entry, exit, exit_time, why, grade</code>.
-          Times are 24-hour ET. Up to 500 rows. Trades already in your journal are skipped, so importing the same file twice is safe.</p>
+          Times are 24-hour ET. Up to 500 rows. Optional review columns: <code>went_right, would_change</code> (grade A, B or C reads as followed my plan: yes, partly, no). Trades already in your journal are skipped, so importing the same file twice is safe.</p>
         <div class="add-actions"><button class="btn" type="button" data-template>Download the template</button><label class="btn">Choose a CSV<input type="file" accept=".csv,text/csv" data-file hidden></label></div>
         <div class="add-report" role="status" aria-live="polite"></div></details></form>`;
     document.body.appendChild(dlg);
@@ -143,6 +146,9 @@
 .add-csv summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
 .add-csv label.btn{flex-direction:row;align-items:center;justify-content:center;color:var(--ink);font-size:14px;cursor:pointer}
 .add-csv label.btn:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+.add-review{border:1px solid var(--line);border-radius:14px;padding:8px 12px 12px;margin:0;display:flex;flex-direction:column;gap:8px}
+.add-review legend{font-size:12.5px;font-weight:600;color:var(--muted);padding:0 4px}
+.add-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}@media (max-width:560px){.add-two{grid-template-columns:1fr}}
 .add-csv code{font-size:12px}.add-bad{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--sell)}`;
   const st = document.createElement("style");
   st.textContent = STYLES;

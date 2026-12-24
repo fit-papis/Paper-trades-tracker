@@ -69,9 +69,16 @@
       catch (err) { d.querySelector("[data-msg]").textContent = err.message; }
     });
     d.showModal();
+    return d;
   }
   const field = (name, label, value, attrs) =>
     `<label class="wsf"><span>${esc(label)}</span><input name="${name}" value="${esc(value == null ? "" : value)}" ${attrs}></label>`;
+
+  // The review after a trade closes: "Followed my plan?" is your A / B / C grade (yes / partly / no).
+  const REVIEW_FIELDS = `<fieldset class="wsf rv-plan"><legend>Followed my plan?</legend>` +
+    [["A", "Yes"], ["B", "Partly"], ["C", "No"]].map(([v, t]) => `<label><input type="radio" name="grade" value="${v}"> ${t}</label>`).join(" ") + `</fieldset>` +
+    field("went_right", "What went right?", "", 'maxlength="200" autocomplete="off"') +
+    field("would_change", "What would I change?", "", 'maxlength="200" autocomplete="off"');
 
   // ---------------------------------------------------------------- signal cards
   function contractLabel(sym, o, kind) {
@@ -184,7 +191,7 @@
       `<div class="hc-row"><span>best ${signed(p.best_pct)}%</span><span>in trade ${p.held_min == null ? "–" : mins(p.held_min)}</span>` +
       `<span>stop ${money(p.stop_px)} · ${esc(p.stop_why)}</span>${p.next ? `<span>next: sell ${p.next.sell_qty || "some"} at ${money(p.next.at_px)} (+${p.next.pct}%)</span>` : "<span>all steps done: trail the rest</span>"}</div>` +
       (p.pace ? `<div class="hc-pace ${esc(p.pace.tone)}"><b>${esc(p.pace.tag)}</b> ${esc(p.pace.text)}</div>` : "") + alert +
-      `<div class="sc-act"><button class="btn" type="button" data-sold="${esc(p.id)}" data-next="${p.next ? p.next.sell_qty || "" : ""}" data-px="${p.mark || ""}">I sold some</button></div></article>`;
+      `<div class="sc-act"><button class="btn" type="button" data-sold="${esc(p.id)}" data-next="${p.next ? p.next.sell_qty || "" : ""}" data-left="${p.qty_left}" data-px="${p.mark || ""}">I sold some</button></div></article>`;
   }
 
   // ---------------------------------------------------------------- watchlist rail
@@ -252,11 +259,16 @@
             level: skip.dataset.level === "undefined" ? null : Number(skip.dataset.level), reason: fd.get("reason")}).then(refresh));
       }
       if (sold) {
-        dialog("I sold some", field("qty", "Contracts sold", sold.dataset.next || 1, 'type="number" min="1" max="99" step="1" required') +
+        const left = Number(sold.dataset.left) || 0;
+        const d = dialog("I sold some", field("qty", "Contracts sold", sold.dataset.next || 1, 'type="number" min="1" max="99" step="1" required') +
           field("price", "Price per share (your fill)", sold.dataset.px, 'type="number" min="0.01" step="0.01" required') +
-          `<fieldset class="wsf"><legend>If this closes the trade: did you follow your plan?</legend>` +
-          [["A", "A · to plan"], ["B", "B · small slip"], ["C", "C · broke a rule"]].map(([v, t]) => `<label><input type="radio" name="grade" value="${v}"> ${t}</label>`).join(" ") + `</fieldset>`,
-          (fd) => post("/api/held-option", {op: "sell", id: sold.dataset.sold, qty: fd.get("qty"), price: fd.get("price"), grade: fd.get("grade") || ""}).then(refresh));
+          `<div class="rv" data-review><p class="rv-h">That closes the trade. A short review (optional):</p>` + REVIEW_FIELDS + `</div>`,
+          (fd) => post("/api/held-option", {op: "sell", id: sold.dataset.sold, qty: fd.get("qty"), price: fd.get("price"), grade: fd.get("grade") || "",
+            went_right: fd.get("went_right") || "", would_change: fd.get("would_change") || ""}).then(refresh));
+        // the review shows once the contracts sold would close the trade
+        const box = d.querySelector("[data-review]"), qty = d.querySelector('[name="qty"]');
+        const sync = () => { box.hidden = left > 0 && Number(qty.value) < left; };
+        qty.addEventListener("input", sync); sync();
       }
     });
   }
@@ -287,7 +299,11 @@
 .wsdlg h2{margin:0 0 12px;font-size:17px}
 .wsf{display:flex;flex-direction:column;gap:4px;margin-bottom:10px;font-size:13px;color:var(--muted);border:none;padding:0}
 .wsf input[type=number],.wsf input:not([type]){min-height:44px;border:1px solid var(--line);border-radius:12px;padding:0 12px;background:var(--bg)}
-.wsdlg-act{display:flex;justify-content:flex-end;gap:8px}`;
+.wsdlg-act{display:flex;justify-content:flex-end;gap:8px}
+.rv{border-top:1px solid var(--line);padding-top:10px;margin-top:2px}.rv[hidden]{display:none}.rv-h{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--ink)}
+.rv-plan{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px}.rv-plan legend{width:100%;margin-bottom:4px;padding:0}
+.rv-plan label{display:inline-flex;align-items:center;gap:6px;min-height:40px;border:1px solid var(--line);border-radius:12px;padding:0 14px;color:var(--ink);cursor:pointer}
+.rv-plan label:has(input:checked){border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}`;
   const st = document.createElement("style");
   st.textContent = STYLES;
   document.head.appendChild(st);

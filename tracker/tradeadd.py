@@ -13,7 +13,7 @@ import threading
 from pathlib import Path
 from typing import Optional
 
-from tracker import clock, journal, plays
+from tracker import clock, journal, plays, tradereview
 from tracker.skills import read_json, write_json
 
 SYMBOL_RE = re.compile(r"^[A-Z][A-Z.]{0,5}$")
@@ -96,7 +96,7 @@ def build(p: dict, today: dt.date, stop_pct: float, source: str = "manual") -> d
     opened = dt.datetime.combine(day, t_in, clock.NY).isoformat(timespec="seconds")
     closed = dt.datetime.combine(day, t_out or t_in, clock.NY).isoformat(timespec="seconds")
     key = "|".join([day.isoformat(), hhmm, contract, str(int(qty)), "%.4f" % entry, "%.4f" % exit_])
-    return {**base, "id": "%s-%s" % (source, hashlib.sha1(key.encode()).hexdigest()[:12]), "contract": contract,
+    return {**base, **tradereview.clean(p), "id": "%s-%s" % (source, hashlib.sha1(key.encode()).hexdigest()[:12]), "contract": contract,
             "label": plays.label({"symbol": symbol, "expiry": expiry.isoformat(), "kind": side, "strike": strike}),
             "expiry": expiry.isoformat(), "strike": strike, "qty_start": int(qty), "opened": opened,
             "sells": [{"qty": int(qty), "price": exit_, "at": closed}]}
