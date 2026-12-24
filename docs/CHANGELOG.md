@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Journal: Download CSV
+- A "Download CSV" button on the Journal saves the trades shown, with your search, kind filter and sort, as a
+  spreadsheet file (journal-YYYY-MM-DD.csv): date, time, symbol, contract, side, qty, entry, exit, P&L, % move,
+  source, grade, followed plan, what went right, what you'd change, note. Numbers are plain (no $ signs); empty
+  cells mean not known or still open. Made in the browser; nothing is sent anywhere.
+- A note that starts like a spreadsheet formula (= + - @, a tab or a line return) gets a leading ' so a
+  spreadsheet shows it as text instead of running it; plain numbers like -12.5 stay numbers.
+
 ### A short review after each trade
 - When you sell the last contracts of a Desk trade, the "I sold some" box offers a short, optional review:
   Followed my plan? (Yes / Partly / No), What went right?, What would I change? It shows only once the contracts

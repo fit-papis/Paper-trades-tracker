@@ -150,5 +150,33 @@
   const PLAN_WORD = {A: "yes", B: "partly", C: "no"};
   const planWord = (g) => PLAN_WORD[g] || "";
 
-  window.WsUtil = {esc, money, px, pct, time12, spark, dots, display, setDisplay, stream, streamPlan, niceLabel, sizeFor, planWord};
+  // ---------------------------------------------------------------- CSV (journal download)
+  const PLAIN_NUMBER = /^[+-]?(\d+(\.\d*)?|\.\d+)$/;
+  /** One CSV cell. A text cell a spreadsheet could run as a formula (starts with = + - @, also after spaces, or a tab or CR) gets a leading
+   *  single quote; plain numbers (like -12.5) are left as numbers. Quoted when it holds a comma, quote or line break. */
+  function csvCell(v) {
+    if (v == null || (typeof v === "number" && !isFinite(v))) return "";
+    let s = String(v);
+    if (!(typeof v === "number" || PLAIN_NUMBER.test(s)) && /^[\t\r]|^\s*[=+\-@]/.test(s)) s = "'" + s;
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+  const JOURNAL_COLUMNS = ["date", "time", "symbol", "contract", "side", "qty", "entry", "exit", "pnl", "pct_move",
+    "source", "grade", "followed_plan", "went_right", "would_change", "note"];
+  /** The journal rows (as /api/journal sends them, in the order shown) as CSV text, header first, CRLF lines. */
+  function journalCsv(rows) {
+    const line = (t) => [t.date, t.time, t.symbol, t.kind === "option" ? niceLabel(t.label) : "", t.kind === "option" ? t.side : "stock",
+      t.qty, t.entry, t.exit, t.pnl, t.since_taken_pct, t.source, t.grade, planWord(t.grade), t.went_right, t.would_change, t.why];
+    return [JOURNAL_COLUMNS].concat((rows || []).map(line)).map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+  }
+  /** Save text as a file from the browser (nothing leaves your Mac). */
+  function download(name, text, type) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], {type: type || "text/csv"}));
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  window.WsUtil = {esc, money, px, pct, time12, spark, dots, display, setDisplay, stream, streamPlan, niceLabel, sizeFor, planWord,
+    csvCell, journalCsv, download};
 })();

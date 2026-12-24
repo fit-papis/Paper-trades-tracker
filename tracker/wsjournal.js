@@ -68,18 +68,23 @@
       `<td class="small">${esc(SOURCE[t.source] || t.source)}${grouped ? "" : " · " + esc(t.date)}${t.why ? `<br>${esc(t.why)}` : ""}${reviewHtml(t)}</td><td class="jn-act">${rm}</td></tr>`;
   }
 
-  function render(box, d, f, confirming, note) {
-    const bar = `<div class="rf"><label class="jn-q"><span class="sr">Search</span><input type="search" data-jq placeholder="Search ticker or note" value="${esc(f.q)}" autocomplete="off"></label>` +
-      `<div class="seg" role="group" aria-label="Kind">${KINDS.map(([v, t]) => `<button type="button" data-jk="${v}" aria-pressed="${f.kind === v}">${t}</button>`).join("")}</div>` +
-      `<label class="jn-sort"><span class="small">Sort</span><select data-js>${SORTS.map(([v, t]) => `<option value="${v}" ${f.sort === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>` +
-      `<span class="spacer"></span><button class="btn rf-add" type="button" data-addtrade>+ Add a trade</button></div>` +
-      (note ? `<p class="jn-note" role="status">${esc(note)}</p>` : "");
-    if (!d) return bar + `<section class="card"><span class="skel" style="width:50%"></span></section>`;
-    if (d.error) return bar + `<section class="card err">${esc(d.error)} <button class="btn" type="button" data-jretry>Retry</button></section>`;
+  /** The trades shown for the search, kind and sort: the table and the CSV download both use this. */
+  function shownRows(d, f) {
     const q = f.q.trim().toLowerCase();
     const picked = d.trades.filter((t) => (f.kind === "all" || t.kind === f.kind) &&
       (!q || [t.symbol, t.label, t.why, t.went_right, t.would_change].some((v) => String(v || "").toLowerCase().includes(q))));
-    const rows = SORTERS[f.sort] ? [...picked].sort(SORTERS[f.sort]) : picked;
+    return SORTERS[f.sort] ? [...picked].sort(SORTERS[f.sort]) : picked;
+  }
+  function render(box, d, f, confirming, note) {
+    const rows = d && !d.error ? shownRows(d, f) : [];
+    const bar = `<div class="rf"><label class="jn-q"><span class="sr">Search</span><input type="search" data-jq placeholder="Search ticker or note" value="${esc(f.q)}" autocomplete="off"></label>` +
+      `<div class="seg" role="group" aria-label="Kind">${KINDS.map(([v, t]) => `<button type="button" data-jk="${v}" aria-pressed="${f.kind === v}">${t}</button>`).join("")}</div>` +
+      `<label class="jn-sort"><span class="small">Sort</span><select data-js>${SORTS.map(([v, t]) => `<option value="${v}" ${f.sort === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>` +
+      `<span class="spacer"></span><button class="btn rf-add" type="button" data-jcsv ${rows.length ? "" : "disabled"} title="The ${rows.length} trade${rows.length === 1 ? "" : "s"} shown, as a spreadsheet file">Download CSV</button>` +
+      `<button class="btn rf-add" type="button" data-addtrade>+ Add a trade</button></div>` +
+      (note ? `<p class="jn-note" role="status">${esc(note)}</p>` : "");
+    if (!d) return bar + `<section class="card"><span class="skel" style="width:50%"></span></section>`;
+    if (d.error) return bar + `<section class="card err">${esc(d.error)} <button class="btn" type="button" data-jretry>Retry</button></section>`;
     const grouped = f.sort === "new" || f.sort === "old";
     if (!d.trades.length) return bar + activityHtml(d.activity) + `<div class="empty"><b>Your journal is empty.</b> Trades you mark taken on the Desk land here after you sell, and you can add past trades with “+ Add a trade”.</div>`;
     if (!rows.length) return bar + `<div class="empty"><b>No trades match.</b> Clear the search or pick “All”.</div>`;
@@ -115,12 +120,18 @@
       } catch (e) { if (my === token) data = {error: "Tracker not responding."}; }
       if (my === token) draw();
     }
-    box.addEventListener("input", (e) => { if (e.target.matches("[data-jq]")) { f = {...f, q: e.target.value}; draw(); } });
-    box.addEventListener("change", (e) => { if (e.target.matches("[data-js]")) { f = {...f, sort: e.target.value}; draw("[data-js]"); } });
+    box.addEventListener("input", (e) => { if (e.target.matches("[data-jq]")) { f = {...f, q: e.target.value}; note = ""; draw(); } });
+    box.addEventListener("change", (e) => { if (e.target.matches("[data-js]")) { f = {...f, sort: e.target.value}; note = ""; draw("[data-js]"); } });
     box.addEventListener("click", async (e) => {
       const k = e.target.closest("[data-jk]");
-      if (k) { f = {...f, kind: k.dataset.jk}; draw(`[data-jk="${k.dataset.jk}"]`); return; }
+      if (k) { f = {...f, kind: k.dataset.jk}; note = ""; draw(`[data-jk="${k.dataset.jk}"]`); return; }
       if (e.target.closest("[data-jretry]")) { load(); return; }
+      if (e.target.closest("[data-jcsv]") && data && !data.error) {
+        const rows = shownRows(data, f), day = new Intl.DateTimeFormat("en-CA", {timeZone: "America/New_York"}).format(new Date());
+        window.WsUtil.download(`journal-${day}.csv`, "\ufeff" + window.WsUtil.journalCsv(rows), "text/csv;charset=utf-8");
+        note = `Downloaded ${rows.length} trade${rows.length === 1 ? "" : "s"} as journal-${day}.csv.`;
+        draw("[data-jcsv]"); return;
+      }
       const rm = e.target.closest("[data-rm]");
       if (rm) { confirming = rm.dataset.rm; note = ""; draw("[data-rm-no]"); return; }
       if (e.target.closest("[data-rm-no]")) { const id = confirming; confirming = null; draw(`[data-rm="${CSS.escape(id)}"]`); return; }

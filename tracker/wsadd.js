@@ -104,11 +104,7 @@
     dlg.querySelector("[data-template]").addEventListener("click", async () => {
       try {
         const t = await (await fetch("/api/trade-template", {cache: "no-store"})).json();
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(new Blob([t.csv], {type: "text/csv"}));
-        a.download = "trades-template.csv";
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        window.WsUtil.download("trades-template.csv", t.csv, "text/csv");
       } catch (e) { report.innerHTML = `<p class="down">Template unavailable: tracker not responding.</p>`; }
     });
     dlg.querySelector("[data-file]").addEventListener("change", async (e) => {
