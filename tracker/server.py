@@ -1029,10 +1029,8 @@ def hub_producers() -> dict:
     }
 
 
-def hub_loop(stop) -> None:
-    ticker = hub.Ticker(HUB, hub_producers(), time.monotonic, log)
-    while not stop.wait(1.0):
-        ticker.step()
+def start_hub(stop) -> None:
+    hub.start_tickers(HUB, hub_producers(), time.monotonic, stop, log)
 
 
 def desk_alerts_loop(stop, every_s: int = 60) -> None:
@@ -1143,7 +1141,7 @@ def serve(port: int, open_browser: bool = True, live=None) -> int:
     stop_flow = COLLECTOR.start(playscan.on_poll)   # option flow + plays, once a minute during market hours
     threading.Thread(target=keylevels.run_retries, args=(stop_flow,), daemon=True, name="levels-retry").start()
     threading.Thread(target=desk_alerts_loop, args=(stop_flow,), daemon=True, name="desk-alerts").start()
-    threading.Thread(target=hub_loop, args=(stop_flow,), daemon=True, name="live-hub").start()
+    start_hub(stop_flow)
     from tracker import awake      # no idle sleep 9:00-4:15 on trading days ("keep_awake": false turns it off)
     threading.Thread(target=awake.run, args=(stop_flow, lambda: rules().get("keep_awake", True) is not False),
                      daemon=True, name="keep-awake").start()

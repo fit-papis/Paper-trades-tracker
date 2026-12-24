@@ -9,6 +9,10 @@
   (last 500 events) or a fresh copy. A ping every 15 s keeps the line honest.
 - If the connection drops, the header says "reconnecting…" (a ⟳ on phones). It retries at 2, 5, 15, 30, then
   every 60 s, and after two failures the old timers take over until it is back. Hidden tabs close the connection.
+- Each feed runs on its own thread, so a slow one (today's summary, market context) never holds up live prices;
+  the 60-second feeds are sent every time, so "checked h:mm" keeps moving on a quiet market.
+- Tests: the Plays page test no longer reads the real price cache (it could fetch and save today's bars on the
+  first run of a day).
 - Options flow, Plays and the old screens still check on their timers.
 
 ### Layout checks

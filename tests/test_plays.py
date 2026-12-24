@@ -292,7 +292,8 @@ class ScanTests(unittest.TestCase):
     def test_page_and_detail(self):
         plays.save([intc(SCREENSHOT)], self.path)
         pid = plays.load(self.path)[0]["id"]
-        with mock.patch.object(playspage, "levels", return_value={}):
+        with mock.patch.object(playspage, "levels", return_value={}), \
+                mock.patch.object(playspage, "lean_now", return_value=None):   # would read real bars from trader/cache
             out = playspage.page(at(15, 13), "peak", pid, self.path)
         self.assertEqual(out["today"][0]["peak_pct"], 101.0)
         d = out["detail"]

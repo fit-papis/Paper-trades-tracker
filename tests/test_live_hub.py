@@ -97,6 +97,34 @@ class TickerTests(unittest.TestCase):
         self.assertEqual(h.snapshot(["live"])[0]["data"], {"ok": True})
 
 
+class ThreadPerFeedTests(unittest.TestCase):
+    def test_a_stuck_feed_does_not_hold_up_live_prices(self):
+        h, stop, gate = hub.Hub(), threading.Event(), threading.Event()
+        h.subscribe(("live", "today"))
+        prod = {"today": (60, lambda: gate.wait(10) or {"t": 1}), "live": (5, lambda: {"ok": True})}
+        hub.start_tickers(h, prod, lambda: 0.0, stop, tick_s=0.01)
+        try:
+            for _ in range(200):
+                if h.snapshot(["live"]):
+                    break
+                threading.Event().wait(0.01)
+            self.assertEqual(h.snapshot(["live"])[0]["data"], {"ok": True})
+            self.assertEqual(h.snapshot(["today"]), [])   # still stuck
+        finally:
+            gate.set()
+            stop.set()
+
+    def test_slow_feeds_are_sent_even_when_unchanged(self):
+        h, now = hub.Hub(), [0.0]
+        sub = h.subscribe(("ctx", "live"))
+        t = hub.Ticker(h, {"ctx": (60, lambda: {"same": 1}), "live": (5, lambda: {"same": 1})}, lambda: now[0])
+        t.step()
+        now[0] = 61
+        t.step()
+        events, _ = sub.take(0)
+        self.assertEqual([e["topic"] for e in events], ["ctx", "live", "ctx"])   # live unchanged: not re-sent
+
+
 class StreamRouteTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

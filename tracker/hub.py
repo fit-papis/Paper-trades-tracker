@@ -78,13 +78,14 @@ class Hub:
         self.lock = threading.Lock()
 
     # ---- producers
-    def publish(self, topic: str, op: str, data: object) -> Optional[dict]:
-        """Record and fan out one event; returns it, or None when the payload is unchanged (nothing sent)."""
+    def publish(self, topic: str, op: str, data: object, always: bool = False) -> Optional[dict]:
+        """Record and fan out one event; returns it, or None when the payload is unchanged (nothing sent) unless
+        always is set (feeds whose page shows "checked at", so a quiet market still reads as checked)."""
         if topic not in TOPICS or op not in OPS:
             raise ValueError("unknown topic or op")
         with self.lock:
             prev = self.last.get(topic)
-            if prev is not None and prev["data"] == data:
+            if prev is not None and prev["data"] == data and not always:
                 return None
             self.rev += 1
             event = {"id": "%s-%d" % (self.boot, self.rev), "rev": self.rev, "topic": topic, "op": op, "data": data}
@@ -127,6 +128,9 @@ class Hub:
         return self.snapshot(topics)
 
 
+ALWAYS_EVERY_S = 30   # feeds this slow are sent each time they run, changed or not
+
+
 class Ticker:
     """Calls each topic's producer at its own interval, only while a page is following; publishes changes."""
 
@@ -148,7 +152,7 @@ class Ticker:
             self.due[topic] = now + every
             ran.append(topic)
             try:
-                self.hub.publish(topic, "upsert", fn())
+                self.hub.publish(topic, "upsert", fn(), always=every >= ALWAYS_EVERY_S)
             except Exception:   # one bad feed must not stop the others; the page keeps its last data
                 if self.log:
                     self.log.exception("hub producer %s failed", topic)
@@ -157,3 +161,16 @@ class Ticker:
     def run(self, tick_s: float = 1.0) -> None:
         while not self.stop.wait(tick_s):
             self.step()
+
+
+def start_tickers(hub: Hub, producers: Dict[str, Tuple[float, Callable[[], object]]], clock: Callable[[], float],
+                  stop: threading.Event, log=None, tick_s: float = 1.0) -> List[threading.Thread]:
+    """One thread per feed, so a slow one (a subprocess, a Yahoo call) never holds up live prices."""
+    threads = []
+    for topic, prod in producers.items():
+        t = Ticker(hub, {topic: prod}, clock, log)
+        t.stop = stop
+        th = threading.Thread(target=t.run, args=(tick_s,), daemon=True, name="hub-" + topic)
+        th.start()
+        threads.append(th)
+    return threads
