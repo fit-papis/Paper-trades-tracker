@@ -16,8 +16,37 @@
   }
   const dayName = (iso) => new Date(iso + "T12:00:00Z").toLocaleDateString("en-US", {timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric"});
   const tone = (v) => v > 0 ? "up" : v < 0 ? "down" : "";
+  const SORTS = [["new", "Newest first"], ["old", "Oldest first"], ["win", "Biggest win"], ["loss", "Biggest loss"],
+    ["open", "Open first"], ["az", "Ticker A–Z"], ["za", "Ticker Z–A"]];
+  const pnlOf = (t) => t.pnl == null ? null : Number(t.pnl);
+  const SORTERS = {
+    old: (a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")),
+    win: (a, b) => (pnlOf(b) ?? -Infinity) - (pnlOf(a) ?? -Infinity),
+    loss: (a, b) => (pnlOf(a) ?? Infinity) - (pnlOf(b) ?? Infinity),
+    open: (a, b) => (a.status === "open" ? 0 : 1) - (b.status === "open" ? 0 : 1),
+    az: (a, b) => String(a.symbol).localeCompare(String(b.symbol)),
+    za: (a, b) => String(b.symbol).localeCompare(String(a.symbol))};
+  const pctTxt = (v) => v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1) + "%";
 
-  function rowHtml(t, confirming) {
+  function activityHtml(a) {
+    if (!a) return "";
+    const start = new Date(a.start + "T12:00:00Z"), cells = [];
+    let active = 0;
+    for (let w = 0; w < a.weeks; w++) {
+      for (let d = 0; d < 7; d++) {
+        const day = new Date(start.getTime() + (w * 7 + d) * 864e5).toISOString().slice(0, 10);
+        if (day > a.end) { cells.push(`<i class="jn-cell none" style="grid-row:${d + 1};grid-column:${w + 1}"></i>`); continue; }
+        const x = a.days[day], n = x ? x.opened + x.closed : 0;
+        if (n) active++;
+        cells.push(`<i class="jn-cell l${Math.min(3, n)}" style="grid-row:${d + 1};grid-column:${w + 1}" title="${esc(dayName(day))}: ${x ? `${x.opened} opened, ${x.closed} closed` : "nothing"}"></i>`);
+      }
+    }
+    return `<section class="card"><div class="chead"><h2>Activity</h2><span class="spacer"></span><span class="meta">last 12 weeks · ${active} active day${active === 1 ? "" : "s"}</span></div>` +
+      `<div class="jn-grid" role="img" aria-label="Days you opened or closed a trade in the last 12 weeks: ${active} days">${cells.join("")}</div>` +
+      `<p class="meta">Each square is a day (Monday at the top); darker means more trades opened or closed.</p></section>`;
+  }
+
+  function rowHtml(t, confirming, grouped) {
     const name = t.kind === "option" ? esc(t.label) : `${esc(t.symbol)} <span class="small">stock</span>`;
     const what = t.drawer ? `<button class="jn-link" type="button" data-trade="${esc(t.drawer)}" title="Open in detail">${name}</button>` : name;
     const open = t.drawer ? ` data-rowtrade="${esc(t.drawer)}"` : "";
@@ -26,37 +55,41 @@
       : `<button class="btn ghost" type="button" data-rm="${esc(t.id)}" aria-label="Remove ${esc(t.label)} on ${esc(t.date)}">Remove</button>`;
     return `<tr class="${t.drawer ? "jn-open" : ""}"${open}><td>${esc(t.time || "–")}</td><td>${what}${t.status === "open" ? ` <span class="pill">open</span>` : ""}</td>` +
       `<td class="num">${t.qty == null ? "–" : esc(t.qty)}</td><td class="num">${t.entry == null ? "–" : px(t.entry)}</td>` +
-      `<td class="num">${t.exit == null ? "–" : px(t.exit)}</td><td class="num ${tone(t.pnl)}">${t.pnl == null ? "–" : money(t.pnl)}</td>` +
-      `<td class="small">${esc(SOURCE[t.source] || t.source)}${t.grade ? " · grade " + esc(t.grade) : ""}${t.why ? `<br>${esc(t.why)}` : ""}</td><td class="jn-act">${rm}</td></tr>`;
+      `<td class="num">${t.exit == null ? "–" : px(t.exit)}</td><td class="num ${tone(t.pnl)}">${t.pnl == null ? "–" : money(t.pnl)}${t.since_taken_pct != null ? `<br><span class="meta jn-mv" title="Exit against your entry${t.since_signal_pct != null ? ", and against the play's alert price" : ""}">${pctTxt(t.since_taken_pct)}</span>${t.since_signal_pct != null ? `<br><span class="meta jn-mv">alert ${pctTxt(t.since_signal_pct)}</span>` : ""}` : ""}</td>` +
+      `<td class="small">${esc(SOURCE[t.source] || t.source)}${grouped ? "" : " · " + esc(t.date)}${t.grade ? " · grade " + esc(t.grade) : ""}${t.why ? `<br>${esc(t.why)}` : ""}</td><td class="jn-act">${rm}</td></tr>`;
   }
 
   function render(box, d, f, confirming, note) {
     const bar = `<div class="rf"><label class="jn-q"><span class="sr">Search</span><input type="search" data-jq placeholder="Search ticker or note" value="${esc(f.q)}" autocomplete="off"></label>` +
       `<div class="seg" role="group" aria-label="Kind">${KINDS.map(([v, t]) => `<button type="button" data-jk="${v}" aria-pressed="${f.kind === v}">${t}</button>`).join("")}</div>` +
+      `<label class="jn-sort"><span class="small">Sort</span><select data-js>${SORTS.map(([v, t]) => `<option value="${v}" ${f.sort === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>` +
       `<span class="spacer"></span><button class="btn rf-add" type="button" data-addtrade>+ Add a trade</button></div>` +
       (note ? `<p class="jn-note" role="status">${esc(note)}</p>` : "");
     if (!d) return bar + `<section class="card"><span class="skel" style="width:50%"></span></section>`;
     if (d.error) return bar + `<section class="card err">${esc(d.error)} <button class="btn" type="button" data-jretry>Retry</button></section>`;
     const q = f.q.trim().toLowerCase();
-    const rows = d.trades.filter((t) => (f.kind === "all" || t.kind === f.kind) &&
+    const picked = d.trades.filter((t) => (f.kind === "all" || t.kind === f.kind) &&
       (!q || [t.symbol, t.label, t.why].some((v) => String(v || "").toLowerCase().includes(q))));
-    if (!d.trades.length) return bar + `<div class="empty"><b>Your journal is empty.</b> Trades you mark taken on the Desk land here after you sell, and you can add past trades with “+ Add a trade”.</div>`;
+    const rows = SORTERS[f.sort] ? [...picked].sort(SORTERS[f.sort]) : picked;
+    const grouped = f.sort === "new" || f.sort === "old";
+    if (!d.trades.length) return bar + activityHtml(d.activity) + `<div class="empty"><b>Your journal is empty.</b> Trades you mark taken on the Desk land here after you sell, and you can add past trades with “+ Add a trade”.</div>`;
     if (!rows.length) return bar + `<div class="empty"><b>No trades match.</b> Clear the search or pick “All”.</div>`;
     const days = [];
-    rows.forEach((t) => { const last = days[days.length - 1]; if (last && last.date === t.date) last.rows.push(t); else days.push({date: t.date, rows: [t]}); });
+    if (grouped) rows.forEach((t) => { const last = days[days.length - 1]; if (last && last.date === t.date) last.rows.push(t); else days.push({date: t.date, rows: [t]}); });
+    else days.push({date: null, rows});
     const more = d.total > d.shown ? `<p class="meta">Showing the newest ${d.shown} of ${d.total}.</p>` : "";
-    return bar + `<p class="meta">${rows.length} trade${rows.length > 1 ? "s" : ""} · P&amp;L in dollars (x100 a contract) · times ET · option rows open in detail</p>` +
+    return bar + activityHtml(d.activity) + `<p class="meta">${rows.length} trade${rows.length > 1 ? "s" : ""} · P&amp;L in dollars (x100 a contract) · times ET · option rows open in detail</p>` +
       days.map((g) => {
         const vals = g.rows.map((t) => t.pnl).filter((v) => v != null), sum = vals.reduce((a, b) => a + b, 0);
-        return `<section class="card jn-day"><div class="chead"><h2>${esc(dayName(g.date))}</h2><span class="spacer"></span>` +
+        return `<section class="card jn-day"><div class="chead"><h2>${g.date ? esc(dayName(g.date)) : esc((SORTS.find((x) => x[0] === f.sort) || [, ""])[1])}</h2><span class="spacer"></span>` +
           `<b class="${tone(sum)}">${vals.length ? money(sum) : "–"}</b></div><div class="scroller"><table class="tbl"><thead><tr><th>Time</th><th>Trade</th>` +
           `<th class="num">Qty</th><th class="num">In</th><th class="num">Out</th><th class="num">P&amp;L</th><th>From</th><th><span class="sr">Actions</span></th></tr></thead>` +
-          `<tbody>${g.rows.map((t) => rowHtml(t, confirming)).join("")}</tbody></table></div></section>`;
+          `<tbody>${g.rows.map((t) => rowHtml(t, confirming, grouped)).join("")}</tbody></table></div></section>`;
       }).join("") + more;
   }
 
   function mount(box, onOpen) {
-    let f = {q: "", kind: "all"}, data = null, confirming = null, note = "", token = 0;
+    let f = {q: "", kind: "all", sort: "new"}, data = null, confirming = null, note = "", token = 0;
     const draw = (focusSel) => {
       const had = document.activeElement && document.activeElement.matches("[data-jq]") ? document.activeElement.selectionStart : null;
       box.innerHTML = render(box, data, f, confirming, note);
@@ -74,6 +107,7 @@
       if (my === token) draw();
     }
     box.addEventListener("input", (e) => { if (e.target.matches("[data-jq]")) { f = {...f, q: e.target.value}; draw(); } });
+    box.addEventListener("change", (e) => { if (e.target.matches("[data-js]")) { f = {...f, sort: e.target.value}; draw("[data-js]"); } });
     box.addEventListener("click", async (e) => {
       const k = e.target.closest("[data-jk]");
       if (k) { f = {...f, kind: k.dataset.jk}; draw(`[data-jk="${k.dataset.jk}"]`); return; }
@@ -99,6 +133,12 @@
   }
 
   const STYLES = `
+.jn-mv{white-space:nowrap}
+.jn-sort{display:flex;align-items:center;gap:6px}.jn-sort select{font:inherit;font-size:13px;padding:5px 8px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.jn-grid{display:grid;grid-template-rows:repeat(7,12px);grid-auto-flow:column;grid-auto-columns:12px;gap:3px;margin:4px 0 8px}
+.jn-cell{width:12px;height:12px;border-radius:3px;background:var(--line)}.jn-cell.none{visibility:hidden}
+.jn-cell.l1{background:color-mix(in srgb,var(--buy) 40%,var(--line))}.jn-cell.l2{background:color-mix(in srgb,var(--buy) 70%,var(--line))}.jn-cell.l3{background:var(--buy)}
+@media (forced-colors:active){.jn-cell{border:1px solid CanvasText}.jn-cell.l1,.jn-cell.l2,.jn-cell.l3{background:Highlight}}
 .jn-q input{min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;width:min(260px,60vw)}
 .jn-day .chead b{font-size:15px}.jn-day .tbl{table-layout:fixed;min-width:720px}
 .jn-day th:nth-child(1){width:64px}.jn-day th:nth-child(3){width:52px}.jn-day th:nth-child(4),.jn-day th:nth-child(5),.jn-day th:nth-child(6){width:84px}

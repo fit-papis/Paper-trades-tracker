@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Journal: since taken vs since the alert, activity grid, sorting
+- An option you buy from a play ("I bought it") keeps that play and its alert price. In the Journal, each
+  trade's P&L shows the move from your own entry, and for those trades also from the play's alert price
+  ("+25.0% / alert +50.0%"), so you can see what the time to act cost. Earlier trades have only the first.
+- Activity: a 12-week grid of the days you opened or closed a trade.
+- Sort: Newest first, Oldest first, Biggest win, Biggest loss, Open first, Ticker A–Z, Ticker Z–A (sorts
+  other than by date list every trade in one table with its date).
+
 ### Options flow: basis labels, coverage sentence, names table
 - Every flow total now says what it counts and over what time, right beside it, from one function
   (flownames.basis): the tiles ("Last 15 min (1:50 PM–2:05 PM ET) · all reads"), the running chart

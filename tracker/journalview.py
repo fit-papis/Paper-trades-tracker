@@ -4,10 +4,11 @@ tracker recorded itself can't be removed here.
 """
 from __future__ import annotations
 
+import datetime as dt
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Optional
 
-from tracker import journal, tradeadd, tradestats
+from tracker import clock, journal, tradeadd, tradestats
 from tracker.skills import read_json, write_json
 
 HAND_ADDED = ("manual", "csv")
@@ -28,10 +29,43 @@ def _row(t: dict, drawer: dict) -> dict:
             "side": t.get("side"), "qty": t.get("qty_start") or t.get("qty"), "entry": t.get("entry"), "exit": exit_,
             "pnl": pnl, "grade": t.get("grade"), "why": t.get("why") or t.get("note") or "",
             "source": t.get("source") or ("tracker" if tid.startswith("held-") else "other"),
-            "status": "closed", "removable": t.get("source") in HAND_ADDED, "drawer": drawer.get(pid)}
+            "status": "closed", "removable": t.get("source") in HAND_ADDED, "drawer": drawer.get(pid),
+            **since(t.get("entry"), exit_, t.get("signal_entry"))}
 
 
-def page(path: Path, cfg: dict, gather: Callable = tradestats.gather) -> dict:
+def _pct(a, b) -> Optional[float]:
+    try:
+        return round((float(b) / float(a) - 1) * 100, 1) if a and b is not None else None
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+
+
+def since(entry, exit_, signal_entry) -> dict:
+    """% from your own entry ("since I took it") and, for a trade bought from a play, from the alert price."""
+    return {"since_taken_pct": _pct(entry, exit_), "since_signal_pct": _pct(signal_entry, exit_),
+            "signal_entry": signal_entry}
+
+
+ACTIVITY_WEEKS = 12
+
+
+def activity(trades: list[dict], opened: list[dict], today: dt.date) -> dict:
+    """The last 12 weeks, Monday-started: per day how many positions you opened and closed."""
+    start = today - dt.timedelta(days=today.weekday() + 7 * (ACTIVITY_WEEKS - 1))
+    days: dict = {}
+
+    def bump(day: Optional[str], key: str) -> None:
+        if day and start.isoformat() <= day <= today.isoformat():
+            days[day] = {**days.get(day, {"opened": 0, "closed": 0}), key: days.get(day, {}).get(key, 0) + 1}
+    for t in trades:
+        bump(str(t.get("opened") or t.get("date") or "")[:10], "opened")
+        bump(str((t.get("sells") or [{}])[-1].get("at") or t.get("date") or "")[:10], "closed")
+    for r in opened:
+        bump(str(r.get("date") or "")[:10], "opened")
+    return {"start": start.isoformat(), "end": today.isoformat(), "weeks": ACTIVITY_WEEKS, "days": days}
+
+
+def page(path: Path, cfg: dict, gather: Callable = tradestats.gather, today: Optional[dt.date] = None) -> dict:
     trades = (read_json(path) or {}).get("trades", [])
     options = gather(cfg)
     drawer = {r["id"]: r["id"] for r in options}          # the ids the trade drawer opens
@@ -42,7 +76,8 @@ def page(path: Path, cfg: dict, gather: Callable = tradestats.gather) -> dict:
               "pnl": r["pnl"], "grade": r["grade"], "why": r["why"], "source": "tracker", "status": "open",
               "removable": False, "drawer": r["id"]} for r in opened]
     rows.sort(key=lambda r: (str(r["date"]), str(r["time"] or "")), reverse=True)
-    return {"trades": rows[:MAX_ROWS], "total": len(rows), "shown": min(len(rows), MAX_ROWS)}
+    return {"trades": rows[:MAX_ROWS], "total": len(rows), "shown": min(len(rows), MAX_ROWS),
+            "activity": activity([t for t in trades if t.get("date")], opened, (today or clock.now_ny().date()))}
 
 
 def remove(trade_id: str, path: Path) -> dict:

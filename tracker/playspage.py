@@ -168,7 +168,7 @@ def detail(p: dict, o: dict, cfg: dict, now: dt.datetime, finished: list[dict]) 
     if cap and p.get("risk") == "half":   # VIX spike or chop day: half the usual loss cap
         cap = cap / 2
     live = plays.alive(p, now.date())
-    return {"id": p["id"], "label": plays.label(p), "symbol": p["symbol"], "kind": p["kind"], "strike": p["strike"],
+    return {"id": p["id"], "entry": p["entry"], "alert_iso": p["alert_at"][:16], "label": plays.label(p), "symbol": p["symbol"], "kind": p["kind"], "strike": p["strike"],
             "expiry": p["expiry"], "contract": p["contract"], "date": p["date"], "alert_at": p["alert_at"][11:16],
             "status": "final" if playbadges.quote_state(p, o, now) == "final" else "open" if live else p.get("status"), "source": p.get("source"), "alerts": p.get("alerts") or [],
             "prime": bool(p.get("prime")), "style": plays.style(p["expiry"], dt.date.fromisoformat(p["date"])),

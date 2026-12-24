@@ -79,7 +79,19 @@ def new_position(p: dict, now: dt.datetime) -> dict:
             "strike": _num(p.get("strike"), "strike"), "label": str(p.get("label") or contract)[:40],
             "entry": _num(p.get("price"), "price"), "qty_start": qty, "qty_left": qty,
             "stock_at_entry": _num(p["stock_at"], "stock price") if p.get("stock_at") not in (None, "") else None,
-            "opened": now.isoformat(timespec="minutes"), "high": None, "sells": [], "why": _why(p.get("why"))}
+            "opened": now.isoformat(timespec="minutes"), "high": None, "sells": [], "why": _why(p.get("why")),
+            **_signal(p)}
+
+
+PLAY_ID_RE = re.compile(r"^[0-9a-f]{6,16}$")
+
+
+def _signal(p: dict) -> dict:
+    """The play this came from and its alert price, so results can show "since the signal" beside "since I took it"."""
+    pid, price = p.get("play_id"), p.get("signal_entry")
+    if not isinstance(pid, str) or not PLAY_ID_RE.fullmatch(pid) or price in (None, ""):
+        return {}
+    return {"play_id": pid, "signal_entry": _num(price, "signal price"), "signal_at": str(p.get("signal_at") or "")[:16]}
 
 
 def add(p: dict, now: dt.datetime, path=FILE) -> dict:
@@ -254,6 +266,7 @@ def as_trade(rec: dict, stop_pct: float = DEFAULT_STOP_PCT, outcome: Optional[di
             "setup": None, "kind": "option", "side": rec["kind"], "contract": rec["contract"],
             "label": rec.get("label"), "expiry": rec.get("expiry"), "qty_start": rec.get("qty_start"),
             "sells": rec.get("sells") or [], "opened": rec.get("opened"), "context": rec.get("context"),
+            **{k: rec[k] for k in ("play_id", "signal_entry", "signal_at") if rec.get(k) is not None},
             **({"outcome": outcome} if outcome else {})}
 
 

@@ -488,7 +488,8 @@ table.pl-t{width:100%;border-collapse:collapse;font-size:13px}
         const d = state.data.detail;
         try {
           await post("/api/held-option", {op: "add", symbol: d.symbol, contract: d.contract, kind: d.kind, expiry: d.expiry, strike: d.strike,
-            qty: root.querySelector("#plQty").value, price: root.querySelector("#plPx").value, label: d.label, why: "Play " + d.label + " alert " + d.alert_at});
+            qty: root.querySelector("#plQty").value, price: root.querySelector("#plPx").value, label: d.label, why: "Play " + d.label + " alert " + d.alert_at,
+            play_id: d.id, signal_entry: d.entry, signal_at: d.alert_iso});
           state.buying = false; state.err = ""; alert("Added to your held options. Its card is on the Live Desk.");
         } catch (e) { state.err = e.message; }
         draw();
