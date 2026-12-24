@@ -29,8 +29,10 @@
   (−15% unless your rules say otherwise) within your max loss per trade, with the cost and the loss at the stop for
   that count and which limit capped it. When even 1 contract breaks a rule it says which one, in red.
 - What you type stays put while prices update. The math is `WsUtil.sizeFor` (whole cents); the stop % now comes
-  with the card's limits from `/api/desk-options`. The card's own count can differ by one contract when the stop
-  rounds to the option's tick. Information only: it places nothing.
+  with the card's limits from `/api/desk-options`. It uses the exact stop % (price × 15%); the card's own count
+  rounds the stop price to the option's tick, so the two can differ: by one contract at a few prices over $1
+  (e.g. $1.25: card 7, calculator 8) and by more on cheap options (e.g. $0.10: card 75, calculator 100).
+  Information only: it places nothing.
 
 ### Last prices after the close
 - Outside market hours the Desk's Signals rows and Watchlist show the last session's close and that day's change

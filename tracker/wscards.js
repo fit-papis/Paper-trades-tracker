@@ -267,7 +267,10 @@
             went_right: fd.get("went_right") || "", would_change: fd.get("would_change") || ""}).then(refresh));
         // the review shows once the contracts sold would close the trade
         const box = d.querySelector("[data-review]"), qty = d.querySelector('[name="qty"]');
-        const sync = () => { box.hidden = left > 0 && Number(qty.value) < left; };
+        const sync = () => {   // hidden answers aren't sent with a partial sell
+          box.hidden = left > 0 && Number(qty.value) < left;
+          box.querySelectorAll("input").forEach((i) => { i.disabled = box.hidden; });
+        };
         qty.addEventListener("input", sync); sync();
       }
     });
