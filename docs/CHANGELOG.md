@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Last prices after the close
+- Outside market hours the Desk's Signals rows and Watchlist show the last session's close and that day's change
+  ("$680.56 close · −0.4%") in quiet grey instead of "–". It is labelled as the close (hover for the day) and never
+  drawn like a live price; once the market opens, live prices come back. Before the open it is yesterday's close.
+- From the daily bars the app already caches (`/api/last-close`, kept 10 minutes); the page asks only when the board
+  changes or every 10 minutes, not on the 5-second loop.
+
 ### Click-through fixes (every button tested)
 - The top bar now stays put when you scroll long pages (Results, Journal, the old Live Desk); before, it scrolled
   away with the search, bell and theme buttons, leaving a gap above the sidebar.

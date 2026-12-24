@@ -228,6 +228,55 @@ def sectors_page() -> dict:
     return out
 
 
+# ---------------------------------------------------------------- last close (outside market hours)
+LAST_CLOSE_TTL_S = 600
+
+
+def _session_state(now) -> str:
+    """"open" during the regular session, "done" after today's close, "before" otherwise (pre-open, weekend,
+    holiday): which daily row is the last finished session."""
+    bounds = events.session_bounds(now.date().isoformat())
+    if not bounds:
+        return "before"
+    m = now.hour * 60 + now.minute
+    return "open" if bounds[0] <= m < bounds[1] else "done" if m >= bounds[1] else "before"
+
+
+def last_session(rows: list, today: str, state: str) -> Optional[dict]:
+    """The last finished session's close and its % change from the session before, from daily bars. Today's row
+    counts only once today's session is over (state "done"). None when there isn't a finished session."""
+    done = [r for r in rows if r.get("close") and (r["date"] < today or (state == "done" and r["date"] == today))]
+    if not done:
+        return None
+    last = done[-1]
+    prev = done[-2]["close"] if len(done) > 1 else None
+    return {"close": round(last["close"], 2), "date": last["date"],
+            "change_pct": round((last["close"] / prev - 1) * 100, 2) if prev else None}
+
+
+def last_close_page(q: dict) -> tuple[int, dict]:
+    """For each ticker, the last session's close and that day's change: what the Desk shows instead of a live
+    price outside market hours. Daily bars (cached on disk) and kept here 10 minutes, so it is cheap to ask."""
+    syms = _symbols(q.get("symbols"))
+    if not syms:
+        return 400, {"error": "no tickers"}
+    now = clock.now_ny()
+    today, state = now.date().isoformat(), _session_state(now)
+    out = {}
+    for s in syms:
+        key = "~close:%s:%s:%s" % (s, today, state)
+        hit = _cached(_context, key, LAST_CLOSE_TTL_S)
+        if hit is None:
+            try:
+                hit = {"v": last_session(bars.live_daily(s), today, state)}
+                _put(_context, key, hit)
+            except bars.BarsError as e:   # not kept, so the next ask tries again
+                log.info("last close: %s: %s", s, e)
+                hit = {"v": None}
+        out[s] = hit["v"]
+    return 200, {"market_open": state == "open", "closes": out}
+
+
 # ---------------------------------------------------------------- held options
 def sell_price(c: dict) -> Optional[float]:
     """What selling now would get (fill-realistic): the bid. With no quotes at all (Yahoo sends 0 x 0 outside

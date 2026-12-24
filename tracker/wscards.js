@@ -108,10 +108,15 @@
   }
   // Outside market hours a "range building" row says why nothing is happening instead.
   const SHUT = {closed: "market closed", weekend: "weekend", "pre-open": "before the open"};
-  function watchRow(a, shut) {
+  // The last session's close, labelled as such and drawn quiet (never like a live price): "$680.56 close · −0.4%".
+  const closeTitle = (c) => `Last session's close (${c.date}), not a live price`;
+  function closeHtml(c) {
+    return `<span class="sc-close" title="${esc(closeTitle(c))}">$${px(c.close)} close${c.change_pct == null ? "" : " · " + signed(c.change_pct) + "%"}</span>`;
+  }
+  function watchRow(a, shut, close) {
     const st = shown(a);
     const note = shut && a.level == null && a.put_level == null ? shut : `${st} · ${watchNote(a, st)}`;
-    return `<li class="sc-watch"><b>${esc(a.symbol)}</b><span class="small">${esc(note)}</span><span class="num">${px(a.price)}</span></li>`;
+    return `<li class="sc-watch"><b>${esc(a.symbol)}</b><span class="small">${esc(note)}</span>${close ? closeHtml(close) : `<span class="num">${px(a.price)}</span>`}</li>`;
   }
   /** Whether a new trade may be marked now: inside the entry window and not locked. */
   function entryGate(today) {
@@ -120,7 +125,7 @@
     if (t.window !== "open") return {ok: false, why: t.window ? "Outside your entry window" : "Entry window unknown"};
     return {ok: true};
   }
-  function renderSignals(box, meta, live, today, redraw) {
+  function renderSignals(box, meta, live, today, redraw, closes) {
     const gate = entryGate(today);
     const agents = (live && live.agents) || [];
     if (live && live.error && !agents.length) { box.innerHTML = `<div class="err">${esc(live.error)}</div>`; return; }
@@ -130,7 +135,7 @@
     const shut = SHUT[(today && today.window) || ""];
     const idle = shut ? `<p class="small">${shut === "before the open" ? "Before the open: signals start once the opening range is set." : "The market is closed: signals start again after the next opening range."}</p>` : `<p class="small">No stock is at a trigger right now.</p>`;
     box.innerHTML = (hot.length ? hot.map((a) => signalCard(a, gate, redraw)).join("") : idle) +
-      (rest.length ? `<ul class="sc-list">${rest.map((a) => watchRow(a, shut)).join("")}</ul>` : "");
+      (rest.length ? `<ul class="sc-list">${rest.map((a) => watchRow(a, shut, closes && closes[a.symbol])).join("")}</ul>` : "");
   }
 
   // ---------------------------------------------------------------- held cards
@@ -158,7 +163,8 @@
   }
 
   // ---------------------------------------------------------------- watchlist rail
-  function renderWatchlist(ul, meta, live, onPick) {
+  function renderWatchlist(ul, meta, live, onPick, closes) {
+    if (closes) return closedWatchlist(ul, meta, live, onPick, closes);
     const rows = ((live && live.agents) || []).filter((a) => a.price != null);
     meta.textContent = rows.length ? String(rows.length) : "";
     const waiting = ((live && live.agents) || []).filter((a) => a.price == null).map((a) => a.symbol);
@@ -168,6 +174,21 @@
       return `<li><button type="button" class="wl-pick" data-pick="${esc(a.symbol)}">${esc(a.symbol)}</button><span>${px(a.price)}</span>` +
         `<span class="${chg == null ? "" : chg >= 0 ? "up" : "down"}">${chg == null ? "–" : signed(chg, 2) + "%"}</span></li>`;
     }).join("");
+    ul.onclick = (e) => { const b = e.target.closest("[data-pick]"); if (b) onPick(b.dataset.pick); };
+  }
+
+  /** Outside market hours: each ticker at the last session's close, labelled as the close. */
+  function closedWatchlist(ul, meta, live, onPick, closes) {
+    const syms = ((live && live.agents) || []).map((a) => a.symbol);
+    const rows = syms.filter((s) => closes[s]), missing = syms.filter((s) => !closes[s]);
+    meta.textContent = rows.length ? "last close" : "";
+    ul.innerHTML = rows.map((s) => {
+      const c = closes[s];
+      return `<li class="wl-shut"><button type="button" class="wl-pick" data-pick="${esc(s)}">${esc(s)}</button>` +
+        `<span class="sc-close" title="${esc(closeTitle(c))}">$${px(c.close)} close</span>` +
+        `<span class="sc-close">${c.change_pct == null ? "–" : signed(c.change_pct, 2) + "%"}</span></li>`;
+    }).join("") + (missing.length ? `<li class="small">${esc(missing.join(", "))}: no close to show yet.</li>` : "") +
+      (!syms.length ? `<li class="small">Nothing on the board yet.</li>` : "");
     ul.onclick = (e) => { const b = e.target.closest("[data-pick]"); if (b) onPick(b.dataset.pick); };
   }
 
@@ -213,6 +234,7 @@
 .sc-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}.sc-sym{font-size:16px}
 .sc-row,.hc-row{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--muted)}.sc-row b{color:var(--ink)}
 .sc-tags{display:flex;flex-wrap:wrap;gap:6px}.sc-act{display:flex;gap:8px;flex-wrap:wrap}
+.sc-close{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .sc-list{list-style:none;margin:6px 0 0;padding:0}.sc-watch{display:grid;grid-template-columns:70px 1fr auto;gap:10px;padding:8px 4px;border-top:1px solid var(--line);font-size:13px}
 .hc-pnl{font-size:16px}.hc-pace{font-size:13px;border-left:3px solid var(--mid);padding:2px 10px;color:var(--muted)}.hc-pace b{color:var(--ink)}
 .hc-pace.good{border-color:var(--buy)}.hc-pace.warn{border-color:var(--warn)}.hc-pace.bad{border-color:var(--sell)}

@@ -41,6 +41,7 @@ A short map for anyone adding a feature. Information only: nothing in this app p
 | Key levels v1 vs v2 scoring | `keylevels.build_v2`, `levelscore.py` |
 | Plays finder and outcome math | `playscan.py`, `playreads.py`, `plays.py` |
 | Journal and results | `journal.py`, `insights.py`, `results.js` |
+| Last close on the Desk outside market hours | `liveapi.last_close_page`, `/api/last-close`, `ws.js` loadCloses |
 
 ## Rules for new modules
 - Missing data is never 0: return `None` and show "unavailable". Attach a `freshness` stamp to market numbers.

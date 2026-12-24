@@ -12,7 +12,7 @@
     get(k, d) { try { const v = localStorage.getItem("tt-" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem("tt-" + k, JSON.stringify(v)); } catch (e) { /* private window: fine */ } },
   };
-  const state = {today: null, live: {agents: []}, held: [], lean: null, ctx: null};
+  const state = {today: null, live: {agents: []}, held: [], lean: null, ctx: null, closes: null};
   const getJSON = (url) => fetch(url, {cache: "no-store"}).then((r) => r.json());
   const visible = () => document.visibilityState === "visible";
 
@@ -95,19 +95,35 @@
   // ---------------------------------------------------------------- feeds
   const chart = OrbChart.mount($("orb"));
   if (window.KeyLevels) KeyLevels.mount($("levelsCard"));
+  // Outside market hours the live feed has no prices: show the last session's close instead (asked again only when
+  // the board changes, or every 10 minutes; never on the 5-second loop).
+  const CLOSES_MS = 600000;
+  let closesFor = "", closesAt = 0;
+  const shut = () => !!(state.today && state.today.window && !OPEN_STATES.includes(state.today.window));
+  async function loadCloses() {
+    const syms = (state.live.agents || []).map((a) => a.symbol).filter(Boolean).slice(0, 12).join(",");
+    if (!shut() || !syms || (syms === closesFor && Date.now() - closesAt < CLOSES_MS)) return;
+    closesFor = syms; closesAt = Date.now();
+    try {
+      const d = await getJSON("/api/last-close?symbols=" + encodeURIComponent(syms));
+      state.closes = d && d.closes ? d.closes : null;
+    } catch (e) { closesAt = 0; }   // try again on the next update
+    drawCards();
+  }
   function drawCards() {
-    WsCards.renderSignals($("signals"), $("sigMeta"), state.live, state.today, drawCards);
+    const closes = shut() ? state.closes : null;
+    WsCards.renderSignals($("signals"), $("sigMeta"), state.live, state.today, drawCards, closes);
     WsCards.renderWatchlist($("watchlist"), $("wlMeta"), state.live, (sym) => {
       chart.show(sym);
       $("orb").scrollIntoView({behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
-    });
+    }, closes);
     $("heldCard").hidden = !state.held.length;
     $("held").innerHTML = state.held.map(WsCards.heldCard).join("");
   }
   // Each feed has one "apply" step, used by both the live connection and the timers.
   const apply = {
-    today(d) { state.today = d; drawMarket(); drawRails(); drawCards(); },
-    live(d) { state.live = d; chart.setBoard((state.live.agents || []).map((a) => a.symbol)); drawCards(); },
+    today(d) { state.today = d; drawMarket(); drawRails(); drawCards(); loadCloses(); },
+    live(d) { state.live = d; chart.setBoard((state.live.agents || []).map((a) => a.symbol)); drawCards(); loadCloses(); },
     held(d) { if (d) state.held = d.held || []; drawCards(); },
     lean(d) { state.lean = d; chart.setLean(state.lean); drawRegime(); },
     ctx(d) { state.ctx = d; if (d) state.ctxAt = Date.now(); drawRegime(); },

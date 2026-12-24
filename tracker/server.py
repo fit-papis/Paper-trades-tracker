@@ -782,6 +782,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(*candles_page(q))
             if url.path == "/api/desk-options":
                 return self._json(*desk_options_page(q))
+            if url.path == "/api/last-close":
+                return self._json(*liveapi.last_close_page(q))
             if url.path == "/api/desk-context":
                 return self._json(*liveapi.context(q))
             if url.path == "/api/strikes":
