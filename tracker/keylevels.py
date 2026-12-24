@@ -210,7 +210,8 @@ def _saved_or_built(symbol: str, now: Optional[dt.datetime], refresh: bool, fetc
             reason = "Refresh failed at %s (%s); showing the %s card. Next try in %d min." % (
                 now.strftime("%H:%M"), str(out["error"])[:80], good["built"][11:16], RETRY_S // 60)
             return {**good, "freshness": {**fresh, "reason": reason}}
-        pre = premarket_read(good, day) if good else None
+        # a rebuild before the open is itself the morning read; only a later one carries the morning regime forward
+        pre = premarket_read(good, day) if good and now.strftime("%H:%M") >= "09:30" else None
         if pre and not out.get("error"):
             out = {**out, "premarket": pre}
         write_json(_path(day), {**saved, symbol: out})

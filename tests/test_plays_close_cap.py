@@ -66,6 +66,11 @@ class CloseCapTests(unittest.TestCase):
         self.assertEqual(o["gap_min"], 20)
         self.assertTrue(o["data_gap"])
 
+    def test_a_loser_with_a_hole_is_marked_too(self):
+        path = minutes(D, (10, 0), (10, 10), lambda k: 0.9) + minutes(D, (10, 50), (11, 0), lambda k: 0.8)
+        o = plays.outcome(play(D, path, alert=(10, 0)))
+        self.assertEqual((o["peak_pct"], o["gap_min"], o["data_gap"]), (0.0, 40, True))
+
     def test_playedge_leaves_gap_plays_out(self):
         good = play(D, minutes(D, (10, 0), (11, 0), lambda k: 1.0 + k * 0.01), alert=(10, 0))
         gappy = {**play(D, minutes(D, (10, 0), (10, 5), lambda k: 1.0) + minutes(D, (10, 40), (11, 0), lambda k: 2.0),

@@ -36,7 +36,7 @@ HOLDING_MIN_PCT = 25.0        # "holding" needs at least this gain at the peak..
 HOLDING_MAX_GIVEBACK = 0.35   # ...and no more than this share of the gain given back since
 FADING_GIVEBACK = 0.5
 MAX_POINTS = 2400             # about six sessions of one point a minute
-MAX_GAP_MIN = 10              # a play with a longer gap before its peak is marked and left out of hit rates
+MAX_GAP_MIN = 10              # a play with a longer gap in its price record is marked and left out of hit rates
 KEEP_DAYS = 45
 MAX_OPEN = 60                 # plays tracked at once; the collector reads one chain per symbol+expiry
 FOLLOW_MIN_PLAYS = 5          # fewer finished plays than this: no "past plays" line
@@ -198,7 +198,8 @@ def outcome(p: dict, stop_pct: float = DEFAULT_STOP_PCT, milestones: tuple = MIL
         stones.append({"pct": m, "price": round(target, 2), "reached": bool(hit),
                        "at": _hm(hit[0]) if hit else None, "after_min": round((hit[0] - start) / 60) if hit else None,
                        "before_stop": bool(hit) and (stop_t is None or hit[0] < stop_t)})
-    gap = max_gap_min([(start, entry)] + [tp for tp in path if tp[0] <= peak_t])
+    # over the whole record, not just up to the peak: a peak-based window would only ever drop late winners
+    gap = max_gap_min([(start, entry)] + path)
     gain, dip = peak_px - entry, entry - low_px
     giveback = (peak_px - now_px) / gain if gain > 0 else 0.0
     return {
@@ -225,8 +226,12 @@ def record_gaps(items: list[dict], now: dt.datetime) -> dict:
     when no play got a price. {"from", "to", "gaps": [["11:21", "11:57"], ...], "state"}."""
     day = now.date().isoformat()
     todays = [p for p in items if p.get("date") == day or (p.get("status") == "open" and p.get("expiry", "") >= day)]
+    def first_today(p: dict) -> Optional[float]:      # a play from an earlier day starts at its first price today
+        pts = [float(t) for t, _ in events.tradable_points(p.get("path") or [])
+               if dt.datetime.fromtimestamp(float(t), NY).date() == now.date()]
+        return min(pts) if pts else None
     starts = [float(p["alert_ts"]) for p in todays if p.get("date") == day] + [
-        dt.datetime.combine(now.date(), dt.time(9, 30), NY).timestamp() for p in todays if p.get("date") != day]
+        s for s in (first_today(p) for p in todays if p.get("date") != day) if s is not None]
     b = events.session_bounds(day)
     if not todays or not b or not starts:
         return {"state": "none", "gaps": []}
@@ -247,7 +252,7 @@ def record_gaps(items: list[dict], now: dt.datetime) -> dict:
 
 def max_gap_min(path: list) -> int:
     """The longest stretch with no price, in minutes, between points on the same day (nights and weekends don't
-    count). A long one before the peak means the peak or the stop may have been missed."""
+    count). A long one means a peak or a stop may have been missed."""
     worst = 0.0
     for (a, _), (b, _) in zip(path, path[1:]):
         if dt.datetime.fromtimestamp(a, NY).date() == dt.datetime.fromtimestamp(b, NY).date():

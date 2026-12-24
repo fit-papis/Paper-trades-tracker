@@ -11,6 +11,8 @@
 - Option flow: a ticker with no good read for 5 minutes while collecting sends one notice (on the live alerts list
   and as a notification), and one when it reads again. Quiet contracts don't count; failed reads do.
 - Plays page: "Price record missing 11:08–12:55, …" lists the minutes today when no open play got a price.
+- A pass that comes 5+ minutes after the last one inside the session (the app wasn't running, usually because
+  the Mac slept) sends one notice with the missed minutes.
 
 ### Peaks stop at the close
 - Play and held-option paths now count only prices stamped inside a regular session: 9:30 up to the close (1:00
@@ -19,8 +21,9 @@
   showed +331% at 4:18 PM now shows its real +247% at 3:52 PM. Stored files are not rewritten; the cut is applied
   whenever a path is scored, so history is corrected too.
 - The play sampler and the held-option recorder stop taking prices after the close.
-- A play or trade whose price record has a gap over 10 minutes before its peak (the app or the data stopped) is
-  marked and left out of hit rates, like an unpriced one; Results and the plays edge table say how many.
+- A play or trade whose price record has a gap over 10 minutes anywhere in the session (the app or the data
+  stopped) is marked and left out of hit rates, like an unpriced one; Results and the plays edge table say how
+  many. A trade with no price inside a session is unpriced, never a 0% peak.
 - Each outcome now carries `last_tradable_at` and `gap_min`.
 
 ### Flow audit trail

@@ -421,6 +421,7 @@ class Collector:
         self.on_health = on_health       # (title, body): one notice when a ticker stops, one when it's back
         self.last_ok: dict = {}          # symbol -> epoch of the last good read (or of the first try)
         self.stalled: set = set()
+        self.last_pass: Optional[float] = None   # epoch of the last pass, to notice when the Mac slept
 
     def poll(self, only: Optional[str] = None) -> list[dict]:
         """One pass. Returns [{"symbol", "tick"}] for tickers that had trades. One ticker failing, for
@@ -447,6 +448,21 @@ class Collector:
                     self._seen(s, now, False)
         return wrote
 
+    def check_jump(self, now: dt.datetime) -> Optional[tuple[str, str]]:
+        """A pass that comes STALL_S or more after the last one, inside the session, means the app wasn't running
+        (usually the Mac slept). One notice with the missed minutes. Returns (from, to) when it fired."""
+        t, last = now.timestamp(), self.last_pass
+        self.last_pass = t
+        if last is None or t - last < STALL_S or not events.tradable(now):
+            return None
+        start = dt.datetime.fromtimestamp(last, now.tzinfo)
+        if start.date() != now.date():
+            return None
+        span = (start.strftime("%H:%M"), now.strftime("%H:%M"))
+        self._health("Option flow paused %s–%s" % span,
+                     "The app wasn't reading (the Mac may have slept). Flow and plays have no prices for those minutes.")
+        return span
+
     def _seen(self, symbol: str, now: dt.datetime, ok: bool) -> None:
         """Health: a ticker with no good read for STALL_S during collecting hours sends one notice (and one when it
         comes back). Measured from good reads, not trades: a quiet contract is normal."""
@@ -461,7 +477,7 @@ class Collector:
         if first is None or dt.datetime.fromtimestamp(first, now.tzinfo).date() != now.date():
             first = t      # the clock starts at today's first try, not at yesterday's last read
             self.last_ok = {**self.last_ok, symbol: t}
-        if t - first >= STALL_S and symbol not in self.stalled and collecting(now):
+        if t - first >= STALL_S and symbol not in self.stalled and events.tradable(now):
             self.stalled = self.stalled | {symbol}
             self._health("Option flow stopped: %s" % symbol,
                          "No good read since %s (%s). Flow and plays may be missing minutes." % (
@@ -497,6 +513,7 @@ class Collector:
                     prune(today)
                     pruned = today
                 if woken or collecting(self._now()):
+                    self.check_jump(self._now())
                     wrote = self.poll()
                     if on_poll:
                         on_poll(wrote)

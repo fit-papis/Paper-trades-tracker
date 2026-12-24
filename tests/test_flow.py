@@ -292,6 +292,15 @@ class PageAndCollectorTests(TmpFlow):
         col.poll()
         self.assertEqual(notes, ["Option flow stopped: NVDA", "Option flow is back: NVDA"])
 
+    def test_a_long_pause_between_passes_is_reported_once(self):
+        notes = []
+        col = flow.Collector(fetch=lambda s, e, age: {}, on_health=lambda t, b: notes.append(t))
+        self.assertIsNone(col.check_jump(at(11, 8)))
+        self.assertIsNone(col.check_jump(at(11, 9)))
+        self.assertEqual(col.check_jump(at(12, 55)), ("11:09", "12:55"))
+        self.assertIsNone(col.check_jump(at(12, 56)))
+        self.assertEqual(notes, ["Option flow paused 11:09–12:55"])
+
     def test_quiet_but_reading_is_not_a_stall(self):
         flow.add("NVDA")
         notes, now = [], [at(10, 1)]

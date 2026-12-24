@@ -53,8 +53,9 @@ def stop_pct(cfg: dict) -> float:
 # ---------------------------------------------------------------- one trade
 def outcome(trade: dict, path: list, cfg: dict) -> Optional[dict]:
     """The trade as you held it (to your last sell) and as the day went on (to 4:00 PM). None without a path."""
+    path = events.tradable_points(path)
     if not path:
-        return None
+        return None      # nothing recorded inside a session: unpriced, never a 0% peak
     steps, stop = ladder_steps(cfg), stop_pct(cfg)
     base = {"entry": trade["entry"], "alert_ts": tradepath.epoch(trade["opened"])}
     rec = {"qty_left": trade.get("qty_left", 0), "sells": trade.get("sells") or []}
