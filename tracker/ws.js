@@ -153,6 +153,7 @@
   });
   $("palBtn").addEventListener("click", () => palette.open());
   WsAlerts.mount($("alertsBtn"));
+  WsPacks.mount($("wlPacks"), () => ((state.live && state.live.agents) || []).map((a) => a.symbol));
 
   WsCards.wireActions(document.body, () => state, () => { loadHeld(); loadLive(); loadToday(); });
   tick(); setInterval(tick, 1000);

@@ -156,7 +156,8 @@
   function renderWatchlist(ul, meta, live, onPick) {
     const rows = ((live && live.agents) || []).filter((a) => a.price != null);
     meta.textContent = rows.length ? String(rows.length) : "";
-    if (!rows.length) { ul.innerHTML = `<li class="small">Nothing on the board yet.</li>`; return; }
+    const waiting = ((live && live.agents) || []).filter((a) => a.price == null).map((a) => a.symbol);
+    if (!rows.length) { ul.innerHTML = `<li class="small">${waiting.length ? `${esc(waiting.join(", "))}: prices show once live prices come in.` : "Nothing on the board yet."}</li>`; return; }
     ul.innerHTML = rows.map((a) => {
       const chg = a.prev_close ? (a.price / a.prev_close - 1) * 100 : null;
       return `<li><button type="button" class="wl-pick" data-pick="${esc(a.symbol)}">${esc(a.symbol)}</button><span>${px(a.price)}</span>` +

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Watchlist starter packs
+- Under the Desk watchlist: Starter packs (Core indexes, Big tech, Chips and AI, Rates/gold/oil/dollar, Banks
+  and energy, Health care). Pick one to see which tickers it would add (and which are already on the board),
+  optionally also track them on Options flow, then press Add. Packs are kept until you remove them.
+- The watchlist rail names board tickers that are waiting for live prices instead of saying the board is empty.
+
 ### Journal: since taken vs since the alert, activity grid, sorting
 - An option you buy from a play ("I bought it") keeps that play and its alert price. In the Journal, each
   trade's P&L shows the move from your own entry, and for those trades also from the play's alert price
