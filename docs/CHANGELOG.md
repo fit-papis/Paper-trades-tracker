@@ -8,12 +8,14 @@
   unknown keys and bad values are refused.
 - New alerts, checked once a minute and sent through the live watcher (privacy, the alerts list) when it runs:
   held option first at +30% from entry (then +50%, +100%; market hours), major release within the lead time,
-  earnings for a stock on the board within the lead time (on by default); SPY / QQQ / IWM within 0.2% of a key
+  earnings for a stock on the board within the lead time (on by default; the earnings list refreshes itself
+  every 6 hours); SPY / QQQ / IWM within 0.2% of a key
   level (once per level a day) and the index lean changing side (off by default).
 - At most one alert per ticker and kind every 15 minutes, including new-play banners; BUY, SELL, stop and feed
   alerts are never held back. Sent alerts are kept in trader/state/desk_alerts.json so a restart doesn't repeat them.
-- "Only tickers on my board" limits new-play banners to the board. Results: paused-Prime plays get their own
-  row in Behind the hit rates and no longer count as Not Prime.
+- "Only tickers on my board" limits new-play banners to the board. Results: plays that passed every Prime check
+  but were posted during a pause get their own "Prime paused" row in Behind the hit rates.
+- Held alerts are per day: a jump straight to +105% sends +100% only, never the lower steps after it.
 
 ### Tape state, Prime pauses, alert clusters, lean cooldown
 - Desk: a "Tape" chip (Normal, Chop, Macro window). Chop = the index lean flipped 2+ times in 30 minutes or 3+

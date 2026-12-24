@@ -58,6 +58,25 @@ class ThrottleTests(Base):
         b = self.checker().run_once(at(10, 20))
         self.assertEqual([x.title for x in b], ["TSLA 400C up 100% from entry"])
 
+    def test_a_jump_sends_only_the_top_step_and_never_a_lower_one_later(self):
+        self.cfg = {"alert_held_up": True, "alert_key_level": False}
+        self.mark = 4.1                                            # +105% at once
+        self.assertEqual([x.title for x in self.checker().run_once(at(10, 0))], ["TSLA 400C up 100% from entry"])
+        for m in (20, 40, 59):
+            self.assertEqual(self.checker().run_once(at(10, m)), [])
+
+    def test_a_level_alerts_again_the_next_day(self):
+        self.cfg = {"alert_held_up": False, "alert_key_level": True}
+        for day in (21, 22, 23):
+            self.assertEqual(len(self.checker().run_once(at(10, 0, day))), 1, day)
+
+    def test_nothing_is_marked_sent_when_sending_fails(self):
+        self.mark = 2.7
+        c = da.Checker(lambda: self.cfg, mock.Mock(side_effect=OSError("no banner")), self.src)
+        with self.assertRaises(OSError):
+            c.run_once(at(10, 0))
+        self.assertFalse(self.state.exists())
+
     def test_switch_off_sends_nothing(self):
         self.cfg = {"alert_held_up": False, "alert_key_level": False}
         self.mark = 9.0
@@ -82,6 +101,8 @@ class ThrottleTests(Base):
         self.assertEqual(c.run_once(at(10, 6)), [])
         lean = {"live": True, "now": {"lean": "neither", "time": "10:40"}}
         out = c.run_once(at(10, 41))
+        lean = {"live": True, "now": {"lean": "calls", "time": "10:05"}}
+        self.assertEqual(c.run_once(dt.datetime(2026, 12, 24, 10, 6, tzinfo=NY)), [])   # a new day starts fresh
         self.assertEqual(out[0].title, "Market lean now neither")
         self.assertIn("delayed", out[0].body)
 

@@ -33,7 +33,8 @@ NEAR_LEVEL_PCT = 0.2
 LEVEL_SYMBOLS = ("SPY", "QQQ", "IWM")
 LEVEL_NAMES = {"call_wall": "call wall", "put_wall": "put wall", "flip": "gamma flip", "max_pain": "max pain"}
 THROTTLE_S = 15 * 60
-NEVER_THROTTLED = ("GO", "PUTGO", "SELL", "CHASE", "HEALTH")
+NEVER_THROTTLED = ("GO", "PUTGO", "SELL", "CHASE", "HEALTH", "RELEASE")   # releases: each is its own event
+CROSS_DAY = ("release|", "earnings|")   # dated events: sent once even when the lead crosses midnight
 KEEP_DAYS = 2
 TEST_SOUND = "Glass"
 
@@ -95,11 +96,11 @@ def throttled(last: dict, symbol: str, kind: str, now_ts: float) -> bool:
 
 # ---------------------------------------------------------------- pure checks
 def held_step(entry: float, mark: Optional[float], done: list[int]) -> Optional[int]:
-    """The highest step reached and not yet sent."""
+    """The highest step reached above every step already sent (a jump to +105% sends +100% only)."""
     if not mark or not entry:
         return None
     gain = (mark / entry - 1) * 100
-    hit = [s for s in HELD_STEPS if gain >= s and s not in done]
+    hit = [s for s in HELD_STEPS if gain >= s and s > max(done, default=0)]
     return max(hit) if hit else None
 
 
@@ -155,7 +156,7 @@ class Checker:
 
     def __init__(self, cfg: Callable[[], dict], send: Callable[[list], None], sources: dict):
         self.cfg, self.send, self.src = cfg, send, sources
-        self.last_lean: Optional[str] = None
+        self.last_lean: Optional[tuple] = None   # (day, side)
 
     def run_once(self, now: dt.datetime) -> list[livealert.Alert]:
         s = settings(self.cfg())
@@ -165,7 +166,7 @@ class Checker:
         out: list[livealert.Alert] = []
 
         def fire(key: str, a: livealert.Alert) -> None:
-            if key in day or any(key in v for v in sent.values()) or throttled(day.get("_last") or {}, a.symbol, a.kind, now.timestamp()):
+            if key in day or (key.startswith(CROSS_DAY) and any(key in v for v in sent.values())) or throttled(day.get("_last") or {}, a.symbol, a.kind, now.timestamp()):
                 return
             day[key] = round(now.timestamp())
             day["_last"] = {**(day.get("_last") or {}), "%s|%s" % (a.symbol, a.kind): now.timestamp()}
@@ -181,8 +182,8 @@ class Checker:
             except Exception as e:  # noqa: BLE001 - one failed source never stops the others
                 log.info("desk alerts: %s: %r", name, e)
         if out:
+            self.send(out)                                    # marked sent only once it went out
             write_json(state_path(), {**sent, today: day})
-            self.send(out)
         return out
 
     def _releases(self, now, s, fire, day) -> None:
@@ -203,7 +204,7 @@ class Checker:
         if not self.src["market_open"](now):
             return
         for rec in self.src["held"]():
-            done = [int(k.rsplit("|", 1)[1]) for k in day if k.startswith("held|%s|" % rec["id"])]
+            done = [int(k.rsplit("|", 1)[1]) for k in day if k.startswith("held|%s|" % rec["id"])]   # today's keys only
             step = held_step(float(rec.get("entry") or 0), self.src["mark"](rec), done)
             if step:
                 fire("held|%s|%d" % (rec["id"], step), livealert.Alert(
@@ -227,7 +228,9 @@ class Checker:
         side = cur.get("lean")
         if not side:
             return
-        prev, self.last_lean = self.last_lean, side
+        today = now.date().isoformat()
+        prev = self.last_lean[1] if self.last_lean and self.last_lean[0] == today else None
+        self.last_lean = (today, side)
         if prev and prev != side:
             fire("lean|%s|%s" % (cur.get("time"), side), livealert.Alert(
                 "", "LEAN", "Market lean now %s" % side,

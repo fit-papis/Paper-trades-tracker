@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tracker import enginescore, playspage, tape  # noqa: E402
+from tracker import enginescore, playspage, playstats, tape  # noqa: E402
 
 
 def ch(m, lean):
@@ -48,6 +48,17 @@ class CooldownTests(unittest.TestCase):
     def test_engine_is_on_the_scorecard(self):
         out = enginescore.report({}, [], [])
         self.assertIn("lean_cooldown", [e["engine"] for e in out["engines"]])
+
+
+class PausedCutTests(unittest.TestCase):
+    def test_only_plays_that_passed_every_check_count_as_paused_prime(self):
+        cut = playstats.CUTS
+        passed = {"kind": "call", "symbol": "TSLA", "prime": False, "prime_paused": "Chop", "prime_checks": {"a": True, "b": True}}
+        failed = {**passed, "prime_checks": {"a": True, "b": False}}
+        self.assertTrue(cut["Prime paused"](passed))
+        self.assertFalse(cut["Not Prime"](passed))
+        self.assertFalse(cut["Prime paused"](failed))
+        self.assertTrue(cut["Not Prime"](failed))
 
 
 class LeanNowTests(unittest.TestCase):

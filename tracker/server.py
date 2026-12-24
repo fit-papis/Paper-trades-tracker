@@ -920,8 +920,9 @@ def send_desk_alerts(alerts: list) -> None:
     if LIVE:
         LIVE.fire(alerts)
         return
+    hide = bool(rules().get("notify_privacy"))
     for a in alerts:
-        ok = livestream.notify(a)
+        ok = livestream.notify(livestream.private(a) if hide else a)
         append_jsonl(livestream.ALERT_LOG, {"date": clock.now_ny().date().isoformat(), "at": clock.now_ny().strftime("%H:%M:%S"),
                                             **a._asdict(), "banner": ok, "spoken": None})
 
@@ -935,10 +936,24 @@ def desk_checker() -> "deskalerts.Checker":
         saved = (read_json(keylevels._path(now.date().isoformat())) or {}).get(sym)
         return keylevels.get(sym, now) if saved and not saved.get("error") else None
     sources = {"events": events.all_events, "board": board,
-               "earnings": lambda: ((read_json(newsfeed.CACHE) or {}).get("data") or {}).get("earnings") or [],
+               "earnings": lambda: earnings_rows(newsfeed),
                "held": lambda: held.load()["open"], "mark": liveapi._mark, "market_open": livestream.market_open,
                "levels": levels, "lean": lambda now: leanline.page(int(rules().get("or_minutes") or 30), now)}
     return deskalerts.Checker(rules, send_desk_alerts, sources)
+
+
+EARNINGS_REFRESH_S = 6 * 3600
+
+
+def earnings_rows(newsfeed) -> list[dict]:
+    """The News page's earnings list, refreshed here when it is over 6 hours old (no need to open News)."""
+    hit = read_json(newsfeed.CACHE) or {}
+    if time.time() - float(hit.get("at") or 0) > EARNINGS_REFRESH_S:
+        try:
+            return newsfeed.page(clock.now_ny(), refresh=True).get("earnings") or []
+        except Exception as e:  # noqa: BLE001 - no fresh list: use what was saved
+            log.info("desk alerts: earnings refresh: %r", e)
+    return (hit.get("data") or {}).get("earnings") or []
 
 
 def desk_alerts_loop(stop, every_s: int = 60) -> None:

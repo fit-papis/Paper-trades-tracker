@@ -76,13 +76,19 @@ def sensitivity(items: list[dict]) -> list[dict]:
     return rows
 
 
+def _paused_prime(p: dict) -> bool:
+    """Passed every Prime check but was posted while Prime was paused (chop, macro window, VIX 25+)."""
+    checks = p.get("prime_checks") or {}
+    return bool(p.get("prime_paused")) and bool(checks) and all(checks.values())
+
+
 CUTS: dict[str, Callable[[dict], bool]] = {
     "All": lambda p: True,
     "Calls": lambda p: p["kind"] == "call",
     "Puts": lambda p: p["kind"] == "put",
     "Prime": lambda p: bool(p.get("prime")),
-    "Not Prime": lambda p: not p.get("prime") and not p.get("prime_paused"),
-    "Prime paused": lambda p: bool(p.get("prime_paused")),
+    "Not Prime": lambda p: not p.get("prime") and not _paused_prime(p),
+    "Prime paused": lambda p: _paused_prime(p),
     "Index": lambda p: tape.is_index(p["symbol"]),
     "Single names": lambda p: not tape.is_index(p["symbol"]),
 }
