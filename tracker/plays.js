@@ -13,6 +13,7 @@
 .pl{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;align-items:start}
 .pl-main,.pl-side{display:flex;flex-direction:column;gap:10px;min-width:0}
 .pl-box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.pl-h4{font-size:14px;margin:14px 0 6px}.pl-span{text-align:center!important;border-bottom:1px solid var(--line)}.pl-box .pl-t+.pl-t,.pl-box .small+.pl-t{margin-top:10px}.pl-mine td{font-weight:650}
 .pl-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .pl-seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .pl-seg button{border:none;border-radius:0;padding:6px 11px;background:none;font-size:13px}
@@ -38,6 +39,7 @@ table.pl-t{width:100%;border-collapse:collapse;font-size:13px}
 .pl-b.stopf{border-color:var(--sell);color:var(--sell)}
 .pl-b.open{border-color:var(--hold);color:var(--hold)}.pl-b.hot{border-color:var(--chase);color:var(--chase)}
 .pl-b.side-ask{color:var(--buy)}.pl-b.side-bid{color:var(--sell)}
+.pl-b.bad{border-color:var(--sell);color:var(--sell);font-weight:650}.pl-b.warn{border-color:var(--warn);color:var(--warn)}.pl-b.good{border-color:var(--buy);color:var(--buy)}
 .pl-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 10px;font-size:12.5px;margin-top:8px}
 .pl-checks .y{color:var(--buy)}.pl-checks .n{color:var(--muted)}
 .pl-scan{font-size:12.5px;color:var(--muted)}.pl-scan b{color:var(--ink)}
@@ -104,7 +106,12 @@ table.pl-t{width:100%;border-collapse:collapse;font-size:13px}
 `;
   document.head.appendChild(style);
 
-  const pct = (x) => (x > 0 ? "+" : "") + Math.round(x) + "%";
+  // a milestone is only shown once reached: 24.96 shows as 24.9, never 25 (same rule as tracker/pctfmt.py)
+  const MARKS = [15, 25, 30, 50, 55, 80, 100];
+  const honest = (v, d) => { const a = Math.abs(v), k = 10 ** d; let r = Math.floor(a * k + 0.5) / k;
+    if (MARKS.some((m) => a < m && m <= r)) r = Math.floor(a * 10) / 10; return r; };
+  const pct = (v, d = 0) => { if (v == null) return "–"; const r = honest(v, d);
+    return (v > 0 && r ? "+" : v < 0 && r ? "-" : "") + (r === Math.round(r * 10 ** d) / 10 ** d ? r.toFixed(d) : r.toFixed(1)) + "%"; };
   const usd = (x, d) => x == null ? "—" : "$" + Number(x).toFixed(d == null ? (x < 1 ? 4 : 2) : d);
   const cls = (x) => x > 0 ? "up" : x < 0 ? "down" : "";
   const dur = (m) => m == null ? "—" : m >= 1440 ? Math.floor(m / 1440) + "d " + Math.floor(m % 1440 / 60) + "h" : m >= 60 ? Math.floor(m / 60) + "h " + (m % 60) + "m" : m + "m";
@@ -119,6 +126,7 @@ table.pl-t{width:100%;border-collapse:collapse;font-size:13px}
   }
 
   function badges(r) {
+    if (r.badges) return r.badges.map((x) => `<span class="pl-b${x.tone ? " " + esc(x.tone) : ""}"${x.title ? ` title="${esc(x.title)}"` : ""}>${esc(x.text)}</span>`).join("");
     const b = [];
     if (r.prime) b.push('<span class="pl-b prime" title="Flow, chart, market and strength all agreed at the alert">✦ Prime</span>');
     b.push(`<span class="pl-b">${esc(r.style)}</span>`);
@@ -170,6 +178,29 @@ table.pl-t{width:100%;border-collapse:collapse;font-size:13px}
     return head + `<div class="pl-box" style="overflow-x:auto"><p class="small">+25% counts only when it came before your stop. Small groups are pulled toward the overall rate; the range shows how sure that is. Change a rule only when a group has ${e.min_sample}+ plays, and trust it at ${e.trust_sample}+.${e.data_gaps ? ` ${e.data_gaps} play${e.data_gaps === 1 ? "" : "s"} with a price gap over ${e.max_gap_min} min left out.` : ""} Prices after the close don't count.</p>
       <table class="pl-t"><thead><tr><th>Group</th><th class="pl-num">Plays</th><th class="pl-num">+25% first</th><th class="pl-num">+50%</th><th class="pl-num">+100%</th><th class="pl-num">Stop first</th><th class="pl-num">Avg peak</th><th></th></tr></thead>
       <tbody>${block("All plays", [{value: "everything", ...e.all}])}${e.features.map(f => block(f.name, f.groups)).join("")}${e.tags.length ? block("Tags", e.tags) : ""}</tbody></table></div>`;
+  }
+
+  function statsHtml(e) {
+    const s = e && e.stats;
+    if (!s || !s.horizons || !s.horizons.length) return "";
+    const head = `<button class="pl-more" data-fold="stats">Behind the hit rates: how far winners fell, how long peaks took, other stops ${state.open.stats ? "▾" : "›"}</button>`;
+    if (!state.open.stats) return head;
+    const bars = (rows) => rows.map((b) => `<td class="pl-num">${b.n}</td>`).join("");
+    const pc = (a, n) => n ? Math.round(a / n * 100) + "%" : "–";
+    const block = (h) => {
+      const swing = h.key === "swing";
+      const cutRows = h.cuts.map((c) => `<tr><td>${esc(c.cut)}</td><td class="pl-num">${c.n}</td><td class="pl-num"><b>${c.target_first_pct == null ? "–" : c.target_first_pct + "%"}</b> <span class="small">${c.target_first}/${c.n}</span></td><td class="pl-num">${c.reached_25}</td>${bars(c.low_before_peak)}</tr>`).join("");
+      const timeRows = h.cuts.map((c) => `<tr><td>${esc(c.cut)}</td><td class="pl-num">${c.reached_25}</td>${bars(c.time_to_peak)}${swing && c.held_to_peak ? bars(c.held_to_peak) : ""}</tr>`).join("");
+      const holdHead = swing && h.cuts[0].held_to_peak ? h.cuts[0].held_to_peak.map((b) => `<th class="pl-num">${esc(b.label)}</th>`).join("") : "";
+      const stopRows = h.stops.map((r) => `<tr${r.stop === s.stop_pct ? ' class="pl-mine"' : ""}><td>−${r.stop}%${r.stop === s.stop_pct ? " <span class=\"small\">(yours)</span>" : ""}</td><td class="pl-num">${r.n}</td>${r.hits.map((x) => `<td class="pl-num">${x} <span class="small">${pc(x, r.n)}</span></td>`).join("")}</tr>`).join("");
+      return `<h4 class="pl-h4">${esc(h.label)}</h4>
+        <table class="pl-t"><thead><tr><th></th><th></th><th></th><th></th><th class="pl-num pl-span" colspan="${s.low_buckets.length}">Fell this far (%) before the peak · plays that reached +25%</th></tr>
+          <tr><th>Group</th><th class="pl-num">Plays</th><th class="pl-num">+${s.target_pct}% before<br>−${s.stop_pct}% stop</th><th class="pl-num">Reached<br>+25%</th>${["0 to −10", "−10 to −20", "−20 to −30", "−30 to −50", "−50+"].map((b) => `<th class="pl-num">${b}</th>`).join("")}</tr></thead><tbody>${cutRows}</tbody></table>
+        <table class="pl-t"><thead><tr><th>Time to peak</th><th class="pl-num">Reached +25%</th>${s.peak_buckets.map((b) => `<th class="pl-num">${esc(b)}</th>`).join("")}${holdHead}</tr></thead><tbody>${timeRows}</tbody></table>
+        <table class="pl-t"><thead><tr><th>Stop</th><th class="pl-num">Plays</th><th class="pl-num">+25% first</th><th class="pl-num">+50% first</th><th class="pl-num">+100% first</th></tr></thead><tbody>${stopRows}</tbody></table>`;
+    };
+    return head + `<div class="pl-box" style="overflow-x:auto"><p class="small">Measured ${s.measured} of ${s.total}${s.gaps ? ` · ${s.gaps} left out for a price gap` : ""}${s.not_settled ? ` · ${s.not_settled} too new` : ""}.${s.in_progress ? ` Outcomes in progress: ${s.open} play${s.open === 1 ? " is" : "s are"} still open, so peak rates can still rise.` : ""} Same-day plays and swings are never added together. The stop table re-scores the same plays with other stops.</p>
+      ${s.horizons.map(block).join("")}</div>`;
   }
 
   function costHtml(e) {
@@ -228,6 +259,7 @@ table.pl-t{width:100%;border-collapse:collapse;font-size:13px}
       ${fold("earlier", earlier, "Open swings from earlier sessions")}
       ${fold("finished", done, "Finished (expired)")}
       ${edgeHtml(d.edge)}
+      ${statsHtml(d.edge)}
       ${costHtml(d.edge)}
       <p class="small">Times are New York. Prices are the bid-ask midpoint from Yahoo, about 15 minutes behind. Peak is the best price since the alert, not a trade result: nobody sells the top.</p>`;
   }

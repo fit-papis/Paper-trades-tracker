@@ -7,12 +7,18 @@ import datetime as dt
 import time
 from typing import Optional
 
-from tracker import clock, events, flow, habits, playedge, playreads, plays, playscan, shadows
+from tracker import clock, events, flow, habits, playedge, playbadges, playreads, plays, playscan, playstats, shadows
 
 SORTS = ("newest", "peak", "now")
 
 
-def row(p: dict, o: dict, today: dt.date) -> dict:
+def row(p: dict, o: dict, today: dt.date, now: Optional[dt.datetime] = None) -> dict:
+    base = _row(p, o, today)
+    quote = playbadges.quote_state(p, o, now or dt.datetime.combine(today, dt.time(16, 30), plays.NY))
+    return {**base, "quote_state": quote, "badges": playbadges.for_play(base, quote, playbadges.cue_for(o), today)}
+
+
+def _row(p: dict, o: dict, today: dt.date) -> dict:
     return {"id": p["id"], "label": plays.label(p), "symbol": p["symbol"], "kind": p["kind"], "strike": p["strike"],
             "expiry": p["expiry"], "date": p["date"], "time": p["alert_at"][11:16], "prime": bool(p.get("prime")),
             "style": plays.style(p["expiry"], dt.date.fromisoformat(p["date"])), "dte_now": plays.dte(p["expiry"], today),
@@ -53,13 +59,14 @@ def page(now: dt.datetime, sort: str = "newest", pick: Optional[str] = None, pat
     today = now.date()
     items = plays.tidy(plays.load(path or plays.FILE), today)
     outs = {p["id"]: plays.outcome(p, stop) for p in items}
-    rows = {p["id"]: row(p, outs[p["id"]], today) for p in items}
+    rows = {p["id"]: row(p, outs[p["id"]], today, now) for p in items}
     todays = [rows[p["id"]] for p in items if p["date"] == today.isoformat()]
     earlier = [rows[p["id"]] for p in items if p["date"] < today.isoformat() and plays.alive(p, today)]
     done = [rows[p["id"]] for p in items if p["date"] < today.isoformat() and not plays.alive(p, today)]
     week_start = (today - dt.timedelta(days=today.weekday())).isoformat()
     edge = playedge.report(items, stop, today)
-    edge = {**edge, "costs": _costs(items, stop, today)}
+    target = float(cfg.get("options_take_profit_pct") or playstats.DEFAULT_TARGET_PCT)
+    edge = {**edge, "costs": _costs(items, stop, today), "stats": playstats.report(items, stop, target, today)}
     out = {"date": today.isoformat(), "sort": sort, "stop_pct": stop,
            "today": _sorted(todays, sort), "earlier": _sorted(earlier, sort), "finished": _sorted(done, sort)[:60],
            "stats": {"today": plays.stats([p for p in items if p["date"] == today.isoformat()], stop),

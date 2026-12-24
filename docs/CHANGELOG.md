@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Behind the hit rates; honest percentages; quote states
+- Plays → "Behind the hit rates": same-day plays and swings shown apart (never added together), each with
+  All / Calls / Puts / Prime / Not Prime: your take-profit (+30%) reached before your stop, how far the plays that
+  reached +25% fell first (0 to -10, -10 to -20, -20 to -30, -30 to -50, -50%+), how long their peaks took (0-5 min
+  to 2 h+), for swings the day the peak came (D+0 to 8+), and a stop table re-scoring the same plays with 10, 15,
+  20, 30 and 50% stops. It says how many were measured, left out for a gap, and that open plays can still rise.
+- A percentage just under a milestone is never rounded up to it: 24.96% shows as 24.9%, not 25% (also under 15,
+  30, 50, 55, 80 and 100). Same rule in the Python text and on every page.
+- Plays carry a quote state (Waiting, No quotes, Quote paused, live, Final) and every card's badges follow one
+  order (`playbadges.BADGE_ORDER`): quote state, loss cues, time-stop, against the lean, expires today, Prime,
+  press, swing day, then the rest. A stale quote is never hidden behind a green badge. Held cards say "No quotes"
+  instead of a number when there is no price.
+
 ### More tickers for options flow
 - Flow now also reads SPY, QQQ, IWM and your board (held, today's plan, morning focus, watchlist, callouts)
   after your own list, up to 12 tickers in all (`flow_max`, at most 30; `flow_auto: false` reads only your list).

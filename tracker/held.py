@@ -10,7 +10,7 @@ import re
 import secrets
 from typing import Optional
 
-from tracker import habits
+from tracker import habits, pctfmt
 from tracker.skills import TRADER, read_json, write_json
 
 FILE = TRADER / "held_options.json"
@@ -180,13 +180,13 @@ def pace(entry: float, mark: Optional[float], peak: Optional[float], opened: str
     now_pct, peak_pct = (mark / entry - 1) * 100, (best / entry - 1) * 100
     held_min = (now - dt.datetime.fromisoformat(opened)).total_seconds() / 60
     if now_pct <= PACE_DRAWDOWN_PCT:
-        return {"tag": "Drawdown watch", "tone": "bad", "text": "Down %.0f%%: your stop is close." % now_pct}
+        return {"tag": "Drawdown watch", "tone": "bad", "text": "Down %s: your stop is close." % pctfmt.label(abs(now_pct), signed=False)}
     if peak_pct >= PACE_AIR_PEAK_PCT and now_pct <= PACE_AIR_BACK_PCT:
         return {"tag": "Air-pocket watch", "tone": "warn",
-                "text": "Was up %.0f%%, now back to %+.0f%%: the early strength faded." % (peak_pct, now_pct)}
+                "text": "Was up %s, now back to %s: the early strength faded." % (pctfmt.label(peak_pct, signed=False), pctfmt.label(now_pct))}
     if now_pct >= PACE_PRESS_PCT and mark >= best * (1 - PACE_PRESS_NEAR):
         return {"tag": "Press zone", "tone": "good",
-                "text": "Up %.0f%% and holding near the best price: follow your sell ladder." % now_pct}
+                "text": "Up %s and holding near the best price: follow your sell ladder." % pctfmt.label(now_pct, signed=False)}
     if held_min >= PACE_TIME_MIN and peak_pct < PACE_TIME_PEAK_PCT:
         return {"tag": "Time-stop watch", "tone": "warn", "text": "%d minutes in and never up %.0f%%: it has stalled."
                 % (held_min, PACE_TIME_PEAK_PCT)}

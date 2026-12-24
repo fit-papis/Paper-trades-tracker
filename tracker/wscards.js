@@ -144,7 +144,7 @@
       : p.minutes_left <= 10 ? `<div class="pill bad">${p.minutes_left ? mins(p.minutes_left) + " to flat-by" : "Past flat-by: sell what's left"}</div>` : "";
     return `<article class="hc ${p.hit_stop ? "stop" : ""}"><div class="sc-head"><b class="sc-sym">${esc(p.label)}</b>` +
       `<span class="small">${p.qty_left} of ${p.qty_start} left · in ${money(p.entry)} · now bid ${money(p.mark)}</span><span class="spacer"></span>` +
-      `<b class="hc-pnl ${up ? "up" : "down"}">${p.pnl_pct == null ? "no price" : signed(p.pnl_pct) + "% · " + money(p.pnl_usd, 0)}</b></div>` +
+      `<b class="hc-pnl ${up ? "up" : "down"}">${p.pnl_pct == null ? "No quotes" : WsUtil.pct(p.pnl_pct, 1) + " · " + money(p.pnl_usd, 0)}</b></div>` +
       ladderBar(p) +
       `<div class="hc-row"><span>best ${signed(p.best_pct)}%</span><span>in trade ${p.held_min == null ? "–" : mins(p.held_min)}</span>` +
       `<span>stop ${money(p.stop_px)} · ${esc(p.stop_why)}</span>${p.next ? `<span>next: sell ${p.next.sell_qty || "some"} at ${money(p.next.at_px)} (+${p.next.pct}%)</span>` : "<span>all steps done: trail the rest</span>"}</div>` +

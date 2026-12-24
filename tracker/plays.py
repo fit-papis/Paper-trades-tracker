@@ -204,7 +204,7 @@ def outcome(p: dict, stop_pct: float = DEFAULT_STOP_PCT, milestones: tuple = MIL
     giveback = (peak_px - now_px) / gain if gain > 0 else 0.0
     return {
         "entry": round(entry, 4), "now": round(now_px, 4), "now_pct": _pct(now_px, entry), "now_at": _hm(now_t),
-        "peak": round(peak_px, 4), "peak_pct": _pct(peak_px, entry), "peak_at": _hm(peak_t),
+        "peak": round(peak_px, 4), "peak_pct": _pct(peak_px, entry), "peak_at": _hm(peak_t), "peak_ts": peak_t,
         "low": round(low_px, 4), "low_pct": _pct(low_px, entry), "low_at": _hm(low_t) if low_px < entry else None,
         "stop_px": round(stop_px, 4), "stop_at": _hm(stop_t) if stop_t else None,
         "stop_first": stop_t is not None and stop_t <= peak_t,

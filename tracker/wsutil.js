@@ -4,7 +4,12 @@
   const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
   const money = (v, d = 0) => v == null || !isFinite(v) ? "–" : (v < 0 ? "−$" : "$") + Math.abs(v).toFixed(d);
   const px = (v) => v == null ? "–" : "$" + Number(v).toFixed(2);
-  const pct = (v, d = 0) => v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(d) + "%";
+  // a milestone is only shown once reached: 24.96 shows as 24.9, never 25 (same rule as tracker/pctfmt.py)
+  const MARKS = [15, 25, 30, 50, 55, 80, 100];
+  const honest = (v, d) => { const a = Math.abs(v), k = 10 ** d; let r = Math.floor(a * k + 0.5) / k;
+    if (MARKS.some((m) => a < m && m <= r)) r = Math.floor(a * 10) / 10; return r; };
+  const pct = (v, d = 0) => { if (v == null) return "–"; const r = honest(v, d);
+    return (v > 0 && r ? "+" : v < 0 && r ? "−" : "") + (r === Math.round(r * 10 ** d) / 10 ** d ? r.toFixed(d) : r.toFixed(1)) + "%"; };
   const time12 = (hhmm) => {
     if (!hhmm) return "–";
     const [h, m] = hhmm.split(":").map(Number);
