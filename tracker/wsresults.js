@@ -40,7 +40,7 @@
   }
   function breakdown(rows, title) {
     if (!rows || !rows.length) return "";
-    return `<section class="card"><h2>${esc(title)}</h2><div class="scroller"><table class="tbl"><thead><tr><th>Slice</th><th class="num">Trades</th>` +
+    return `<section class="card"><h2>${esc(title)}</h2><div class="scroller"><table class="tbl rs-slice"><thead><tr><th>Slice</th><th class="num">Trades</th>` +
       `<th class="num">Priced</th><th>Reached first step</th><th class="num">Won / closed</th><th class="num">P&amp;L</th></tr></thead><tbody>` +
       rows.map((r) => `<tr><td>${esc(r.slice)}</td><td class="num">${r.n}</td><td class="num">${r.measured}</td>` +
         `<td>${r.first_step.pct == null ? "–" : `${r.first_step.pct.toFixed(0)}% <span class="small">${r.first_step.k}/${r.first_step.n}${r.first_step.ci ? " · " + r.first_step.ci[0] + "–" + r.first_step.ci[1] + "%" : ""}</span>`}</td>` +
@@ -55,7 +55,7 @@
       trades.map((t) => {
         const o = t.outcome;
         return `<tr class="click" tabindex="0" data-trade="${esc(t.id)}"><td>${esc(t.date.slice(5))} · ${time12(t.entry_time)}</td>` +
-          `<td><b>${esc(t.label)}</b>${t.repeat_of ? ` <span class="small" title="Same contract again within 15 minutes: in the list and P&amp;L, left out of hit rates">repeat</span>` : ""}</td>` +
+          `<td><b>${esc(window.WsUtil.niceLabel(t.label))}</b>${t.repeat_of ? ` <span class="small" title="Same contract again within 15 minutes: in the list and P&amp;L, left out of hit rates">repeat</span>` : ""}</td>` +
           `<td class="num">$${Number(t.entry).toFixed(2)}</td><td class="num ${o && o.peak_pct > 0 ? "up" : ""}">${o ? pct(o.peak_pct) : "–"}</td>` +
           `<td>${o ? spark(o.spark, t.entry) + dots(o, steps) : `<span class="small">unpriced</span>`}</td>` +
           `<td class="num ${o && o.low_pct < 0 ? "down" : ""}">${o ? pct(o.low_pct) : "–"}</td>` +

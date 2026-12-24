@@ -10,7 +10,7 @@
     if (!d) { box.querySelector(".rc-body").innerHTML = `<section class="card"><span class="skel" style="width:40%"></span></section>`; return; }
     const head = box.querySelector(".rc-day");
     if (d.error) { box.querySelector(".rc-body").innerHTML = `<section class="card err">${esc(d.error)} <button class="btn" type="button" data-cretry>Retry</button></section>`; return; }
-    head.textContent = `${nice(d.day)}${d.final ? " · through 4:00 PM ET" : " · session still open"}`;
+    head.textContent = `${nice(d.day)}${d.final ? ` · through ${d.close === "13:00" ? "1:00 PM ET (early close)" : "4:00 PM ET"}` : " · session still open"}`;
     const t = d.tiles, steps = (d.ladder || []).map((r) => r.step);
     const tiles = `<div class="tiles"><div class="card tile"><span>Trades</span><b>${t.trades}</b><small>${t.closed} with sells</small></div>` +
       `<div class="card tile"><span>Won</span><b>${t.wins}/${t.closed}</b><small>trades with a profit on what you sold</small></div>` +
@@ -65,7 +65,7 @@
   }
 
   const STYLES = `
-.rc-head{gap:8px}.rc-title{margin-right:8px}
+.rc-head{gap:8px;margin-bottom:4px}.rc-title{margin:0 8px 0 0;font-size:22px;letter-spacing:-.01em}
 .tbl .rc-band th{font-size:13.5px;color:var(--ink);padding-top:16px;border-bottom:1px solid var(--line)}
 .touch{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
 .touch li{border:1px solid var(--line);border-radius:12px;padding:8px 12px;display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-size:13px;color:var(--muted)}

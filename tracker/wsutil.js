@@ -118,5 +118,9 @@
     };
   }
 
-  window.WsUtil = {esc, money, px, pct, time12, spark, dots, display, setDisplay, stream, streamPlan};
+  // "TSLA 400C 12/24" (from the Desk) reads like typed trades: "TSLA 400C · Dec 24"
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const niceLabel = (l) => String(l || "").replace(/\s(\d{1,2})\/(\d{1,2})$/, (m, mo, d) => MON[+mo - 1] ? ` · ${MON[+mo - 1]} ${+d}` : m);
+
+  window.WsUtil = {esc, money, px, pct, time12, spark, dots, display, setDisplay, stream, streamPlan, niceLabel};
 })();

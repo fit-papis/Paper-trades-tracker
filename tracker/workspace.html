@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%231f6feb%27/%3E%3Cpath d=%27M6 22l6-7 5 4 9-11%27 stroke=%27white%27 stroke-width=%273.2%27 fill=%27none%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E">
 <title>Trader Tracker · Desk</title>
 <style>
 /* Layout: sidebar 244 (64 collapsed) | main column | right rail 300. Below 1100 the rail moves under the main
@@ -16,7 +17,7 @@
 :root[data-theme="dark"]{--bg:#0a0f1a;--card:#111827;--ink:#f3f5f9;--muted:#97a3b6;--line:#1f2838;--soft:#172033;
   --accent:#4c9dff;--accent-ink:#06101f;--buy:#34d399;--sell:#f87171;--warn:#f5b041;--hold:#60a5fa;--vwap:#c084fc;--mid:#5b6472;--shadow:none;color-scheme:dark}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%}
+html,body{margin:0}html{height:100%}body{min-height:100%}
 body{background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
@@ -29,6 +30,7 @@ button{cursor:pointer}
 .brand{font-weight:700;font-size:16px;letter-spacing:-.01em}
 .mkt{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
 .live-note{white-space:nowrap}
+.rs-slice{table-layout:fixed;min-width:640px}.rs-slice th:nth-child(1){width:26%}.rs-slice th:nth-child(2),.rs-slice th:nth-child(3){width:11%}.rs-slice th:nth-child(5){width:14%}.rs-slice th:nth-child(6){width:12%}
 @media (max-width:760px){.live-note:not(:empty){font-size:0}.live-note:not(:empty)::after{content:"⟳";font-size:15px;font-weight:700;color:var(--warn,#b26b00)}}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--mid);flex:none}.dot.open{background:var(--buy)}.dot.closed{background:var(--mid)}.dot.warn{background:var(--warn)}
 .iconbtn{min-width:44px;min-height:44px;border:1px solid var(--line);background:var(--card);border-radius:12px;display:grid;place-items:center}
@@ -62,6 +64,7 @@ body.wide .rail{display:none}
 /* cards */
 .card{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:20px 22px;box-shadow:var(--shadow);min-width:0}
 .card h2{margin:0;font-size:17px;font-weight:650;letter-spacing:-.01em}
+.view > .chead h2,.view .chead > .br-title{margin:0;font-size:22px;font-weight:650;letter-spacing:-.01em}
 .chead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 .meta{font-size:12.5px;color:var(--muted)}
 .seg{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--line);background:var(--bg);border-radius:12px}

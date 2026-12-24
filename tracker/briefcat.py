@@ -122,7 +122,8 @@ def page(symbols: list, now: Optional[dt.datetime] = None, chain: Callable = opt
         if row:
             earn.append(row)
     early = [e for e in events.on_day(today) if e["kind"] == "early_close"]
-    out = {"date": today, "checked": names, "failed": failed, "earnings": sorted(earn, key=lambda r: r["date"]),
+    funds = [s for s in dict.fromkeys(symbols) if s in ("SPY", "QQQ", "IWM", "DIA")]
+    out = {"date": today, "checked": names, "funds": funds, "failed": failed, "earnings": sorted(earn, key=lambda r: r["date"]),
            "next_release": next_release(today, now.strftime("%H:%M")), "early_close": early[0]["label"] if early else None,
            "as_of": now.isoformat(timespec="seconds"),
            "market_open": now.weekday() < 5 and OPEN_T <= now.time() < CLOSE_T and not events.closed_all_day(today)}

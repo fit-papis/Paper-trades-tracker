@@ -84,4 +84,5 @@ def page(cfg: dict, asked: Optional[str] = None, now: Optional[dt.datetime] = No
                 "spy": freshness.section(int(spy_ok), 1, reason=None if spy_ok else out.get("spy_note")),
                 "session": freshness.section(int(final), 1, pending=not final,
                                              reason=None if final else "The session is still open.")}
-    return {**out, "final": final, "coverage": coverage}
+    from tracker import events
+    return {**out, "final": final, "coverage": coverage, "close": events.close_time(day)}

@@ -43,7 +43,7 @@
       c.earnings.map((e) => `<tr><td><b>${esc(e.symbol)}</b></td><td>${esc(nice(e.date))} ${e.timing ? "· " + esc(e.timing) : e.estimate ? `<span class="small">· date estimated</span>` : ""}</td>` +
         (e.move ? `<td class="num">±${px(e.move.move)} (${e.move.pct}%)</td><td>${px(e.move.low)} – ${px(e.move.high)} <span class="small">by ${esc(nice(e.move.expiry))}</span></td>`
           : `<td class="num">–</td><td class="small">${esc(e.move_note || "Unavailable.")}</td>`) + `</tr>`).join("") + `</tbody></table>`
-      : `<p class="meta">${c.checked.length ? `No earnings in the next 7 days for ${esc(c.checked.join(", "))}.` : "Your board is empty right now, so no stocks were checked for earnings."}</p>`;
+      : `<p class="meta">${c.checked.length ? `No earnings in the next 7 days for ${esc(c.checked.join(", "))}.` : (c.funds || []).length ? `Your board has only index funds (${esc(c.funds.join(", "))}), which don't report earnings. Stocks you add are checked here.` : "Your board is empty right now, so no stocks were checked for earnings."}</p>`;
     const miss = c.failed.length ? `<p class="meta">Couldn't read options for ${esc(c.failed.join(", "))}.</p>` : "";
     return card("Catalysts", "calendar + option chains", `<ul class="br-list">${relHtml}${up}</ul><h3 class="br-h3">Earnings on your board</h3>${earn}${miss}` +
       `<p class="meta">Implied move: the at-the-money straddle on the first expiry after the report.</p>`);

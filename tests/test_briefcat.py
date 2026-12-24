@@ -62,5 +62,11 @@ class CatalystTests(unittest.TestCase):
         self.assertEqual(briefcat.next_release("2026-12-23", "19:44")["date"], "2027-01-08")   # today's has passed
 
 
+class FundsTests(unittest.TestCase):
+    def test_index_funds_are_named_not_checked(self):
+        out = briefcat.page(["SPY", "QQQ", "IWM"], NOW, lambda *a, **k: (_ for _ in ()).throw(AssertionError("no chain")))
+        self.assertEqual((out["checked"], out["funds"]), ([], ["SPY", "QQQ", "IWM"]))
+
+
 if __name__ == "__main__":
     unittest.main()

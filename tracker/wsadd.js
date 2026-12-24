@@ -13,7 +13,7 @@
     ["exit", "Sold at (per share)", "number", {step: "0.01", min: "0"}],
     ["date", "Day", "date", {}],
     ["entry_time", "Bought at (ET)", "time", {value: "10:00"}],
-    ["exit_time", "Sold at (ET)", "time", {}],
+    ["exit_time", "Sold at (ET, optional)", "time", {}],
   ];
   const today = () => new Intl.DateTimeFormat("en-CA", {timeZone: "America/New_York"}).format(new Date());
   const attrs = (o) => Object.entries(o).map(([k, v]) => `${k}="${esc(v)}"`).join(" ");
@@ -61,9 +61,32 @@
     dlg.addEventListener("close", () => { if (opener && document.contains(opener)) opener.focus(); });
     dlg.addEventListener("click", (e) => { if (e.target.closest("[data-xclose]")) close(); });
 
+    // Check here first, in the form's own words, and point at the field; the server still checks everything.
+    const label = (k) => (FIELDS.find((f) => f[0] === k) || [k, k])[1];
+    function problem(t) {
+      const empty = FIELDS.map((f) => f[0]).find((k) => k !== "exit_time" && !String(t[k] || "").trim());
+      if (empty) return [empty, `Fill in ${label(empty)}.`];
+      if (!/^[A-Za-z][A-Za-z.]{0,5}$/.test(t.symbol.trim())) return ["symbol", "Ticker: letters only, like NVDA."];
+      for (const k of ["strike", "entry", "exit"]) if (!(Number(t[k]) > 0)) return [k, `${label(k)}: enter a price above 0.`];
+      if (!(Number.isInteger(Number(t.contracts)) && Number(t.contracts) >= 1)) return ["contracts", "Contracts: a whole number, 1 or more."];
+      if (t.expiry < t.date) return ["expiry", "Expiry can't be before the day you bought it."];
+      if (t.exit_time && t.exit_time < t.entry_time) return ["exit_time", "Sold at time can't be before Bought at (ET)."];
+      return null;
+    }
+    form.addEventListener("input", (e) => { if (e.target.name) e.target.removeAttribute("aria-invalid"); });
+
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const trade = Object.fromEntries(new FormData(form).entries());
+      form.querySelectorAll("[aria-invalid]").forEach((el) => el.removeAttribute("aria-invalid"));
+      const bad = problem(trade);
+      if (bad) {
+        const el = form.elements[bad[0]];
+        el.setAttribute("aria-invalid", "true");
+        el.focus();
+        msg.className = "add-msg down"; msg.textContent = bad[1];
+        return;
+      }
       const btn = form.querySelector("[type=submit]");
       btn.disabled = true; msg.className = "add-msg"; msg.textContent = "Saving…";
       try {
@@ -115,6 +138,8 @@
 .add-seg label:has(input:checked){border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .add-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}.add-actions .btn{min-height:44px;display:inline-flex;align-items:center}
 .add-msg{margin:0;min-height:18px;font-size:13px}
+.add-form [aria-invalid="true"],.add-form [aria-invalid="true"]:focus,.add-form [aria-invalid="true"]:focus-visible{outline:2px solid var(--down,#c0392b);outline-offset:1px;border-color:var(--down,#c0392b)}
+.add-form .chead{margin:0}.add-form .chead h2{margin:0}.add-form > .meta{margin:0}
 .add-csv summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
 .add-csv label.btn{flex-direction:row;align-items:center;justify-content:center;color:var(--ink);font-size:14px;cursor:pointer}
 .add-csv label.btn:focus-within{outline:2px solid var(--accent);outline-offset:1px}

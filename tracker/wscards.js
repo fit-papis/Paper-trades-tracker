@@ -106,9 +106,12 @@
     return `<article class="sc ${side}"><div class="sc-head"><b class="sc-sym">${esc(a.symbol)}</b><span class="pill ${st === "CHASE" ? "warn" : side === "call" ? "good" : "bad"}">${esc(st)}</span>` +
       `<span class="small">${esc(trig)}</span></div>${contract}<div class="sc-act">${actions}</div></article>`;
   }
-  function watchRow(a) {
+  // Outside market hours a "range building" row says why nothing is happening instead.
+  const SHUT = {closed: "market closed", weekend: "weekend", "pre-open": "before the open"};
+  function watchRow(a, shut) {
     const st = shown(a);
-    return `<li class="sc-watch"><b>${esc(a.symbol)}</b><span class="small">${esc(st)} · ${esc(watchNote(a, st))}</span><span class="num">${px(a.price)}</span></li>`;
+    const note = shut && a.level == null && a.put_level == null ? shut : `${st} · ${watchNote(a, st)}`;
+    return `<li class="sc-watch"><b>${esc(a.symbol)}</b><span class="small">${esc(note)}</span><span class="num">${px(a.price)}</span></li>`;
   }
   /** Whether a new trade may be marked now: inside the entry window and not locked. */
   function entryGate(today) {
@@ -124,8 +127,10 @@
     if (!agents.length) { box.innerHTML = `<p class="small">No stocks on the board yet. Run morning prep on the old Tracker screen, or add tickers to your watchlist.</p>`; meta.textContent = ""; return; }
     const hot = agents.filter((a) => CARD[shown(a)]), rest = agents.filter((a) => !CARD[shown(a)] && a.state !== "HOLDING" && a.state !== "SELL");
     meta.textContent = `${hot.length} at a trigger · ${rest.length} watching`;
-    box.innerHTML = (hot.length ? hot.map((a) => signalCard(a, gate, redraw)).join("") : `<p class="small">No stock is at a trigger right now.</p>`) +
-      (rest.length ? `<ul class="sc-list">${rest.map(watchRow).join("")}</ul>` : "");
+    const shut = SHUT[(today && today.window) || ""];
+    const idle = shut ? `<p class="small">${shut === "before the open" ? "Before the open: signals start once the opening range is set." : "The market is closed: signals start again after the next opening range."}</p>` : `<p class="small">No stock is at a trigger right now.</p>`;
+    box.innerHTML = (hot.length ? hot.map((a) => signalCard(a, gate, redraw)).join("") : idle) +
+      (rest.length ? `<ul class="sc-list">${rest.map((a) => watchRow(a, shut)).join("")}</ul>` : "");
   }
 
   // ---------------------------------------------------------------- held cards

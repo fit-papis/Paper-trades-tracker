@@ -46,8 +46,10 @@
       `<p class="meta">Each square is a day (Monday at the top); darker means more trades opened or closed.</p></section>`;
   }
 
+  const niceLabel = window.WsUtil.niceLabel;
+
   function rowHtml(t, confirming, grouped) {
-    const name = t.kind === "option" ? esc(t.label) : `${esc(t.symbol)} <span class="small">stock</span>`;
+    const name = t.kind === "option" ? esc(niceLabel(t.label)) : `${esc(t.symbol)} <span class="small">stock</span>`;
     const what = t.drawer ? `<button class="jn-link" type="button" data-trade="${esc(t.drawer)}" title="Open in detail">${name}</button>` : name;
     const open = t.drawer ? ` data-rowtrade="${esc(t.drawer)}"` : "";
     const rm = !t.removable ? "" : confirming === t.id
@@ -142,7 +144,8 @@
 .jn-q input{min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;width:min(260px,60vw)}
 .jn-day .chead b{font-size:15px}.jn-day .tbl{table-layout:fixed;min-width:720px}
 .jn-day th:nth-child(1){width:64px}.jn-day th:nth-child(3){width:52px}.jn-day th:nth-child(4),.jn-day th:nth-child(5),.jn-day th:nth-child(6){width:84px}
-.jn-day th:nth-child(7){width:26%}.jn-day th:nth-child(8){width:270px}.jn-open{cursor:pointer}.jn-open:hover td{background:var(--soft)}
+.jn-day th:nth-child(7){width:20%}.jn-day th:nth-child(8){width:215px}.jn-day td:nth-child(2){overflow-wrap:normal}.jn-act{text-align:right}
+.jn-act .btn{min-height:34px;padding:0 12px;font-size:13px}.jn-ask{display:inline-flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;align-items:center;font-size:13px}.jn-open{cursor:pointer}.jn-open:hover td{background:var(--soft)}
 .jn-link{all:unset;cursor:pointer;font-weight:600;border-radius:4px}.jn-link:hover{text-decoration:underline}
 .jn-link:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .jn-act{text-align:right;white-space:nowrap}

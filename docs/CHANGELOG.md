@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Click-through fixes (every button tested)
+- The top bar now stays put when you scroll long pages (Results, Journal, the old Live Desk); before, it scrolled
+  away with the search, bell and theme buttons, leaving a gap above the sidebar.
+- Add a trade: problems are caught in the form's own words and the field is outlined ("Fill in Strike.",
+  "Ticker: letters only, like NVDA.") instead of "missing exit"; tighter header; Sold-at time marked optional.
+- Journal: trade names no longer wrap over four lines; quieter Remove buttons; Desk trades read "TSLA 400C ·
+  Dec 24" like typed ones (Results too).
+- Results: the breakdown tables (time of day, side, ticker…) line up with each other.
+- Signals after the close say "market closed" instead of "WAITING · range building".
+- Session recap: "through 1:00 PM ET (early close)" on half days; tighter title. Morning brief: a board of only
+  index funds says so instead of "your board is empty"; countdowns over a day read "in 5 days 20h".
+- A tab icon on every page (no more 404 for it).
+
 ### One live connection for the Desk
 - The new Desk now follows one live connection (`/api/stream`, Server-Sent Events) for live prices, held
   options, today, lean and market context, instead of five timers. The server checks each feed at the same pace

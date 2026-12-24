@@ -5,7 +5,8 @@
 (function () {
   const {esc, time12} = window.WsUtil;
   const ui = {day: null, tab: "all"};
-  const inTime = (m) => m == null ? "" : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
+  const inTime = (m) => m == null ? "" : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h ${m % 60}m`
+    : `${Math.floor(m / 1440)} day${m >= 2880 ? "s" : ""} ${Math.floor((m % 1440) / 60)}h`;
   const card = (title, meta, body) => `<section class="card"><div class="chead"><h2>${title}</h2><span class="spacer"></span><span class="meta">${meta}</span></div>${body}</section>`;
   const IMPACT = {high: "High", medium: "Medium", low: "Low", market: "Market hours"};
 
