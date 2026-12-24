@@ -498,8 +498,11 @@ def desk_options_page(q) -> tuple[int, dict]:
     if hit and time.time() - hit[0] < DESK_OPT_TTL_S:
         return 200, hit[1]
     from tracker import options
-    max_loss, max_order, _ = options.option_limits(rules())
-    out = {"symbol": raw, "at": time.time(), "days_out": out_days, "limits": {"max_loss": max_loss, "max_order": max_order}}
+    cfg = rules()
+    max_loss, max_order, exits = options.option_limits(cfg)
+    stop_pct = exits["stop_pct"] if exits else float(cfg.get("options_stop_loss_pct") or 15)
+    out = {"symbol": raw, "at": time.time(), "days_out": out_days,
+           "limits": {"max_loss": max_loss, "max_order": max_order, "stop_pct": stop_pct}}
     for kind in ("call", "put"):
         text = run_quick(["options", raw, "--kind", kind, "--style", "weekly", "--days-out", str(out_days), "--json"], None)
         try:

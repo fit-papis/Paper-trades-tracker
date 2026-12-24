@@ -81,6 +81,27 @@
     const lean = o.index_lean && o.index_lean.lean ? [{tag: "Lean: " + o.index_lean.lean + (o.index_lean.weight === "half" ? " (half)" : ""), tone: "info", why: o.index_lean.rule}] : [];
     return (o.badges || []).concat(lean).map((t) => `<span class="pill ${esc(t.tone)}" title="${esc(t.why)}">${esc(t.tag)}</span>`).join(" ");
   }
+  // ---------------------------------------------------------------- size calculator (your rules, information only)
+  const sizes = {};   // "SYM|call" -> the price you typed, kept while the cards redraw
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  function sizeText(price, lim) {
+    const r = WsUtil.sizeFor(price, lim);
+    if (r.error) return esc(r.error);
+    const cost = `costs ${money(r.each, 0)} (over your ${money(lim.max_order, 0)} a trade)`;
+    const loss = `loses ${money(r.lossEach, 0)} at the −${lim.stop_pct}% stop (over your ${money(lim.max_loss, 0)} max loss)`;
+    if (!r.qty) return `<b class="down">Even 1 contract breaks your rules:</b> it ${r.broken.map((k) => k === "cost" ? cost : loss).join(" and ")}.`;
+    const cap = r.limit === "cost" ? "your max a trade" : r.limit === "loss" ? "your max loss" : "both limits";
+    return `<b>${plural(r.qty, "contract")}</b> · cost ${money(r.cost, 0)} · loss at the −${lim.stop_pct}% stop ${money(r.loss, 0)}` +
+      ` <span class="small">(capped by ${cap})</span>`;
+  }
+  function sizeBox(sym, kind, o, lim) {
+    if (!lim) return "";
+    const key = `${sym}|${kind}`, typed = sizes[key];
+    const val = typed != null ? typed : o && (o.limit != null ? o.limit : o.ask) != null ? Number(o.limit != null ? o.limit : o.ask).toFixed(2) : "";
+    return `<div class="sz"><label class="sz-in"><span>Option price</span><input type="text" inputmode="decimal" autocomplete="off" maxlength="9" ` +
+      `data-size="${esc(key)}" value="${esc(val)}" aria-describedby="sz-${esc(sym)}-${kind}"></label>` +
+      `<span class="sz-out" id="sz-${esc(sym)}-${kind}" data-size-out aria-live="polite">${sizeText(val, lim)}</span></div>`;
+  }
   function signalCard(a, gate, redraw) {
     const st = shown(a), kind = CARD[st];
     const c = opts[a.symbol];
@@ -99,12 +120,13 @@
       : `<div class="sc-row"><b>${esc(contractLabel(a.symbol, o, kind))}</b><span>ask ${money(o.ask)}</span><span>${qty || 0} contracts = ${money(o.cost_each != null ? o.cost_each * (qty || 0) : null, 0)}</span>` +
         `<span>max loss ${loss == null ? "–" : money(-loss, 0)}</span></div><div class="sc-tags">${tagPills(o)}</div>`;
     const side = kind === "call" ? "call" : "put";
+    const sizer = st === "CHASE" || !c || c.busy || !c.data || c.data.error ? "" : sizeBox(a.symbol, side, o, c.data.limits);
     const canTake = gate.ok && fits && st !== "CHASE";
     const actions = (gate.ok ? "" : `<span class="pill ${gate.locked ? "bad" : "warn"}">${esc(gate.why)}</span>`) +
         (st === "CHASE" ? "" : `<button class="btn primary" type="button" data-take="${esc(a.symbol)}" data-kind="${side}" ${canTake ? "" : "disabled"}>Mark as taken</button>`) +
         `<button class="btn" type="button" data-skip="${esc(a.symbol)}" data-kind="${side}" data-price="${a.price}" data-level="${kind === "call" ? a.level : a.put_level}">Skip + reason</button>`;
     return `<article class="sc ${side}"><div class="sc-head"><b class="sc-sym">${esc(a.symbol)}</b><span class="pill ${st === "CHASE" ? "warn" : side === "call" ? "good" : "bad"}">${esc(st)}</span>` +
-      `<span class="small">${esc(trig)}</span></div>${contract}<div class="sc-act">${actions}</div></article>`;
+      `<span class="small">${esc(trig)}</span></div>${contract}${sizer}<div class="sc-act">${actions}</div></article>`;
   }
   // Outside market hours a "range building" row says why nothing is happening instead.
   const SHUT = {closed: "market closed", weekend: "weekend", "pre-open": "before the open"};
@@ -134,8 +156,11 @@
     meta.textContent = `${hot.length} at a trigger · ${rest.length} watching`;
     const shut = SHUT[(today && today.window) || ""];
     const idle = shut ? `<p class="small">${shut === "before the open" ? "Before the open: signals start once the opening range is set." : "The market is closed: signals start again after the next opening range."}</p>` : `<p class="small">No stock is at a trigger right now.</p>`;
+    const ae = document.activeElement, typing = ae && box.contains(ae) && ae.matches("[data-size]") ? [ae.dataset.size, ae.selectionStart] : null;
     box.innerHTML = (hot.length ? hot.map((a) => signalCard(a, gate, redraw)).join("") : idle) +
       (rest.length ? `<ul class="sc-list">${rest.map((a) => watchRow(a, shut, closes && closes[a.symbol])).join("")}</ul>` : "");
+    const back = typing && box.querySelector(`[data-size="${CSS.escape(typing[0])}"]`);   // keep your place while prices update
+    if (back) { back.focus(); if (typing[1] != null) back.setSelectionRange(typing[1], typing[1]); }
   }
 
   // ---------------------------------------------------------------- held cards
@@ -196,6 +221,14 @@
   function wireActions(root, getState, refresh) {
     const outPressed = () => root.querySelectorAll("[data-dout]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.dout === daysOut())));
     outPressed();
+    root.addEventListener("input", (e) => {
+      const inp = e.target.closest && e.target.closest("[data-size]");
+      if (!inp) return;
+      sizes[inp.dataset.size] = inp.value;
+      const lim = ((opts[inp.dataset.size.split("|")[0]] || {}).data || {}).limits;
+      const out = inp.closest(".sz").querySelector("[data-size-out]");
+      if (lim && out) out.innerHTML = sizeText(inp.value, lim);
+    });
     root.addEventListener("click", (e) => {
       const out = e.target.closest("[data-dout]");
       if (out) {
@@ -234,6 +267,10 @@
 .sc-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}.sc-sym{font-size:16px}
 .sc-row,.hc-row{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--muted)}.sc-row b{color:var(--ink)}
 .sc-tags{display:flex;flex-wrap:wrap;gap:6px}.sc-act{display:flex;gap:8px;flex-wrap:wrap}
+.sz{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:13px;color:var(--muted);padding:8px 10px;border-radius:12px;background:var(--soft)}
+.sz-in{display:flex;align-items:center;gap:8px;font-weight:600;font-size:12.5px}
+.sz-in input{width:84px;min-height:36px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--card);color:var(--ink);font:inherit;font-variant-numeric:tabular-nums}
+.sz-in input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.sz-out{flex:1 1 220px;min-width:0}.sz-out b{color:var(--ink)}.sz-out b.down{color:var(--sell)}
 .sc-close{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .sc-list{list-style:none;margin:6px 0 0;padding:0}.sc-watch{display:grid;grid-template-columns:70px 1fr auto;gap:10px;padding:8px 4px;border-top:1px solid var(--line);font-size:13px}
 .hc-pnl{font-size:16px}.hc-pace{font-size:13px;border-left:3px solid var(--mid);padding:2px 10px;color:var(--muted)}.hc-pace b{color:var(--ink)}

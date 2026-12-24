@@ -122,5 +122,29 @@
   const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const niceLabel = (l) => String(l || "").replace(/\s(\d{1,2})\/(\d{1,2})$/, (m, mo, d) => MON[+mo - 1] ? ` · ${MON[+mo - 1]} ${+d}` : m);
 
-  window.WsUtil = {esc, money, px, pct, time12, spark, dots, display, setDisplay, stream, streamPlan, niceLabel};
+  /**
+   * How many contracts fit your rules at an option price (per share): the most whose total cost stays within
+   * max_order and whose loss at the stop (stop_pct off the price) stays within max_loss. A max_loss of 0 or null
+   * means no dollar cap on the loss. Worked in whole cents so $0.07 with a $700 cap is 100, not 99.
+   * Returns {qty, cost, loss, each, lossEach, limit: "cost" | "loss" | null, broken: [...]} or {error}.
+   */
+  function sizeFor(price, limits) {
+    const p = Number(String(price == null ? "" : price).trim().replace(/^\$/, ""));
+    if (!isFinite(p) || p <= 0) return {error: "Enter the option price per share, like 1.25."};
+    if (p > 10000) return {error: "That price looks too high."};
+    const L = limits || {}, stop = Number(L.stop_pct), maxOrder = Number(L.max_order), maxLoss = Number(L.max_loss);
+    if (!(maxOrder > 0) || !(stop > 0 && stop < 100)) return {error: "Your max a trade or stop isn't set."};
+    const eachC = Math.round(p * 10000);                    // one contract (100 shares), in cents
+    const lossC = eachC * stop / 100;                       // lost on one contract at the stop, in cents
+    const byCost = Math.floor(Math.round(maxOrder * 100) / eachC);
+    const byLoss = maxLoss > 0 ? Math.floor(Math.round(maxLoss * 100) / lossC + 1e-9) : Infinity;
+    const qty = Math.max(0, Math.min(byCost, byLoss));
+    const broken = [];
+    if (byCost < 1) broken.push("cost");
+    if (byLoss < 1) broken.push("loss");
+    return {qty, each: eachC / 100, lossEach: Math.round(lossC) / 100, cost: qty * eachC / 100,
+      loss: Math.round(qty * lossC) / 100, limit: byCost === byLoss ? "both" : byCost < byLoss ? "cost" : "loss", broken};
+  }
+
+  window.WsUtil = {esc, money, px, pct, time12, spark, dots, display, setDisplay, stream, streamPlan, niceLabel, sizeFor};
 })();

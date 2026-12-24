@@ -78,6 +78,17 @@ class DeskOptionsTests(unittest.TestCase):
         self.assertEqual(body["limits"]["max_order"], options.DEFAULT_MAX_OPTION_ORDER_USD)
         self.assertEqual(options.DEFAULT_MAX_OPTION_ORDER_USD, float(EXAMPLE_RULES["max_option_order_usd"]))
 
+    def test_limits_carry_the_stop_percent_for_the_size_calculator(self):
+        with mock.patch.object(server, "run_quick", return_value=""):
+            _, body = server.desk_options_page({"symbol": "AMD"})
+        want = float(EXAMPLE_RULES.get("options_stop_loss_pct") or 15)
+        self.assertEqual(body["limits"]["stop_pct"], want)
+        server._desk_opts.clear()
+        bare = {k: v for k, v in EXAMPLE_RULES.items() if k not in ("options_stop_loss_pct", "options_take_profit_pct")}
+        with mock.patch.object(server, "rules", return_value=bare), mock.patch.object(server, "run_quick", return_value=""):
+            _, body = server.desk_options_page({"symbol": "AMD"})
+        self.assertEqual(body["limits"]["stop_pct"], 15)
+
     def test_gives_the_picked_call_and_put_with_buy_sell_and_stop(self):
         import json
         with mock.patch.object(server, "run_quick", return_value=json.dumps(CARD)) as run:

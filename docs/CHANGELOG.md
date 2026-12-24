@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Size calculator on each signal card
+- Each Desk signal card has an "Option price" box (filled with the card's buy limit) that says how many contracts
+  fit your rules at that price: the most that keep the cost within your max a trade and the loss at your stop
+  (−15% unless your rules say otherwise) within your max loss per trade, with the cost and the loss at the stop for
+  that count and which limit capped it. When even 1 contract breaks a rule it says which one, in red.
+- What you type stays put while prices update. The math is `WsUtil.sizeFor` (whole cents); the stop % now comes
+  with the card's limits from `/api/desk-options`. The card's own count can differ by one contract when the stop
+  rounds to the option's tick. Information only: it places nothing.
+
 ### Last prices after the close
 - Outside market hours the Desk's Signals rows and Watchlist show the last session's close and that day's change
   ("$680.56 close · −0.4%") in quiet grey instead of "–". It is labelled as the close (hover for the day) and never
