@@ -54,5 +54,22 @@
   st.textContent = STYLES;
   document.head.appendChild(st);
 
-  window.WsUtil = {esc, money, px, pct, time12, spark, dots};
+  // Display choices for this browser only (nothing is sent to the tracker): calm motion and local time.
+  const DISPLAY_KEY = "tt-display";
+  function display() {
+    try { return {calm: false, localTime: false, ...JSON.parse(localStorage.getItem(DISPLAY_KEY) || "{}")}; } catch (e) { return {calm: false, localTime: false}; }
+  }
+  function setDisplay(next) {
+    const d = {...display(), ...next};
+    try { localStorage.setItem(DISPLAY_KEY, JSON.stringify(d)); } catch (e) { /* private window: applies until reload */ }
+    applyDisplay(d);
+    return d;
+  }
+  function applyDisplay(d) { document.documentElement.dataset.motion = d.calm ? "calm" : ""; }
+  const calmCss = document.createElement("style");
+  calmCss.textContent = `html[data-motion="calm"] *,html[data-motion="calm"] *::before,html[data-motion="calm"] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}`;
+  document.head.appendChild(calmCss);
+  applyDisplay(display());
+
+  window.WsUtil = {esc, money, px, pct, time12, spark, dots, display, setDisplay};
 })();

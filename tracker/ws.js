@@ -36,7 +36,12 @@
   $("collapseBtn").addEventListener("click", () => { const on = !document.body.classList.contains("collapsed"); store.set("sideCollapsed", on); setCollapsed(on); });
   setCollapsed(store.get("sideCollapsed", false));
   const clockFmt = new Intl.DateTimeFormat("en-US", {timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit"});
-  function tick() { $("clock").textContent = " · " + clockFmt.format(new Date()) + " ET"; }
+  const localFmt = new Intl.DateTimeFormat("en-US", {hour: "numeric", minute: "2-digit", timeZoneName: "short"});
+  const sameZone = () => new Date().toLocaleString("en-US", {timeZone: "America/New_York"}) === new Date().toLocaleString("en-US");
+  function tick() {
+    const local = WsUtil.display().localTime && !sameZone() ? " · " + localFmt.format(new Date()) + " your time" : "";
+    $("clock").textContent = " · " + clockFmt.format(new Date()) + " ET" + local;
+  }
   const OPEN_STATES = ["no-trade", "open", "closing"];
   function drawMarket() {
     const w = state.today && state.today.window;

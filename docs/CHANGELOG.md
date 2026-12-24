@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Display settings
+- The bell's Settings view adds a Display section (this browser only, applies at once): Calm motion turns off
+  moving and fading effects on the new Desk even when macOS allows motion; "Show my time beside ET" adds your
+  Mac's time to the header clock when it isn't New York time. Every other time stays ET, like the market and
+  your rules.
+
 ### IV by expiration
 - Old screen › Trade card (calls or puts): an "IV by expiration" table for the stock (nearest 8 expirations
   within 60 days): days, at-the-money IV and the move each prices in, with one sentence comparing the front

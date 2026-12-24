@@ -58,12 +58,15 @@
       const rows = SWITCHES.map(([k, name, help]) => `<label class="al-sw"><input type="checkbox" data-akey="${k}" ${draft[k] ? "checked" : ""}>` +
         `<span><b>${esc(name)}</b><small>${esc(help)}</small></span></label>`).join("");
       const lead = choices.map((h) => `<button type="button" class="seg ${draft.alert_lead_hours === h ? "on" : ""}" data-alead="${h}" aria-pressed="${draft.alert_lead_hours === h}">${h} h</button>`).join("");
-      return `<div class="chead"><h2>Alert settings</h2><span class="spacer"></span><button class="iconbtn" type="button" data-aclose aria-label="Close alerts">×</button></div>` +
+      return `<div class="chead"><h2>Settings</h2><span class="spacer"></span><button class="iconbtn" type="button" data-aclose aria-label="Close alerts">×</button></div>` +
         `<div class="al-test"><button class="btn" type="button" data-atest>Play test sound</button><small>Banners come from macOS. If you see them without sound, check System Settings › Notifications and Focus.</small></div>` +
         `<div class="al-sws">${rows}</div><div class="al-lead"><b>Calendar lead time</b><div class="al-segs" role="group" aria-label="Lead time">${lead}</div>` +
         `<small>How long before a release or an earnings report you hear about it.</small></div>` +
         `<p class="meta al-note" aria-live="polite">${esc(note || "Changes aren't saved until you choose Save.")}</p>` +
-        `<div class="al-actions"><button class="btn" type="button" data-acancel>Cancel</button><button class="btn primary" type="button" data-asave>Save</button></div>`;
+        `<div class="al-actions"><button class="btn" type="button" data-acancel>Cancel</button><button class="btn primary" type="button" data-asave>Save</button></div>` +
+        `<div class="al-sws al-disp"><b class="al-sub">Display (this browser only, applies at once)</b>` +
+        `<label class="al-sw"><input type="checkbox" data-disp="calm" ${window.WsUtil.display().calm ? "checked" : ""}><span><b>Calm motion</b><small>Turns off moving and fading effects, even when the Mac allows them.</small></span></label>` +
+        `<label class="al-sw"><input type="checkbox" data-disp="localTime" ${window.WsUtil.display().localTime ? "checked" : ""}><span><b>Show my time beside ET</b><small>Adds your Mac's time to the clock when it isn't New York time. Every other time stays ET, like the market and your rules.</small></span></label></div>`;
     }
     async function openSettings() {
       view = "settings"; draft = null; note = ""; paint();
@@ -122,6 +125,8 @@
       else if (t.closest("[data-asave]")) post("/api/alert-settings", {settings: draft}).then((d) => { draft = {...d.settings}; note = "Saved."; view = "list"; paint(); }, (er) => { note = er.message; paint(); });
     });
     panel.addEventListener("change", (e) => {
+      const disp = e.target.dataset && e.target.dataset.disp;
+      if (disp) { window.WsUtil.setDisplay({[disp]: e.target.checked}); return; }
       const k = e.target.dataset && e.target.dataset.akey;
       if (k && draft) draft[k] = e.target.checked;
     });
@@ -155,6 +160,7 @@
 .al-lead{display:flex;flex-direction:column;gap:6px;margin:12px 0 4px;font-size:13px}.al-segs{display:flex;gap:6px}
 .al-segs .seg{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:10px;padding:5px 12px;font:600 12px var(--mono);cursor:pointer}
 .al-segs .seg.on{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.al-disp{margin-top:12px}.al-sub{display:block;font-size:13px;padding:8px 0 2px}
 .al-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
 @media (prefers-reduced-motion:no-preference){.al-panel{animation:al-in .14s ease-out}@keyframes al-in{from{opacity:0;transform:translateY(-4px)}}}`;
   const st = document.createElement("style");
