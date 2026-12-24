@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Options flow: basis labels, coverage sentence, names table
+- Every flow total now says what it counts and over what time, right beside it, from one function
+  (flownames.basis): the tiles ("Last 15 min (1:50 PM–2:05 PM ET) · all reads"), the running chart
+  ("Whole day, 9:42 AM–2:05 PM ET") and the names table.
+- Under the chart, a plain coverage sentence: "Session so far · complete…", "Closed session · partial. No reads
+  9:30 AM–9:44 AM ET. Totals leave those minutes out.", or that the day has no coverage record.
+- Names today: every ticker recorded that day, split into bullish and bearish names by lean (call premium net
+  minus put premium net), with calls net, puts net and reads, the share the top rows hold and "+N more", and an
+  "Only my board" filter. Click a tracked ticker to open it.
+- Flow here comes from one-minute option-chain reads, not single prints, so there is no "n fills" grouping;
+  the page says so.
+
 ### Calendar block and Sources & freshness
 - Morning brief: a Calendar card with a five-trading-day strip (event counts, how many are high impact,
   earnings on the board, "Quiet" days), the next release with a countdown, the chosen day's releases marked

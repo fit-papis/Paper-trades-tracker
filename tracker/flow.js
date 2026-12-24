@@ -72,6 +72,13 @@
 .fl-cov .ok{color:var(--buy)}.fl-cov .part{color:var(--warn)}
 @media (max-width:520px){.fl-chart text{display:none}}.fl-warn{color:var(--warn);font-size:13px;margin:0}
 .fl-empty{color:var(--muted);text-align:center;padding:26px 8px}
+.fl-basis{font-size:12.5px;color:var(--muted);margin:0 0 6px}.fl-basis b{color:var(--ink);font-weight:600}
+.fl-nhead{display:flex;align-items:center;gap:12px}.fl-nhead h3{margin:0}.fl-chk{margin-left:auto;font-size:12.5px;display:flex;gap:6px;align-items:center}
+.fl-ngrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}@media (max-width:760px){.fl-ngrid{grid-template-columns:1fr}}
+.fl-names{width:100%;border-collapse:collapse;font-size:13px}.fl-names th{text-align:left;color:var(--muted);font-weight:600;font-size:12px;padding:0 6px 6px 0}
+.fl-names td{border-top:1px solid var(--line);padding:6px 6px 6px 0;font-variant-numeric:tabular-nums}
+.fl-link{border:none;background:none;padding:0;color:var(--ink);font-weight:600;text-decoration:underline;cursor:pointer}
+.fl-onb{color:var(--muted);font-size:11px}
 .fl-x{border:none;background:none;color:var(--muted);padding:2px 6px;font-size:12.5px;text-decoration:underline}
 @media (max-width:520px){.fl-tile b{font-size:20px}.fl-ladder{gap:0 6px}.fl-amt{font-size:12px}.fl-strike{font-size:13px;padding:5px 6px!important}}`;
   document.head.appendChild(style);
@@ -97,6 +104,22 @@
     if (!later.length) return null;
     if (!n) return later[0];
     return later.find((x) => (Date.parse(expDate(x) + "T00:00:00Z") - t0) / 864e5 >= n) || later[later.length - 1];
+  }
+
+  function namesTable(n, boardOnly, known, basis) {
+    if (!n || !n.count) return "";
+    const pick = (rs) => boardOnly ? rs.filter((r) => r.board) : rs;
+    const row = (r) => `<tr><td>${known.has(r.symbol) ? `<button class="fl-link" data-sym="${esc(r.symbol)}">${esc(r.symbol)}</button>` : esc(r.symbol)}${r.board ? ' <small class="fl-onb">board</small>' : ""}</td>` +
+      `<td class="${tone(r.lean)}">${money(r.lean)}</td><td>${money(r.call_net)}</td><td>${money(r.put_net)}</td><td>${r.reads}</td></tr>`;
+    const side = (title, x) => {
+      const rs = pick(x.rows);
+      const foot = boardOnly ? "" : x.share_pct != null ? `<p class="fl-note">Top ${x.rows.length} · ${x.share_pct}% of all lean${x.more ? ` · +${x.more} more · ${money(x.more_lean)}` : ""}</p>` : "";
+      return `<div><h3>${title}</h3>${rs.length ? `<table class="fl-names"><thead><tr><th>Ticker</th><th>Lean</th><th>Calls net</th><th>Puts net</th><th>Reads</th></tr></thead><tbody>${rs.map(row).join("")}</tbody></table>` : `<p class="fl-note">${boardOnly ? "None on your board." : "None."}</p>`}${foot}</div>`;
+    };
+    return `<div class="fl-box"><div class="fl-nhead"><h3>Names today</h3><label class="fl-chk"><input type="checkbox" id="flBoard" ${boardOnly ? "checked" : ""}> Only my board</label></div>
+      <p class="fl-basis">${esc(basis ? basis.names : "")}</p>
+      <div class="fl-ngrid">${side("Bullish names", n.bullish)}${side("Bearish names", n.bearish)}</div>
+      <p class="fl-note">${esc(n.rule)} Each read is one row per contract per minute from the option chain, so trades aren't grouped into fills.</p></div>`;
   }
 
   function load() {
@@ -158,6 +181,7 @@
 
   function mount(root, token) {
     const view = {symbol: null, window: 3, strikes: 7, at: null, date: null, ...load()};
+    let boardOnly = false;
     let data = null, timer = null, busy = false, notice = "", asked = 0, said = null;   // said: {text, bad, undo}
 
     root.innerHTML = `<div class="fl">
@@ -289,10 +313,13 @@
           <span>Data: <b>Yahoo, ~15 min behind</b></span>
           <button class="fl-x" data-remove="${esc(v.symbol)}">Stop tracking ${esc(v.symbol)}</button></div>
         ${coverage(v)}
+        ${v.basis ? `<p class="fl-basis">Totals: <b>${esc(v.basis.tiles)}</b></p>` : ""}
         <div class="fl-tiles">${tiles(v)}</div>
         <div class="fl-legend"><span><i class="fl-sw buy"></i>Buy</span><b>CALLS ← → PUTS</b><span><i class="fl-sw sell"></i>Sell</span></div>
         <div class="fl-box">${ladder(v)}</div>
-        <div class="fl-box"><h3>Running net premium today</h3>${chart(v.series)}</div>
+        <div class="fl-box"><h3>Running net premium today</h3>${v.basis ? `<p class="fl-basis">${esc(v.basis.chart)}</p>` : ""}${chart(v.series)}
+          ${v.coverage_line ? `<p class="fl-note">${esc(v.coverage_line)}</p>` : ""}</div>
+        ${namesTable(data.names, boardOnly, new Set([...(data.symbols || []), ...(data.auto || [])].map((i) => i.symbol)), v.basis)}
         <p class="fl-note">Yahoo's free option data runs about 15 minutes behind, so "Updated" is the time of the newest trade it has shown.
           Buy means the trade printed near the ask, sell near the bid; that split is an estimate from quotes, not the exchange tape.
           Totals run from when tracking started that day (${esc(clock(v.since))}); keep the app open from 9:30 to catch the open.
@@ -357,6 +384,7 @@
       else if (el.id === "flDate") { view.date = el.value === v.dates[0] ? null : el.value; view.at = null; }
       else if (el.id === "flTime") { const i = Number(el.value); view.at = i >= v.times.length - 1 ? null : v.times[i]; }
       else if (el.id === "flExp") return void change("expiry", v.symbol, {expiry: Number(el.value)});
+      else if (el.id === "flBoard") { boardOnly = el.checked; }
       else return;
       refresh();
     });

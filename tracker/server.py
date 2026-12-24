@@ -261,7 +261,15 @@ def flow_page(q: dict) -> dict:
     data = flow.page(q.get("symbol") or None, _int(q.get("window"), "window", 3), _int(q.get("strikes"), "strikes", 7),
                      q.get("at") or None, q.get("date") or None, now)
     held_back = [x for x in COLLECTOR.skipped if x["why"].startswith("Yahoo")]
-    return {**data, "errors": COLLECTOR.errors, "suggest": flow_suggestions(now), "max_symbols": flow.MAX_SYMBOLS,
+    from tracker import flownames
+    day = (data.get("view") or {}).get("date")
+    try:
+        board = {s for s, _ in monitor.board_symbols(now.date().isoformat(), monitor.positions(now.date().isoformat()))}
+    except (OSError, ValueError) as e:
+        log.warning("flow names: board: %s", e)
+        board = set()
+    names = flownames.names(day, board) if day else None
+    return {**data, "names": names, "errors": COLLECTOR.errors, "suggest": flow_suggestions(now), "max_symbols": flow.MAX_SYMBOLS,
             "auto_skipped": held_back + data.get("auto_skipped", []), "auto_max": flow.max_total(flow.config())}
 
 

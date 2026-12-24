@@ -473,6 +473,9 @@ def page(symbol: Optional[str], window_min: int, strikes: int, at: Optional[str]
                                              reason=None if live else freshness.CLOSED_REASON)}
         if body["spot"] is None:
             body = {**body, "spot": state.get("spot")}
+        from tracker import flownames
+        body = {**body, "basis": flownames.basis(window_min, body.get("since"), body.get("updated"), at),
+                "coverage_line": flownames.coverage_line(body.get("audit"), live)}
     return {**out, "view": body}
 
 
