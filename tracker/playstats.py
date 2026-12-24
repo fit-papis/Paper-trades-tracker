@@ -81,7 +81,8 @@ CUTS: dict[str, Callable[[dict], bool]] = {
     "Calls": lambda p: p["kind"] == "call",
     "Puts": lambda p: p["kind"] == "put",
     "Prime": lambda p: bool(p.get("prime")),
-    "Not Prime": lambda p: not p.get("prime"),
+    "Not Prime": lambda p: not p.get("prime") and not p.get("prime_paused"),
+    "Prime paused": lambda p: bool(p.get("prime_paused")),
     "Index": lambda p: tape.is_index(p["symbol"]),
     "Single names": lambda p: not tape.is_index(p["symbol"]),
 }

@@ -26,7 +26,8 @@ from urllib.parse import parse_qs, urlparse
 
 from tracker import (accounts, bars, clock, enginescore, flow, freshness, follows, health, indicators, keylevels, leanline, liveapi, orbdata, recap, tradestats, monitor, netguard, plays,
                      playscan, playspage, secure)
-from tracker.skills import APP_ROOT, TRADER, read_json
+from tracker import deskalerts, events, livestream
+from tracker.skills import APP_ROOT, TRADER, append_jsonl, read_json
 
 log = logging.getLogger("server")
 
@@ -745,6 +746,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(*liveapi.strikes_page(q, rules()))
             if url.path == "/api/alerts":
                 return self._json(*alerts_page(q))
+            if url.path == "/api/alert-settings":
+                return self._json(200, {"settings": deskalerts.settings(rules()), "lead_choices": list(deskalerts.LEAD_CHOICES)})
             if url.path == "/api/catalysts":
                 return self._json(*catalysts_page())
             if url.path == "/api/trade-template":
@@ -854,6 +857,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, flow_change(body))
             if self.path == "/api/plays":
                 return self._json(200, plays_change(body))
+            if self.path == "/api/alert-settings":
+                return self._json(200, {"settings": deskalerts.save_settings(body.get("settings"))})
+            if self.path == "/api/test-sound":
+                return self._json(200, deskalerts.test_sound(livestream.play))
             if self.path != "/api/run":
                 return self._json(404, {"error": "not found"})
             job = start_job(str(body.get("action", "")), body.get("params") or {}, self._practice_now(body.get("now")))
@@ -908,6 +915,41 @@ def audit_post(path: str, body: dict) -> None:
         log.warning("audit log: %r", e)
 
 
+def send_desk_alerts(alerts: list) -> None:
+    """Through the live watcher when it runs (privacy, the alerts log, the bell); else a banner and the log."""
+    if LIVE:
+        LIVE.fire(alerts)
+        return
+    for a in alerts:
+        ok = livestream.notify(a)
+        append_jsonl(livestream.ALERT_LOG, {"date": clock.now_ny().date().isoformat(), "at": clock.now_ny().strftime("%H:%M:%S"),
+                                            **a._asdict(), "banner": ok, "spoken": None})
+
+
+def desk_checker() -> "deskalerts.Checker":
+    from tracker import held, leanline, liveapi, monitor, newsfeed
+    def board() -> list[str]:
+        today = clock.now_ny().date().isoformat()
+        return [s for s, _ in monitor.board_symbols(today, monitor.positions(today))]
+    def levels(sym, now):
+        saved = (read_json(keylevels._path(now.date().isoformat())) or {}).get(sym)
+        return keylevels.get(sym, now) if saved and not saved.get("error") else None
+    sources = {"events": events.all_events, "board": board,
+               "earnings": lambda: ((read_json(newsfeed.CACHE) or {}).get("data") or {}).get("earnings") or [],
+               "held": lambda: held.load()["open"], "mark": liveapi._mark, "market_open": livestream.market_open,
+               "levels": levels, "lean": lambda now: leanline.page(int(rules().get("or_minutes") or 30), now)}
+    return deskalerts.Checker(rules, send_desk_alerts, sources)
+
+
+def desk_alerts_loop(stop, every_s: int = 60) -> None:
+    checker = desk_checker()
+    while not stop.wait(every_s):
+        try:
+            checker.run_once(clock.now_ny())
+        except Exception as e:  # noqa: BLE001 - the loop keeps going
+            log.warning("desk alerts: %r", e)
+
+
 def rules() -> dict:
     return {**(read_json(TRADER / "config.json") or {}), **(read_json(TRADER / "tracker.json") or {})}
 
@@ -930,6 +972,7 @@ def serve(port: int, open_browser: bool = True, live=None) -> int:
         webbrowser.open(url)
     stop_flow = COLLECTOR.start(playscan.on_poll)   # option flow + plays, once a minute during market hours
     threading.Thread(target=keylevels.run_retries, args=(stop_flow,), daemon=True, name="levels-retry").start()
+    threading.Thread(target=desk_alerts_loop, args=(stop_flow,), daemon=True, name="desk-alerts").start()
     from tracker import awake      # no idle sleep 9:00-4:15 on trading days ("keep_awake": false turns it off)
     threading.Thread(target=awake.run, args=(stop_flow, lambda: rules().get("keep_awake", True) is not False),
                      daemon=True, name="keep-awake").start()

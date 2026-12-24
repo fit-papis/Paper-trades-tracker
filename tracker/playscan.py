@@ -695,9 +695,18 @@ def track(now: dt.datetime, path=None, chain_for: Callable = _chain,
 def push(p: dict) -> None:
     """A Mac notification for a new play (at most one per play every 30 minutes)."""
     from tracker import livealert, livestream
+    from tracker import deskalerts, monitor
     c = cfg()
     if c.get("plays_notify") is False:
         return
+    now_ts = clock.now_ny().timestamp()
+    if deskalerts.throttled(_PUSHED, p["symbol"], "PLAY", now_ts):
+        return                                          # at most one new-play banner per ticker every 15 minutes
+    if c.get("alert_board_only"):
+        today = clock.now_ny().date().isoformat()
+        if p["symbol"] not in {s for s, _ in monitor.board_symbols(today, monitor.positions(today))}:
+            return
+    _PUSHED["%s|PLAY" % p["symbol"]] = now_ts
     if c.get("notify_privacy"):
         title, body = "New play", "Open the Plays tab"
     else:
@@ -709,6 +718,7 @@ def push(p: dict) -> None:
         plays.save([{**x, "pushed_ts": clock.now_ny().timestamp()} if x["id"] == p["id"] else x for x in items])
 
 
+_PUSHED: dict = {}
 _pruned: dict = {}
 
 

@@ -11,7 +11,8 @@ from tracker.skills import read_jsonl
 MAX_SHOWN = 200
 ACTION_KINDS = ("GO", "PUTGO", "SELL", "CHASE")   # the alerts that ask you to do something now
 LABELS = {"GO": "BUY CALL", "PUTGO": "BUY PUT", "SELL": "SELL", "CHASE": "CHASE", "HEALTH": "Feed", "PLAY": "Play",
-          "PREMARKET": "Pre-market"}
+          "PREMARKET": "Pre-market", "RELEASE": "Release", "EARNINGS": "Earnings", "HELD_UP": "Up from entry",
+          "KEY_LEVEL": "Key level", "LEAN": "Lean"}
 
 
 def _row(r: dict) -> dict:

@@ -399,6 +399,10 @@ class Watcher:
                 self.put_states[sym] = pst2
                 self._fire(alerts, today)
 
+    def fire(self, alerts: list) -> None:
+        """Alerts from another part of the app (desk alerts), sent and logged like the watcher's own."""
+        self._fire(alerts, clock.now_ny().date().isoformat())
+
     def _fire(self, alerts: list, today: str) -> None:
         tcfg = self._cfg()[1]
         hide, talk = bool(tcfg.get("notify_privacy")), tcfg.get("speak_alerts", True)
