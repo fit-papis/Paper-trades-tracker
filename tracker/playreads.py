@@ -101,7 +101,8 @@ def chart(kind: str, rows: list[dict], rule: str = CHART_RULE) -> dict:
     a = _side(last - vw, up)
     b = a if op is None else _side(last - op, up)
     word = "supportive" if a and b else "against" if a is False and b is False else "mixed"
-    return {"ok": a and b, "word": word, "vwap": vw, "open": op, "close": last, "rule": rule}
+    return {"ok": a and b, "word": word, "vwap": vw, "open": op, "close": last, "rule": rule,
+            "bar_at": rows[-1]["t"][11:16] if isinstance(rows[-1].get("t"), str) else None}
 
 
 def charts(kind: str, rows: list[dict]) -> dict:

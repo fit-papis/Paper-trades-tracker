@@ -7,7 +7,7 @@ import datetime as dt
 import time
 from typing import Optional
 
-from tracker import clock, events, flow, habits, playedge, pacecues, playbadges, playreads, plays, playscan, playstats, shadows
+from tracker import clock, events, flow, habits, playedge, pacecues, playbadges, playplan, playreads, pctfmt, plays, playscan, playstats, shadows
 
 SORTS = ("newest", "peak", "now")
 
@@ -97,14 +97,14 @@ def playback(p: dict, o: dict) -> list[dict]:
         return max(0, h * 60 + m - (start.hour * 60 + start.minute))
     ev = [{"kind": "entry", "text": "Entry %s" % _usd(o["entry"]), "at": start.strftime("%H:%M"), "after": 0}]
     if o["low_at"]:
-        ev.append({"kind": "low", "text": "Low before peak %+.0f%% (%s)" % (o["low_pct"], _usd(o["low"])), "at": o["low_at"]})
+        ev.append({"kind": "low", "text": "Low before peak %s (%s)" % (pctfmt.label(o["low_pct"]), _usd(o["low"])), "at": o["low_at"]})
     ev += [{"kind": "stone", "text": "+%d%% reached (%s)%s" % (s["pct"], _usd(s["price"]), "" if s["before_stop"] else " after the stop"),
             "at": s["at"]} for s in o["milestones"] if s["reached"]]
     if o["stop_at"]:
         ev.append({"kind": "stop", "text": "Stop crossed (%s)" % _usd(o["stop_px"]), "at": o["stop_at"]})
     if o["peak_pct"] > 0:
-        ev.append({"kind": "peak", "text": "Peak %+.0f%% (%s)" % (o["peak_pct"], _usd(o["peak"])), "at": o["peak_at"]})
-    ev.append({"kind": "now", "text": "Now %+.0f%%" % o["now_pct"], "at": o["now_at"]})
+        ev.append({"kind": "peak", "text": "Peak %s (%s)" % (pctfmt.label(o["peak_pct"]), _usd(o["peak"])), "at": o["peak_at"]})
+    ev.append({"kind": "now", "text": "Now %s" % pctfmt.label(o["now_pct"]), "at": o["now_at"]})
     multi_day = p["date"] != dt.datetime.fromtimestamp((events.tradable_points(p.get("path") or []) or [[p["alert_ts"]]])[-1][0], plays.NY).date().isoformat()
     for e in ev:
         e.setdefault("after", None if multi_day else at(e["at"]))
@@ -167,7 +167,7 @@ def detail(p: dict, o: dict, cfg: dict, now: dt.datetime, finished: list[dict]) 
     live = plays.alive(p, now.date())
     return {"id": p["id"], "label": plays.label(p), "symbol": p["symbol"], "kind": p["kind"], "strike": p["strike"],
             "expiry": p["expiry"], "contract": p["contract"], "date": p["date"], "alert_at": p["alert_at"][11:16],
-            "status": "open" if live else p.get("status"), "source": p.get("source"), "alerts": p.get("alerts") or [],
+            "status": "final" if playbadges.quote_state(p, o, now) == "final" else "open" if live else p.get("status"), "source": p.get("source"), "alerts": p.get("alerts") or [],
             "prime": bool(p.get("prime")), "style": plays.style(p["expiry"], dt.date.fromisoformat(p["date"])),
             "outcome": o, "momentum": plays.momentum(o, pacecues.settings(cfg)), "follow": plays.follow_through(finished, float(cfg.get("options_stop_loss_pct") or 15)),
             "playback": playback(p, o), "thesis": p.get("thesis"), "context": p.get("context"), "reads": p.get("reads") or {},
@@ -177,4 +177,23 @@ def detail(p: dict, o: dict, cfg: dict, now: dt.datetime, finished: list[dict]) 
             "stack": p.get("stack"), "contracts": p.get("contracts") or [], "swing_plan": swing_plan(p),
             "tags": p.get("tags") or [], "risk": p.get("risk") or "full", "filters": p.get("filters") or {},
             "path": [[t, px] for t, px in events.tradable_points(p.get("path") or [])],
-            "levels": levels(p, now), "sizing": plays.sizing(o["now"], cfg, cap) if live else None, "flow": flow_read(p)}
+            "levels": levels(p, now), "sizing": plays.sizing(o["now"], cfg, cap) if live else None, "flow": flow_read(p),
+            **plan_parts(p, o, now, live)}
+
+
+def plan_parts(p: dict, o: dict, now: dt.datetime, live: bool) -> dict:
+    """The trade-plan pieces (playplan): alert premium, spread-and-chase check, invalidation, Support /
+    Counterpoint with evidence times, best bid beside best trade."""
+    prem = p.get("premium") or {}
+    inv = None
+    if p.get("invalidation") and p["date"] == now.date().isoformat():
+        rows = playreads.done(playreads.session(p["symbol"]), now.timestamp())
+        inv = playplan.invalidation_state(p["invalidation"], p["kind"], rows, p["alert_at"][11:16],
+                                          rows[-1]["close"] if rows else None)
+    elif p.get("invalidation"):
+        inv = {**p["invalidation"], "state": None, "crossed_at": None, "away": None}
+    return {"alert_premium": (prem.get("buy") or 0) + (prem.get("sell") or 0) or None,
+            "spread": playplan.spread_check(p.get("quote"), float(p["entry"]), live and events.tradable(now)),
+            "alert_quote": p.get("alert_quote"), "invalidation": inv,
+            "evidence": playplan.support_lines(p.get("evidence"), p["kind"]),
+            "best": playplan.best_line(p.get("best"))}

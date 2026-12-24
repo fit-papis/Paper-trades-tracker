@@ -397,7 +397,10 @@ def with_price(p: dict, epoch_s: float, px: float, quote: Optional[dict] = None)
     if path and int(path[-1][0] // 60) == int(epoch_s // 60):
         path = path[:-1]
     path = (path + [[round(epoch_s), round(px, 4)]])[-MAX_POINTS:]
-    return {**p, "path": path, **({"quote": quote} if quote else {})}
+    from tracker import playplan
+    best = playplan.note_best(p.get("best"), quote, dt.datetime.fromtimestamp(epoch_s, NY).strftime("%H:%M"),
+                              float(p.get("alert_ts") or 0))
+    return {**p, "path": path, **({"quote": quote} if quote else {}), **({"best": best} if best else {})}
 
 
 def alive(p: dict, today: dt.date) -> bool:

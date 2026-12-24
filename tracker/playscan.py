@@ -28,7 +28,7 @@ import logging
 import threading
 from typing import Callable, Optional
 
-from tracker import chartwait, clock, events, flow, optchain, playfilters, playreads, plays, shadows
+from tracker import chartwait, clock, events, flow, optchain, playfilters, playplan, playreads, plays, shadows
 from tracker.skills import TRADER, append_jsonl, read_json, write_json
 
 log = logging.getLogger("tracker.plays")
@@ -363,6 +363,8 @@ def _consider(sym: str, expiry: str, b: dict, ch: dict, newest: int, spot: Optio
                        score=entry["score"], conviction=conviction(f, False, r), tide=r["market"]["tide"],
                        lean=r["market"]["lean"], thesis=thesis(b), trigger=r["trigger"],
                        context=context(sym, b, memory, ts, r), spot=r.get("price") or spot, quote=_quote(row),
+                       alert_quote=_quote(row), evidence=playplan.evidence(r, now),
+                       invalidation=playplan.invalidation(b["kind"], r),
                        premium={"buy": b["buy"], "sell": b["sell"]}, contracts=[b["key"]], pushed_ts=ts,
                        tags=tags, risk="half" if playfilters.half_risk(tags) else "full",
                        otm_pct=shadows.otm_pct(b["kind"], b["strike"], r.get("price") or spot),
@@ -462,7 +464,7 @@ def _k(usd: float) -> str:
 def _quote(row: Optional[dict]) -> Optional[dict]:
     if not row:
         return None
-    return {k: row.get(k) for k in ("bid", "ask", "lastPrice", "volume", "openInterest", "impliedVolatility")}
+    return {k: row.get(k) for k in ("bid", "ask", "lastPrice", "lastTradeDate", "volume", "openInterest", "impliedVolatility")}
 
 
 def _log(day: str, rec: dict) -> None:

@@ -128,6 +128,8 @@ class StraddleTagTests(Base):
         self.assertIn("possible pair", call["tags"])
         self.assertIn("old rule: straddle", call["tags"])
         self.assertEqual(call["pair_check"], {"old": "straddle", "v2": "possible pair"})
+        self.assertEqual(call["alert_quote"]["ask"], 1.0)          # kept even after live quotes replace "quote"
+        self.assertIn("evidence", call)
 
     def test_old_rule_setting_brings_the_block_back(self):
         self.cfg = {"pair_rule": "old"}

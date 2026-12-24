@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Trade plan details on each play
+- The play detail shows the alert's premium, and for open plays in market hours a spread-and-chase check: bid /
+  ask with the spread, the midpoint against the alert's entry, and a "Wide spread" (over 10%) or "No bid" cue.
+- New plays keep their alert-time quote, the chart read's numbers and the bar they came from. The setup read adds
+  the stock invalidation level (VWAP at the alert, "Holding" or "Crossed 10:05" from completed 5-minute closes,
+  and how far away it is), the chart read split into Support and Counterpoint, and when the evidence was observed,
+  received and written. Plays posted before this version don't have these parts.
+- The best bid and the highest trade since the alert are recorded and shown side by side (a trade printed before
+  the alert doesn't count): the bid is what you could have sold at, the midpoint is what the peak uses.
+- Playback text uses the same honest rounding; a same-day play's detail says Final after the close.
+
 ### Five more pace cues (plays and held options)
 - Post-peak collapse (reached the target, now 75%+ under the entry), Near zero (across sessions, $0.10 or less),
   Deep drawdown (across sessions, 75%+ under), Play invalidated (60 minutes in, 30%+ under, never reached the

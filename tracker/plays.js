@@ -356,10 +356,17 @@ table.pl-t{width:100%;border-collapse:collapse;font-size:13px}
     const primeList = Object.keys(pc).length ? `<div class="pl-checks" title="Prime needs all five">${Object.entries(pc).map(([name, ok]) => `<span class="${ok ? "y" : "n"}">${ok ? "✓" : "✕"} ${esc(name)}</span>`).join("")}</div>` : "";
     const lean = d.lean ? `Market leans ${esc(d.lean)} · this play is ${esc({with: "with the lean", counter: "against the lean", neutral: "neutral"}[d.tide] || "—")}` : "";
     const stacked = (d.contracts || []).length > 1 ? `<dt>Stacked</dt><dd>${esc(d.contracts.join(", "))} (${esc(d.stack || "")})</dd>` : "";
+    const inv = d.invalidation;
+    const invRow = inv ? `<dt>Invalidation</dt><dd>${esc(d.symbol)} ${esc(inv.why)}: $${Number(inv.level).toFixed(2)}${inv.state ? `<span class="pl-st ${inv.state === "crossed" ? "invalidated" : "confirmed"}">${inv.state === "crossed" ? "Crossed " + esc(inv.crossed_at) : "Holding"}</span>` : ""}${inv.away ? `<div class="small">${inv.away.usd >= 0 ? "$" + inv.away.usd.toFixed(2) + " away (" + inv.away.pct.toFixed(1) + "%)" : "$" + Math.abs(inv.away.usd).toFixed(2) + " past it"}</div>` : ""}</dd>` : "";
+    const ev = d.evidence;
+    const evRows = ev ? `<dt>Support</dt><dd>${ev.support.length ? ev.support.map(esc).join("<br>") : '<span class="muted">none</span>'}</dd><dt>Counterpoint</dt><dd>${ev.counterpoint.length ? ev.counterpoint.map(esc).join("<br>") : '<span class="muted">none</span>'}</dd>` : "";
+    const evTimes = ev ? `<p class="small">Chart evidence: bar observed ${esc(ev.observed || "?")} · data received ${esc(ev.received || "?")} · written ${esc(ev.written || "?")} (Yahoo bars run about 15 minutes behind).</p>` : "";
+    const sp = d.spread;
+    const spreadBox = sp ? `<div class="pl-box"><div class="pl-k">Before you buy · spread and chase check</div><p>${esc(sp.text)}${sp.mid_text ? "<br>" + esc(sp.mid_text) : ""}</p>${sp.cue ? `<div class="pl-mom"><span class="pl-tag ${esc(sp.cue.tone)}">${esc(sp.cue.tag)}</span><span>${esc(sp.cue.text)}</span></div>` : ""}</div>` : "";
     const ratioBar = o.ratio ? `<div class="pl-rbar"><i style="width:${(100 / (1 + o.ratio)).toFixed(1)}%"></i></div>` : "";
     return `<div class="pl-box">
-      <div class="pl-head"><div><h2>${esc(d.label)}</h2><div class="pl-sub"><span class="pl-b ${d.status === "open" ? "open" : ""}">${esc(d.status === "open" ? "● Open" : d.status)}</span>
-        <span>Alert ${esc(d.date.slice(5).replace("-", "/"))} ${esc(d.alert_at)}</span>${d.prime ? '<span class="pl-b prime">✦ Prime</span>' : ""}<span class="pl-b">${esc(d.style)}</span></div></div>
+      <div class="pl-head"><div><h2>${esc(d.label)}</h2><div class="pl-sub"><span class="pl-b ${d.status === "open" ? "open" : ""}">${esc(d.status === "open" ? "● Open" : d.status === "final" ? "Final" : d.status)}</span>
+        <span>Alert ${esc(d.date.slice(5).replace("-", "/"))} ${esc(d.alert_at)}${d.alert_premium ? " · " + esc(k(d.alert_premium)) + " premium" : ""}</span>${d.prime ? '<span class="pl-b prime">✦ Prime</span>' : ""}<span class="pl-b">${esc(d.style)}</span></div></div>
         <span class="spacer"></span><span class="pl-nav"><button data-step="-1" aria-label="Previous play" ${idx <= 0 ? "disabled" : ""}>↑</button> <span class="small">${idx + 1} / ${list.length}</span> <button data-step="1" aria-label="Next play" ${idx >= list.length - 1 ? "disabled" : ""}>↓</button></span>
         <button data-close aria-label="Close">✕</button></div></div>
     <div class="pl-box"><div class="pl-k">Peak milestones · bid-ask midpoint</div>
@@ -367,11 +374,14 @@ table.pl-t{width:100%;border-collapse:collapse;font-size:13px}
         <div><div class="pl-k">Peak</div><div class="pl-mid ${cls(o.peak_pct)}">${pct(o.peak_pct)}</div><div class="pl-px">${usd(o.peak)}</div></div>
         <div><div class="pl-k">Low before peak</div><div class="pl-mid ${cls(o.low_pct)}">${pct(o.low_pct)}</div><div class="pl-px">${usd(o.low)}</div></div></div>
       ${ladder(o)}</div>
+    ${spreadBox}
     <div class="pl-box"><div class="pl-bar"><span class="pl-k">Playback</span><span style="flex:1"></span><span class="pl-k">Time to peak ${dur(o.to_peak_min)}</span></div>
       <ul class="pl-pb">${d.playback.map(e => `<li><span class="af">${e.after == null ? "" : "+" + dur(e.after)}</span><span class="pl-dot ${esc(e.kind)}"></span><span>${esc(e.text)}</span><span class="tm">${esc(e.at)}</span></li>`).join("")}</ul>
+      ${d.best ? `<p class="small">${esc(d.best)}. Peak above is the bid-ask midpoint; the bid is what you could have sold at.</p>` : ""}
       ${optionChart(d)}</div>
     <div class="pl-box"><div class="pl-bar"><span class="pl-k">Setup read</span><span style="flex:1"></span><span class="pl-k">Snapshot at alert · ${esc(d.alert_at)}</span></div>
-      <dl class="pl-kv"><dt>Setup thesis</dt><dd>${esc(d.thesis || "—")}</dd><dt>Confirmation trigger</dt><dd>${trig}</dd><dt>Regime &amp; context</dt><dd>${esc(d.context || "—")}${lean ? "<div class='small'>" + lean + "</div>" : ""}</dd>${stacked}</dl>
+      <dl class="pl-kv"><dt>Setup thesis</dt><dd>${esc(d.thesis || "—")}</dd><dt>Confirmation trigger</dt><dd>${trig}</dd>${invRow}${evRows}<dt>Regime &amp; context</dt><dd>${esc(d.context || "—")}${lean ? "<div class='small'>" + lean + "</div>" : ""}</dd>${stacked}</dl>
+      ${evTimes}
       ${flagChips}
       <div class="pl-reads" title="A play posts only when these four agree">${reads}</div>
       ${primeList ? `<div class="pl-k" style="margin-top:10px">${d.prime ? "✦ Prime: all five pass" : "Prime check"}</div>${primeList}` : ""}
