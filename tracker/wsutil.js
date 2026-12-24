@@ -128,22 +128,31 @@
    * means no dollar cap on the loss. Worked in whole cents so $0.07 with a $700 cap is 100, not 99.
    * Returns {qty, cost, loss, each, lossEach, limit: "cost" | "loss" | null, broken: [...]} or {error}.
    */
+  // Mirrors options.py (premium_exits + the card's qty) step for step, floats included, so the box and the card's
+  // own count always agree: the price rounds to the option tick, the stop rounds to the tick, a penny option's stop
+  // sits one cent under the entry. tests/test_ws_pure.py checks every price from $0.01 to $15 against the Python.
+  const pyRound = (x) => { const r = Math.round(x); return Math.abs(x % 1) === 0.5 && r % 2 ? r - 1 : r; };   // Python round(): halves to even
+  const round2 = (x) => Number(x.toFixed(2));
+  const tick = (v) => { const step = v >= 3 ? 0.05 : 0.01; return round2(pyRound(v / step) * step); };
   function sizeFor(price, limits) {
     const p = Number(String(price == null ? "" : price).trim().replace(/^\$/, ""));
     if (!isFinite(p) || p <= 0) return {error: "Enter the option price per share, like 1.25."};
     if (p > 10000) return {error: "That price looks too high."};
     const L = limits || {}, stop = Number(L.stop_pct), maxOrder = Number(L.max_order), maxLoss = Number(L.max_loss);
     if (!(maxOrder > 0) || !(stop > 0 && stop < 100)) return {error: "Your max a trade or stop isn't set."};
-    const eachC = Math.round(p * 10000);                    // one contract (100 shares), in cents
-    const lossC = eachC * stop / 100;                       // lost on one contract at the stop, in cents
-    const byCost = Math.floor(Math.round(maxOrder * 100) / eachC);
-    const byLoss = maxLoss > 0 ? Math.floor(Math.round(maxLoss * 100) / lossC + 1e-9) : Infinity;
+    const limit = tick(p);
+    if (!(limit > 0)) return {error: "Enter the option price per share, like 1.25."};
+    let stopPx = tick(limit * (1 - stop / 100));
+    if (stopPx >= limit) stopPx = round2(limit - 0.01);
+    const each = round2(limit * 100), lossEach = round2((limit - stopPx) * 100);
+    const byLoss = maxLoss > 0 && lossEach > 0 ? Math.floor((maxLoss + 0.005) / lossEach) : Infinity;
+    const byCost = each > 0 ? Math.floor((maxOrder + 0.005) / each) : 0;
     const qty = Math.max(0, Math.min(byCost, byLoss));
     const broken = [];
     if (byCost < 1) broken.push("cost");
     if (byLoss < 1) broken.push("loss");
-    return {qty, each: eachC / 100, lossEach: Math.round(lossC) / 100, cost: qty * eachC / 100,
-      loss: Math.round(qty * lossC) / 100, limit: byCost === byLoss ? "both" : byCost < byLoss ? "cost" : "loss", broken};
+    return {qty, price: limit, stopPx, each, lossEach, cost: round2(qty * each), loss: round2(qty * lossEach),
+      limit: byCost === byLoss ? "both" : byCost < byLoss ? "cost" : "loss", broken};
   }
 
   // Your grade read as the review's "Followed my plan?"

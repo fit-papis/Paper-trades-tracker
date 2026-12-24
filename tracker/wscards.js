@@ -98,7 +98,7 @@
     const loss = `loses ${money(r.lossEach, 0)} at the −${lim.stop_pct}% stop (over your ${money(lim.max_loss, 0)} max loss)`;
     if (!r.qty) return `<b class="down">Even 1 contract breaks your rules:</b> it ${r.broken.map((k) => k === "cost" ? cost : loss).join(" and ")}.`;
     const cap = r.limit === "cost" ? "your max a trade" : r.limit === "loss" ? "your max loss" : "both limits";
-    return `<b>${plural(r.qty, "contract")}</b> · cost ${money(r.cost, 0)} · loss at the −${lim.stop_pct}% stop ${money(r.loss, 0)}` +
+    return `<b>${plural(r.qty, "contract")}</b> · cost ${money(r.cost, 0)} · loss at the −${lim.stop_pct}% stop ($${px(r.stopPx)}) ${money(r.loss, 0)}` +
       ` <span class="small">(capped by ${cap})</span>`;
   }
   function sizeBox(sym, kind, o, lim) {

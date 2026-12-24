@@ -32,8 +32,8 @@ class SizeForTests(unittest.TestCase):
         return run("U.sizeFor(%s,%s)" % (json.dumps(price), json.dumps(limits or RULES)))
 
     def test_loss_cap_binds(self):
-        r = self.size(1.25)   # $125 a contract, $18.75 lost at -15%: cost allows 8, loss allows 8
-        self.assertEqual((r["qty"], r["cost"], r["loss"]), (8, 1000, 150))
+        r = self.size(1.25)   # stop rounds to $1.06: $19 lost each, so the loss cap allows 7 (as the card says)
+        self.assertEqual((r["qty"], r["cost"], r["loss"], r["stopPx"]), (7, 875, 133, 1.06))
         r = self.size(2.0)    # $200 a contract: cost allows 5, $30 at the stop allows 5
         self.assertEqual(r["qty"], 5)
         r = self.size(0.8, {**RULES, "max_loss": 50})   # $12 lost each: 4 by loss, 12 by cost
@@ -59,10 +59,23 @@ class SizeForTests(unittest.TestCase):
         r = self.size(11.0, {**RULES, "max_order": 5000})
         self.assertEqual((r["qty"], r["broken"]), (0, ["loss"]))
 
+    def test_agrees_with_the_cards_own_count_at_every_price(self):
+        from tracker import options
+        exits = {"stop_pct": 15.0, "take_profit_pct": 30.0}
+        prices = [round(c / 100, 2) for c in range(1, 1501)]
+        js = run("%s.map((p) => U.sizeFor(p, %s).qty)" % (json.dumps(prices), json.dumps(RULES)))
+        for price, got in zip(prices, js):
+            limit = options._tick(price)
+            loss = options.premium_exits(limit, exits)["loss_each"]
+            cost = round(limit * options.MULTIPLIER, 2)
+            by_loss = int((RULES["max_loss"] + 0.005) // loss) if loss > 0 else 10 ** 6
+            by_cash = int((RULES["max_order"] + 0.005) // cost)
+            self.assertEqual(got, max(0, min(by_loss, by_cash)), price)
+
     def test_bad_prices_and_missing_rules(self):
         for bad in ("", "abc", "0", "-1", None, "20000"):
             self.assertIn("error", self.size(bad))
-        self.assertEqual(self.size("$1.25")["qty"], 8)
+        self.assertEqual(self.size("$1.25")["qty"], 7)
         self.assertIn("error", self.size(1.0, {"max_order": None, "max_loss": 150, "stop_pct": 15}))
         self.assertIn("error", self.size(1.0, {"max_order": 1000, "max_loss": 150}))
 
