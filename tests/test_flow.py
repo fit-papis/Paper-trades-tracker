@@ -276,6 +276,32 @@ class PageAndCollectorTests(TmpFlow):
         col.poll()
         self.assertEqual(col.errors, {})
 
+    def test_five_minutes_without_a_good_read_sends_one_notice_then_one_back(self):
+        flow.add("NVDA")
+        notes, now = [], [at(10, 1)]
+
+        def boom(s, e, age):
+            raise OSError("dns")
+        col = flow.Collector(fetch=boom, now=lambda: now[0], on_health=lambda t, b: notes.append(t))
+        for m in range(1, 9):          # 10:01 .. 10:08, all failing
+            now[0] = at(10, m)
+            col.poll()
+        self.assertEqual(notes, ["Option flow stopped: NVDA"])
+        col._fetch = lambda s, e, age: chain([row(165, 100, 2.0, 1.9, 2.1)], [])
+        now[0] = at(10, 9)
+        col.poll()
+        self.assertEqual(notes, ["Option flow stopped: NVDA", "Option flow is back: NVDA"])
+
+    def test_quiet_but_reading_is_not_a_stall(self):
+        flow.add("NVDA")
+        notes, now = [], [at(10, 1)]
+        col = flow.Collector(fetch=lambda s, e, age: chain([row(165, 100, 2.0, 1.9, 2.1)], []), now=lambda: now[0],
+                             on_health=lambda t, b: notes.append(t))
+        for m in range(1, 12):
+            now[0] = at(10, m)
+            col.poll()
+        self.assertEqual(notes, [])
+
     def test_page_refuses_bad_input(self):
         flow.add("NVDA")
         for args in (("NVDA", 7, 7, None, None), ("NVDA", 3, 99, None, None), ("NVDA", 3, 7, "noon", None),

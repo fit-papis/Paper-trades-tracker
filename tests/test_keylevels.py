@@ -190,6 +190,38 @@ class StoreTests(unittest.TestCase):
         self.calls = 0
         self.assertNotIn("error", keylevels.get("SPY", NOW, fetch=self.fetch, price=self.price))
 
+    def test_failed_refresh_keeps_the_good_card(self):
+        def boom(symbol, expiry=None):
+            raise optchain.ChainError("down")
+        self.calls = 0
+        good = keylevels.get("SPY", NOW, fetch=self.fetch, price=self.price)
+        out = keylevels.get("SPY", NOW + dt.timedelta(hours=1), refresh=True, fetch=boom, price=self.price)
+        self.assertNotIn("error", out)
+        self.assertEqual(out["call_wall"], good["call_wall"])
+        self.assertIn("Refresh failed", out["freshness"]["reason"])
+        again = keylevels.get("SPY", NOW + dt.timedelta(hours=2), fetch=self.fetch, price=self.price)
+        self.assertEqual(again["built"], good["built"])     # the saved card was not overwritten
+
+    def test_late_rebuild_carries_the_morning_regime(self):
+        self.calls = 0
+        morning = NOW.replace(hour=9, minute=1)
+        first = keylevels.get("SPY", morning, fetch=self.fetch, price=self.price)
+        late = keylevels.get("SPY", NOW.replace(hour=14, minute=5), refresh=True, fetch=self.fetch, price=self.price)
+        self.assertEqual(late["premarket"]["regime"], first["regime"])
+        self.assertTrue(late["premarket"]["built"].startswith(morning.date().isoformat() + "T09:01"))
+
+    def test_retry_only_missing_or_failed_cards_in_hours(self):
+        from tracker.skills import write_json
+        day = NOW.replace(hour=10, minute=0)
+        write_json(keylevels._path(day.date().isoformat()),
+                   {"SPY": {"symbol": "SPY", "built": day.isoformat()}, "QQQ": {"symbol": "QQQ", "error": "x"}})
+        self.assertEqual(keylevels.needs_retry(day), ["QQQ", "IWM"])
+        self.assertEqual(keylevels.needs_retry(day.replace(hour=8, minute=59)), [])
+        self.assertEqual(keylevels.needs_retry(day.replace(hour=16, minute=0)), [])
+        self.calls = 0
+        self.assertEqual(keylevels.retry_missing(day, fetch=self.fetch), [])
+        self.assertEqual(keylevels.needs_retry(day), [])
+
     def test_bad_ticker(self):
         self.assertIn("error", keylevels.get("../x", NOW))
 

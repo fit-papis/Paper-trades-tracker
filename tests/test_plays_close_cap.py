@@ -99,5 +99,27 @@ class SamplingTests(unittest.TestCase):
         self.assertFalse(tradepath.recording(rec, dt.datetime(2026, 12, 24, 13, 0, tzinfo=NY), True))
 
 
+class RecordGapTests(unittest.TestCase):
+    def test_minutes_with_no_price_on_any_play_are_listed(self):
+        a = play(D, minutes(D, (10, 0), (11, 21), lambda k: 1.0) + minutes(D, (11, 57), (12, 30), lambda k: 1.0), alert=(10, 0))
+        b = {**play(D, minutes(D, (10, 30), (11, 0), lambda k: 1.0), alert=(10, 30)), "id": "abcd0002"}
+        r = plays.record_gaps([a, b], dt.datetime(2026, 12, 23, 12, 30, tzinfo=NY))
+        self.assertEqual((r["state"], r["gaps"]), ("partial", [["11:21", "11:57"]]))
+
+    def test_one_lone_price_does_not_split_an_outage(self):
+        path = minutes(D, (10, 0), (11, 8), lambda k: 1.0) + [[ts(D, 11, 21), 1.0]] + minutes(D, (11, 57), (12, 10), lambda k: 1.0)
+        r = plays.record_gaps([play(D, path, alert=(10, 0))], dt.datetime(2026, 12, 23, 12, 10, tzinfo=NY))
+        self.assertEqual(r["gaps"], [["11:08", "11:57"]])
+
+    def test_complete_and_none(self):
+        a = play(D, minutes(D, (10, 0), (10, 30), lambda k: 1.0), alert=(10, 0))
+        self.assertEqual(plays.record_gaps([a], dt.datetime(2026, 12, 23, 10, 30, tzinfo=NY))["state"], "complete")
+        self.assertEqual(plays.record_gaps([], dt.datetime(2026, 12, 23, 10, 30, tzinfo=NY))["state"], "none")
+        # after the close the record ends at the close, so the evening adds no gap
+        late = plays.record_gaps([play(D, minutes(D, (15, 0), (15, 59), lambda k: 1.0), alert=(15, 0))],
+                                 dt.datetime(2026, 12, 23, 18, 0, tzinfo=NY))
+        self.assertEqual((late["state"], late["to"]), ("complete", "16:00"))
+
+
 if __name__ == "__main__":
     unittest.main()

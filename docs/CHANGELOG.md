@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Coverage and retries
+- Index key levels are tried again every 5 minutes from 9:00 to the close when the 9:00 job (or a later try)
+  failed, in their own background thread, so a morning network error no longer leaves the day without levels.
+- A failed refresh never replaces a good saved card: the card stays, with "Refresh failed at …; next try in 5 min".
+- The gamma scorecard only scores a regime worked out before the open. A card rebuilt later in the day carries the
+  morning regime forward (`premarket`), so a late refresh can't change what is scored.
+- Option flow: a ticker with no good read for 5 minutes while collecting sends one notice (on the live alerts list
+  and as a notification), and one when it reads again. Quiet contracts don't count; failed reads do.
+- Plays page: "Price record missing 11:08–12:55, …" lists the minutes today when no open play got a price.
+
 ### Peaks stop at the close
 - Play and held-option paths now count only prices stamped inside a regular session: 9:30 up to the close (1:00
   PM on early-close days), never on weekends or holidays. After-hours quotes on contracts that have stopped

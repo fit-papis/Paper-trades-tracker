@@ -36,6 +36,7 @@ MAX_PASTE = 40            # words read from one paste; the rest are ignored
 POLL_S = 60                 # Yahoo: its data only moves about once a minute
 MIN_GAP_S = 10              # two collectors (app + CLI) must not count the same trades twice
 MAX_GAP_S = 3 * POLL_S      # after a longer pause (sleep, restart) the gap can't be pinned to one minute: start over
+STALL_S = 300               # no good read for this long while collecting: one health notice
 CHAIN_MAX_AGE_S = 30        # the collector wants a fresh chain, not the app's 60-second cache
 OPEN_MIN, CLOSE_MIN = 9 * 60 + 30, 16 * 60 + 20   # Yahoo runs ~15 min behind, so keep reading past 4:00
 KEEP_DAYS = 10
@@ -411,11 +412,15 @@ class Collector:
     ticker so the page can show it instead of going quietly stale."""
 
     def __init__(self, fetch: Callable[..., dict] = fetch_chain,
-                 now: Callable[[], dt.datetime] = clock.now_ny) -> None:
+                 now: Callable[[], dt.datetime] = clock.now_ny,
+                 on_health: Optional[Callable[[str, str], None]] = None) -> None:
         self._fetch, self._now = fetch, now
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self.errors: dict = {}
+        self.on_health = on_health       # (title, body): one notice when a ticker stops, one when it's back
+        self.last_ok: dict = {}          # symbol -> epoch of the last good read (or of the first try)
+        self.stalled: set = set()
 
     def poll(self, only: Optional[str] = None) -> list[dict]:
         """One pass. Returns [{"symbol", "tick"}] for tickers that had trades. One ticker failing, for
@@ -432,13 +437,43 @@ class Collector:
                     tick, info = record_info(s, chain, now)
                     self._audit(s, now, True, chain.get("source") or "yahoo", info)
                     self.errors = {k: v for k, v in self.errors.items() if k != s}
+                    self._seen(s, now, True)
                     if tick:
                         wrote.append({"symbol": s, "expiry": chain.get("expiry"), "tick": tick})
                 except Exception as e:  # noqa: BLE001 - a bad Yahoo reply must not kill the collector thread
                     log.warning("flow: reading %s failed: %r", s, e)
                     self.errors = {**self.errors, s: str(e) or type(e).__name__}
                     self._audit(s, now, False, error=self.errors[s])
+                    self._seen(s, now, False)
         return wrote
+
+    def _seen(self, symbol: str, now: dt.datetime, ok: bool) -> None:
+        """Health: a ticker with no good read for STALL_S during collecting hours sends one notice (and one when it
+        comes back). Measured from good reads, not trades: a quiet contract is normal."""
+        t = now.timestamp()
+        if ok:
+            self.last_ok = {**self.last_ok, symbol: t}
+            if symbol in self.stalled:
+                self.stalled = self.stalled - {symbol}
+                self._health("Option flow is back: %s" % symbol, "Reading again from %s." % now.strftime("%H:%M"))
+            return
+        first = self.last_ok.get(symbol)
+        if first is None or dt.datetime.fromtimestamp(first, now.tzinfo).date() != now.date():
+            first = t      # the clock starts at today's first try, not at yesterday's last read
+            self.last_ok = {**self.last_ok, symbol: t}
+        if t - first >= STALL_S and symbol not in self.stalled and collecting(now):
+            self.stalled = self.stalled | {symbol}
+            self._health("Option flow stopped: %s" % symbol,
+                         "No good read since %s (%s). Flow and plays may be missing minutes." % (
+                             dt.datetime.fromtimestamp(first, now.tzinfo).strftime("%H:%M"), self.errors.get(symbol, "")[:80]))
+
+    def _health(self, title: str, body: str) -> None:
+        log.warning("flow: %s. %s", title, body)
+        if self.on_health:
+            try:
+                self.on_health(title, body)
+            except Exception as e:  # noqa: BLE001 - a failed notice must never stop the collector
+                log.warning("flow: health notice failed: %r", e)
 
     @staticmethod
     def _audit(symbol: str, now: dt.datetime, ok: bool, source: Optional[str] = None, info: Optional[dict] = None,

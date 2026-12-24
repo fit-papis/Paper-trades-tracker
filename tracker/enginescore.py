@@ -37,7 +37,7 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-from tracker import bars, clock, freshness, playedge, skills
+from tracker import bars, clock, freshness, keylevels, playedge, skills
 from tracker.leanline import day_bars, sides
 from tracker.signals import BAR_MIN, CLOSE_MIN, OPEN_MIN, bar_min
 from tracker.tradectx import lean_from_sides
@@ -226,8 +226,9 @@ def gamma_history(now: dt.datetime, load: Callable = bars.intraday) -> list[dict
             continue
         fresh = {}
         for sym, lv in levels.items():
-            if not isinstance(lv, dict) or not lv.get("regime"):
-                continue
+            pre = keylevels.premarket_read(lv, day) if isinstance(lv, dict) else None
+            if not pre:
+                continue      # only a regime worked out before the open is a forecast
             r = saved.get(sym)
             if r is None:
                 if sym not in daily:
@@ -236,7 +237,7 @@ def gamma_history(now: dt.datetime, load: Callable = bars.intraday) -> list[dict
                     except bars.BarsError as e:
                         log.warning("engines: no bars for %s: %s", sym, e)
                         daily[sym] = []
-                r = gamma_read(daily[sym], day, lv["regime"])
+                r = gamma_read(daily[sym], day, pre["regime"])
                 if r:
                     fresh[sym] = r
             if r:

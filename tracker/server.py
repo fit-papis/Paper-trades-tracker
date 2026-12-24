@@ -233,7 +233,16 @@ def build_args(action: str, p: dict) -> list[str]:
 
 # ---------------------------------------------------------------- option flow (read in-process, no track.py run)
 
-COLLECTOR = flow.Collector()
+def _flow_health(title: str, body: str) -> None:
+    """A stopped (or restarted) flow ticker goes to the live alerts list and a notification."""
+    from tracker import livestream
+    if LIVE is not None and hasattr(LIVE, "health_notice"):
+        LIVE.health_notice(title, body)
+    else:
+        livestream.notify(livestream.health_alert(title, body))
+
+
+COLLECTOR = flow.Collector(on_health=_flow_health)
 
 
 def _int(v: object, name: str, default: int) -> int:
@@ -918,6 +927,7 @@ def serve(port: int, open_browser: bool = True, live=None) -> int:
     if open_browser:
         webbrowser.open(url)
     stop_flow = COLLECTOR.start(playscan.on_poll)   # option flow + plays, once a minute during market hours
+    threading.Thread(target=keylevels.run_retries, args=(stop_flow,), daemon=True, name="levels-retry").start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

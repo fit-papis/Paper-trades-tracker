@@ -6,7 +6,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Optional
 
-from tracker import flow, habits, playedge, playreads, plays, playscan
+from tracker import events, flow, habits, playedge, playreads, plays, playscan
 
 SORTS = ("newest", "peak", "now")
 
@@ -52,7 +52,8 @@ def page(now: dt.datetime, sort: str = "newest", pick: Optional[str] = None, pat
                         "gate": cfg.get("plays_gate") or "all"},
            "scan": playscan.log_summary(today.isoformat()),
            "edge": playedge.report(items, stop, today),
-           "flow_tickers": [i["symbol"] for i in flow.tracked()]}
+           "flow_tickers": [i["symbol"] for i in flow.tracked()],
+           "record": plays.record_gaps(items, now)}
     chosen = next((p for p in items if p["id"] == pick), None)
     if chosen:
         finished = [p for p in items if not plays.alive(p, today)]
@@ -79,7 +80,7 @@ def playback(p: dict, o: dict) -> list[dict]:
     if o["peak_pct"] > 0:
         ev.append({"kind": "peak", "text": "Peak %+.0f%% (%s)" % (o["peak_pct"], _usd(o["peak"])), "at": o["peak_at"]})
     ev.append({"kind": "now", "text": "Now %+.0f%%" % o["now_pct"], "at": o["now_at"]})
-    multi_day = p["date"] != dt.datetime.fromtimestamp((p.get("path") or [[p["alert_ts"]]])[-1][0], plays.NY).date().isoformat()
+    multi_day = p["date"] != dt.datetime.fromtimestamp((events.tradable_points(p.get("path") or []) or [[p["alert_ts"]]])[-1][0], plays.NY).date().isoformat()
     for e in ev:
         e.setdefault("after", None if multi_day else at(e["at"]))
     return sorted(ev, key=lambda e: (e["after"] if e["after"] is not None else 0, ["entry", "low", "stop", "stone", "peak", "now"].index(e["kind"])))
@@ -149,5 +150,5 @@ def detail(p: dict, o: dict, cfg: dict, now: dt.datetime, finished: list[dict]) 
             "tide": p.get("tide"), "lean": p.get("lean"), "prime_checks": p.get("prime_checks") or {},
             "stack": p.get("stack"), "contracts": p.get("contracts") or [], "swing_plan": swing_plan(p),
             "tags": p.get("tags") or [], "risk": p.get("risk") or "full", "filters": p.get("filters") or {},
-            "path": [[t, px] for t, px in p.get("path") or []],
+            "path": [[t, px] for t, px in events.tradable_points(p.get("path") or [])],
             "levels": levels(p, now), "sizing": plays.sizing(o["now"], cfg, cap) if live else None, "flow": flow_read(p)}

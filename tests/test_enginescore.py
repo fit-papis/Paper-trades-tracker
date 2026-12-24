@@ -267,7 +267,8 @@ class GammaHistoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(es.skills, "TRADER", Path(d)):
             (Path(d) / "levels").mkdir()
             for day in ("2026-12-17", DAY):
-                (Path(d) / "levels" / ("%s.json" % day)).write_text(json.dumps({"SPY": {"regime": "positive"}}))
+                (Path(d) / "levels" / ("%s.json" % day)).write_text(json.dumps(
+                    {"SPY": {"regime": "positive", "built": day + "T09:01:00-05:00"}}))
             rows = []
             for k in range(11):
                 day = (dt.date(2026, 12, 8) + dt.timedelta(days=k)).isoformat()
@@ -278,6 +279,19 @@ class GammaHistoryTests(unittest.TestCase):
             self.assertTrue((Path(d) / "engines" / "gamma-2026-12-17.json").exists())
             again = es.gamma_history(now, lambda sym, day: [])     # bars gone: the saved result stays
             self.assertEqual(again, got)
+
+    def test_a_card_built_after_the_open_is_not_scored_but_its_morning_regime_is(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(es.skills, "TRADER", Path(d)):
+            (Path(d) / "levels").mkdir()
+            late = {"SPY": {"regime": "negative", "built": "2026-12-17T14:05:00-05:00"},
+                    "QQQ": {"regime": "negative", "built": "2026-12-17T14:05:00-05:00",
+                            "premarket": {"regime": "positive", "built": "2026-12-17T09:01:00-05:00"}}}
+            (Path(d) / "levels" / "2026-12-17.json").write_text(json.dumps(late))
+            rows = []
+            for k in range(11):
+                rows += mk(RANGE + [100.2] * 72, day=(dt.date(2026, 12, 8) + dt.timedelta(days=k)).isoformat())
+            got = es.gamma_history(dt.datetime(2026, 12, 18, 17, 0, tzinfo=NY), lambda sym, day: rows)
+            self.assertEqual([(g["symbol"], g["regime"]) for g in got], [("QQQ", "positive")])
 
     def test_daily_from_5m_skips_thin_days(self):
         rows = mk(RANGE + [100.2] * 72) + mk([100.0] * 5, day="2026-12-19")

@@ -217,6 +217,34 @@ def outcome(p: dict, stop_pct: float = DEFAULT_STOP_PCT, milestones: tuple = MIL
     }
 
 
+RECORD_GAP_MIN = 5            # the Plays page lists any stretch this long with no price on any open play
+
+
+def record_gaps(items: list[dict], now: dt.datetime) -> dict:
+    """Today's price record across the plays open today: the minutes from the first alert to now (or the close)
+    when no play got a price. {"from", "to", "gaps": [["11:21", "11:57"], ...], "state"}."""
+    day = now.date().isoformat()
+    todays = [p for p in items if p.get("date") == day or (p.get("status") == "open" and p.get("expiry", "") >= day)]
+    starts = [float(p["alert_ts"]) for p in todays if p.get("date") == day] + [
+        dt.datetime.combine(now.date(), dt.time(9, 30), NY).timestamp() for p in todays if p.get("date") != day]
+    b = events.session_bounds(day)
+    if not todays or not b or not starts:
+        return {"state": "none", "gaps": []}
+    close_t = dt.datetime.combine(now.date(), dt.time(b[1] // 60, b[1] % 60), NY).timestamp()
+    start, end = min(starts), min(now.timestamp(), close_t)
+    seen = sorted({int(float(t) // 60) for p in todays for t, _ in events.tradable_points(p.get("path") or [])
+                   if start <= float(t) <= end})
+    marks = [int(start // 60)] + seen + [int(end // 60)]
+    hm = lambda m: dt.datetime.fromtimestamp(m * 60, NY).strftime("%H:%M")  # noqa: E731
+    raw = [[a, b2] for a, b2 in zip(marks, marks[1:]) if b2 - a > RECORD_GAP_MIN]
+    merged: list = []
+    for g in raw:      # gaps split by one lone price read as one outage
+        merged = merged[:-1] + [[merged[-1][0], g[1]]] if merged and merged[-1][1] == g[0] else merged + [g]
+    gaps = [[hm(a), hm(b2)] for a, b2 in merged]
+    return {"state": "partial" if gaps else "complete", "from": hm(int(start // 60)), "to": hm(int(end // 60)),
+            "gaps": gaps}
+
+
 def max_gap_min(path: list) -> int:
     """The longest stretch with no price, in minutes, between points on the same day (nights and weekends don't
     count). A long one before the peak means the peak or the stop may have been missed."""

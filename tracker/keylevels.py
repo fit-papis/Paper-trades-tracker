@@ -22,6 +22,8 @@ log = logging.getLogger(__name__)
 INDEXES = ("SPY", "QQQ", "IWM")
 STORE = TRADER / "levels"
 DAYS_KEPT = 30
+RETRY_S = 300               # a missing or failed index card is tried again this often, 9:00 to the close
+RETRY_FROM_MIN = 9 * 60
 GEX_EXPIRIES = 2            # walls and the flip come from the nearest two expirations
 EM_DAYS = 7                 # the expected-move band looks a week out
 LADDER_SCALE_PCT = 0.30     # the ladder's bars run to +-0.30% of the price; farther levels draw dashed
@@ -199,9 +201,61 @@ def _saved_or_built(symbol: str, now: Optional[dt.datetime], refresh: bool, fetc
     out = build(symbol, now, fetch)
     with _lock:
         saved = read_json(_path(day)) or {}
+        good = saved.get(symbol) if isinstance(saved.get(symbol), dict) and not saved[symbol].get("error") else None
+        if out.get("error") and good and good.get("built"):
+            # a failed refresh never replaces a good card: keep it and say why it's older
+            f = good.get("freshness") or {}
+            as_of = dt.datetime.fromisoformat(f["as_of"]) if f.get("as_of") else None
+            fresh = levels_freshness(as_of, dt.datetime.fromisoformat(good["built"]), now)
+            reason = "Refresh failed at %s (%s); showing the %s card. Next try in %d min." % (
+                now.strftime("%H:%M"), str(out["error"])[:80], good["built"][11:16], RETRY_S // 60)
+            return {**good, "freshness": {**fresh, "reason": reason}}
+        pre = premarket_read(good, day) if good else None
+        if pre and not out.get("error"):
+            out = {**out, "premarket": pre}
         write_json(_path(day), {**saved, symbol: out})
         _prune(now.date())
     return out
+
+
+def premarket_read(card: dict, day: str) -> Optional[dict]:
+    """The regime as worked out before the open, carried forward when the card is rebuilt later in the day so a
+    late refresh can't change what is scored."""
+    if card.get("premarket"):
+        return card["premarket"]
+    built = card.get("built") or ""
+    if card.get("regime") and built[:10] == day and built[11:16] < "09:30":
+        return {"regime": card["regime"], "built": built}
+    return None
+
+
+def needs_retry(now: dt.datetime, symbols: tuple = INDEXES) -> list[str]:
+    """The index cards that are missing or failed today, between 9:00 and the close of a trading day."""
+    mins = now.hour * 60 + now.minute
+    close = int(events.close_time(now.date().isoformat())[:2]) * 60
+    if not trading_day(now.date()) or not RETRY_FROM_MIN <= mins < close:
+        return []
+    with _lock:
+        saved = read_json(_path(now.date().isoformat())) or {}
+    return [s for s in symbols if not isinstance(saved.get(s), dict) or saved[s].get("error") or not saved[s].get("built")]
+
+
+def retry_missing(now: dt.datetime, symbols: tuple = INDEXES, fetch: Fetch = None) -> list[str]:
+    """Work out again every card that is missing or failed; returns the ones that still failed."""
+    want = needs_retry(now, symbols)
+    return [s for s in want if _saved_or_built(s, now, True, fetch or optchain.chain).get("error")]
+
+
+def run_retries(stop, now_fn=None) -> None:
+    """Background loop: every RETRY_S, fill in index cards that the 9:00 job couldn't build."""
+    while not stop.is_set():
+        try:
+            failed = retry_missing((now_fn or clock.now_ny)())
+            if failed:
+                log.warning("key levels still unavailable for %s; next try in %d min", ", ".join(failed), RETRY_S // 60)
+        except Exception as e:  # noqa: BLE001 - the retry loop must keep going
+            log.warning("key levels retry failed: %r", e)
+        stop.wait(RETRY_S)
 
 
 def _prune(today: dt.date) -> None:

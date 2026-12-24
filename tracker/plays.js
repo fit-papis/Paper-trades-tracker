@@ -41,6 +41,7 @@ table.pl-t{width:100%;border-collapse:collapse;font-size:13px}
 .pl-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 10px;font-size:12.5px;margin-top:8px}
 .pl-checks .y{color:var(--buy)}.pl-checks .n{color:var(--muted)}
 .pl-scan{font-size:12.5px;color:var(--muted)}.pl-scan b{color:var(--ink)}
+.pl-scan.pl-gap{color:var(--warn);margin-bottom:4px}
 .pl-num{text-align:right;white-space:nowrap}
 .pl-pk{font-weight:700}
 .pl-spark{width:96px;height:26px;display:block}
@@ -187,7 +188,10 @@ table.pl-t{width:100%;border-collapse:collapse;font-size:13px}
       ? `No plays yet today. A play posts when a contract on your flow list (${esc(d.flow_tickers.join(", "))}) trades ${k(d.settings.min_premium)}+ in one minute${d.settings.gate === "all" ? " and the chart, market and strength reads agree" : ""}, 9:45 to 3:45 ET. Or type one in above.`
       : "No plays yet. Plays are found in the tickers on your Options flow list (add some there), or type one in above, like an alert you saw elsewhere.";
     const sc = d.scan || {}, missing = ["SPY", "QQQ"].filter(x => !d.flow_tickers.includes(x));
-    const scan = `<div class="pl-scan">Today the scanner looked at <b>${sc.looked || 0}</b> flow burst${sc.looked === 1 ? "" : "s"} and posted <b>${sc.posted || 0}</b>.${(sc.why_not || []).length ? " Not posted: " + sc.why_not.map(([w, n]) => esc(w) + " " + n).join(" · ") : ""}${missing.length ? ` <br>Add ${esc(missing.join(" and "))} to your Options flow list: they set the market lean and are where most plays come from.` : ""}</div>`;
+    const rec = d.record || {};
+    const record = rec.state === "partial" ? `<div class="pl-scan pl-gap" role="status">Price record missing ${rec.gaps.map(g => esc(g[0]) + "–" + esc(g[1])).join(", ")}: peaks, lows and stops in those minutes may be missed.</div>`
+      : rec.state === "complete" ? `<div class="pl-scan">Price record complete ${esc(rec.from)}–${esc(rec.to)}.</div>` : "";
+    const scan = record + `<div class="pl-scan">Today the scanner looked at <b>${sc.looked || 0}</b> flow burst${sc.looked === 1 ? "" : "s"} and posted <b>${sc.posted || 0}</b>.${(sc.why_not || []).length ? " Not posted: " + sc.why_not.map(([w, n]) => esc(w) + " " + n).join(" · ") : ""}${missing.length ? ` <br>Add ${esc(missing.join(" and "))} to your Options flow list: they set the market lean and are where most plays come from.` : ""}</div>`;
     return `<div class="pl-box pl-bar">
         <div class="pl-seg" role="group" aria-label="Calls or puts">${seg}</div>
         <button class="pl-tog" data-tog="prime" aria-pressed="${state.prime}">✦ Prime ${n(r => r.prime)}</button>

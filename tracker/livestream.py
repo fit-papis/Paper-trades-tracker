@@ -273,6 +273,10 @@ class Watcher:
         if problems:
             self._fire([health_alert("Trader Tracker: %d check(s) failed" % len(problems), "; ".join(problems)[:220])], today)
 
+    def health_notice(self, title: str, body: str) -> None:
+        """A health notice from another part of the app (the option-flow collector), logged like the others."""
+        self._fire([health_alert(title, body)], clock.now_ny().date().isoformat())
+
     def check_health(self, now_s: Optional[float] = None) -> dict:
         """The desk's live dot; one notification when prices stop for ALARM_S, one when they're back."""
         now = clock.now_ny()
