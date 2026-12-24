@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Layout checks
+- Checked the new Desk (Desk, Journal, Morning brief, Results) and Options flow at 360, 560 and 900 px wide:
+  nothing runs off the side.
+- Phones: the bottom bar now has short words under its icons (Desk, Stats, Log, Brief, Recap, Old, Flow, News,
+  Health).
+- High-contrast (forced colours): status dots keep their colour, and pills, buttons and cards keep a border.
+
 ### Display settings
 - The bell's Settings view adds a Display section (this browser only, applies at once): Calm motion turns off
   moving and fading effects on the new Desk even when macOS allows motion; "Show my time beside ET" adds your

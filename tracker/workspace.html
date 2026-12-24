@@ -44,6 +44,9 @@ body.collapsed .shell{grid-template-columns:64px minmax(0,1fr) 340px}
 .nav:hover{background:var(--soft);color:var(--ink)}.nav[aria-current="page"]{background:var(--soft);color:var(--ink)}
 .nav i{font-style:normal;width:20px;text-align:center;flex:none}
 body.collapsed .nav span{display:none}
+@media (max-width:760px){.side .nav{flex-direction:column;justify-content:center;gap:1px;min-height:48px;padding:2px 2px;flex:1 1 0;min-width:0}
+  .side .nav::after{content:attr(data-short);font-size:10px;font-weight:600;line-height:1.1;letter-spacing:-.01em}.side .nav i{font-style:normal}}
+@media (forced-colors:active){.dot,.al-badge{forced-color-adjust:none}.pill,.btn,.seg,.card,.nav[aria-current="page"]{border:1px solid CanvasText}}
 .collapse{margin-top:auto;border:none;background:none;color:var(--muted);min-height:44px;text-align:left;padding:0 12px;border-radius:12px}
 .main{padding:20px 24px 40px;display:flex;flex-direction:column;gap:16px;min-width:0}
 .view{display:flex;flex-direction:column;gap:16px;min-width:0}.view[hidden]{display:none}
@@ -102,15 +105,15 @@ body.wide .rail{display:none}
 </header>
 <div class="shell">
   <nav class="side" aria-label="Main">
-    <a class="nav" href="#desk" data-nav="desk"><i aria-hidden="true">▣</i><span>Desk</span></a>
-    <a class="nav" href="#results" data-nav="results"><i aria-hidden="true">◔</i><span>Results</span></a>
-    <a class="nav" href="#journal" data-nav="journal"><i aria-hidden="true">☷</i><span>Journal</span></a>
-    <a class="nav" href="#brief" data-nav="brief"><i aria-hidden="true">☀</i><span>Morning brief</span></a>
-    <a class="nav" href="#recap" data-nav="recap"><i aria-hidden="true">◷</i><span>Session recap</span></a>
-    <a class="nav" href="/#tracker"><i aria-hidden="true">☰</i><span>Tracker (old)</span></a>
-    <a class="nav" href="/#flow"><i aria-hidden="true">≋</i><span>Options flow</span></a>
-    <a class="nav" href="/news"><i aria-hidden="true">✎</i><span>News</span></a>
-    <a class="nav" href="/health"><i aria-hidden="true">♥</i><span>Health</span></a>
+    <a class="nav" href="#desk" data-short="Desk" data-nav="desk"><i aria-hidden="true">▣</i><span>Desk</span></a>
+    <a class="nav" href="#results" data-short="Stats" data-nav="results"><i aria-hidden="true">◔</i><span>Results</span></a>
+    <a class="nav" href="#journal" data-short="Log" data-nav="journal"><i aria-hidden="true">☷</i><span>Journal</span></a>
+    <a class="nav" href="#brief" data-short="Brief" data-nav="brief"><i aria-hidden="true">☀</i><span>Morning brief</span></a>
+    <a class="nav" href="#recap" data-short="Recap" data-nav="recap"><i aria-hidden="true">◷</i><span>Session recap</span></a>
+    <a class="nav" href="/#tracker" data-short="Old"><i aria-hidden="true">☰</i><span>Tracker (old)</span></a>
+    <a class="nav" href="/#flow" data-short="Flow"><i aria-hidden="true">≋</i><span>Options flow</span></a>
+    <a class="nav" href="/news" data-short="News"><i aria-hidden="true">✎</i><span>News</span></a>
+    <a class="nav" href="/health" data-short="Health"><i aria-hidden="true">♥</i><span>Health</span></a>
     <button class="collapse" id="collapseBtn" type="button" aria-expanded="true">⇤ <span>Collapse</span></button>
   </nav>
   <main class="main" id="main">
