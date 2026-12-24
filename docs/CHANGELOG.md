@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Five more pace cues (plays and held options)
+- Post-peak collapse (reached the target, now 75%+ under the entry), Near zero (across sessions, $0.10 or less),
+  Deep drawdown (across sessions, 75%+ under), Play invalidated (60 minutes in, 30%+ under, never reached the
+  target) and Stall watch (across sessions, 20%+ under, no target yet). Plays measure against +25%, held options
+  against your take-profit (+30% by default). Thresholds are settings (`cue_collapse_pct`, `cue_near_zero_usd`,
+  `cue_deep_pct`, `cue_invalidated_min`, `cue_invalidated_pct`, `cue_stall_pct`); bad values fall back to the
+  defaults. Loss cues are checked first and show in the card badges in the shared order.
+- A same-day play counts as final at the close (1:00 PM on early-close days): no more "Expires today" after it.
+
 ### Behind the hit rates; honest percentages; quote states
 - Plays → "Behind the hit rates": same-day plays and swings shown apart (never added together), each with
   All / Calls / Puts / Prime / Not Prime: your take-profit (+30%) reached before your stop, how far the plays that

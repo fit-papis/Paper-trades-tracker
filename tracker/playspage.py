@@ -7,15 +7,15 @@ import datetime as dt
 import time
 from typing import Optional
 
-from tracker import clock, events, flow, habits, playedge, playbadges, playreads, plays, playscan, playstats, shadows
+from tracker import clock, events, flow, habits, playedge, pacecues, playbadges, playreads, plays, playscan, playstats, shadows
 
 SORTS = ("newest", "peak", "now")
 
 
-def row(p: dict, o: dict, today: dt.date, now: Optional[dt.datetime] = None) -> dict:
+def row(p: dict, o: dict, today: dt.date, now: Optional[dt.datetime] = None, th: Optional[dict] = None) -> dict:
     base = _row(p, o, today)
     quote = playbadges.quote_state(p, o, now or dt.datetime.combine(today, dt.time(16, 30), plays.NY))
-    return {**base, "quote_state": quote, "badges": playbadges.for_play(base, quote, playbadges.cue_for(o), today)}
+    return {**base, "quote_state": quote, "badges": playbadges.for_play(base, quote, playbadges.cue_for(o, th), today)}
 
 
 def _row(p: dict, o: dict, today: dt.date) -> dict:
@@ -59,7 +59,8 @@ def page(now: dt.datetime, sort: str = "newest", pick: Optional[str] = None, pat
     today = now.date()
     items = plays.tidy(plays.load(path or plays.FILE), today)
     outs = {p["id"]: plays.outcome(p, stop) for p in items}
-    rows = {p["id"]: row(p, outs[p["id"]], today, now) for p in items}
+    th = pacecues.settings(cfg)
+    rows = {p["id"]: row(p, outs[p["id"]], today, now, th) for p in items}
     todays = [rows[p["id"]] for p in items if p["date"] == today.isoformat()]
     earlier = [rows[p["id"]] for p in items if p["date"] < today.isoformat() and plays.alive(p, today)]
     done = [rows[p["id"]] for p in items if p["date"] < today.isoformat() and not plays.alive(p, today)]
@@ -168,7 +169,7 @@ def detail(p: dict, o: dict, cfg: dict, now: dt.datetime, finished: list[dict]) 
             "expiry": p["expiry"], "contract": p["contract"], "date": p["date"], "alert_at": p["alert_at"][11:16],
             "status": "open" if live else p.get("status"), "source": p.get("source"), "alerts": p.get("alerts") or [],
             "prime": bool(p.get("prime")), "style": plays.style(p["expiry"], dt.date.fromisoformat(p["date"])),
-            "outcome": o, "momentum": plays.momentum(o), "follow": plays.follow_through(finished, float(cfg.get("options_stop_loss_pct") or 15)),
+            "outcome": o, "momentum": plays.momentum(o, pacecues.settings(cfg)), "follow": plays.follow_through(finished, float(cfg.get("options_stop_loss_pct") or 15)),
             "playback": playback(p, o), "thesis": p.get("thesis"), "context": p.get("context"), "reads": p.get("reads") or {},
             "trigger": p.get("trigger"), "spot": p.get("spot"), "quote": p.get("quote"),
             "side": p.get("side"), "flags": p.get("flags") or {}, "score": p.get("score"), "conviction": p.get("conviction"),

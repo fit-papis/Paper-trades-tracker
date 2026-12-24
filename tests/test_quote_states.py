@@ -25,7 +25,11 @@ class QuoteStateTests(unittest.TestCase):
         live = play(D, minutes(D, (9, 47), (11, 0), lambda k: 1.0))
         self.assertEqual(self.state(live, at(11, 3)), "live")
         self.assertEqual(self.state(live, at(11, 30)), "paused")         # 30 min with no price, market open
-        self.assertEqual(self.state(live, at(17, 0)), "live")            # after the close nothing is "paused"
+        swing = {**live, "expiry": "2027-01-08"}
+        self.assertEqual(self.state(swing, at(17, 0)), "live")           # after the close nothing is "paused"
+        self.assertEqual(self.state(live, at(16, 0)), "final")           # a same-day play is final at the close
+        self.assertEqual(self.state({**live, "expiry": "2026-12-24", "date": "2026-12-24"},
+                                    at(13, 5, "2026-12-24")), "final")    # 1:00 PM early close
         self.assertEqual(self.state(play(D, []), at(10, 0)), "no_quotes")
         before = play(D, [[ts(D, 9, 40), 1.0]])
         self.assertEqual(self.state(before, at(9, 50)), "waiting")

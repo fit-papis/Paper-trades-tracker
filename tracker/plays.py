@@ -288,9 +288,17 @@ def early_label(o: dict) -> Optional[dict]:
     return None
 
 
-def momentum(o: dict) -> dict:
-    """One plain label for where the play is right now: the early labels first, then the rest."""
-    early = early_label(o)
+def momentum(o: dict, th: Optional[dict] = None) -> dict:
+    """One plain label for where the play is right now: the loss cues first (pacecues), then the early labels,
+    then the stall cue and the rest."""
+    from tracker import pacecues      # pacecues imports pctfmt only; kept local so plays stays light to import
+    th = th or pacecues.DEFAULTS
+    reached, multi = o["milestones"][0]["reached"], not o.get("same_session", True)
+    loss = pacecues.loss_cue(o["now_pct"], o["now"], reached, o["since_min"], multi, th)
+    if loss:
+        return loss
+    stall = pacecues.stall_cue(o["now_pct"], reached, multi, th)
+    early = early_label(o) or stall
     if early and not (o["stop_at"] and o["now"] <= o["stop_px"]):
         return early
     if o["stop_at"] and o["now"] <= o["stop_px"]:

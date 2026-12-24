@@ -10,7 +10,7 @@ import re
 import secrets
 from typing import Optional
 
-from tracker import habits, pctfmt
+from tracker import habits, pacecues, pctfmt
 from tracker.skills import TRADER, read_json, write_json
 
 FILE = TRADER / "held_options.json"
@@ -172,13 +172,22 @@ PACE_PRESS_PCT = 20.0           # Press zone: up at least this ...
 PACE_PRESS_NEAR = 0.10          # ... and within 10% of the best price
 
 
-def pace(entry: float, mark: Optional[float], peak: Optional[float], opened: str, now: dt.datetime) -> Optional[dict]:
-    """One pace note for a held option, or None. Checked worst first."""
+def pace(entry: float, mark: Optional[float], peak: Optional[float], opened: str, now: dt.datetime,
+         target_pct: float = 30.0, th: Optional[dict] = None) -> Optional[dict]:
+    """One pace note for a held option, or None. Checked worst first. target_pct: your take-profit, the held
+    version of a play's +25% (pacecues)."""
     if mark is None or not entry:
         return None
     best = max(peak or entry, mark)
     now_pct, peak_pct = (mark / entry - 1) * 100, (best / entry - 1) * 100
-    held_min = (now - dt.datetime.fromisoformat(opened)).total_seconds() / 60
+    opened_at = dt.datetime.fromisoformat(opened)
+    held_min = (now - opened_at).total_seconds() / 60
+    th = th or pacecues.DEFAULTS
+    multi = opened_at.date() != now.date()
+    reached = peak_pct >= target_pct
+    loss = pacecues.loss_cue(now_pct, mark, reached, held_min, multi, th, target_pct)
+    if loss:
+        return loss
     if now_pct <= PACE_DRAWDOWN_PCT:
         return {"tag": "Drawdown watch", "tone": "bad", "text": "Down %s: your stop is close." % pctfmt.label(abs(now_pct), signed=False)}
     if peak_pct >= PACE_AIR_PEAK_PCT and now_pct <= PACE_AIR_BACK_PCT:
@@ -190,7 +199,7 @@ def pace(entry: float, mark: Optional[float], peak: Optional[float], opened: str
     if held_min >= PACE_TIME_MIN and peak_pct < PACE_TIME_PEAK_PCT:
         return {"tag": "Time-stop watch", "tone": "warn", "text": "%d minutes in and never up %.0f%%: it has stalled."
                 % (held_min, PACE_TIME_PEAK_PCT)}
-    return None
+    return pacecues.stall_cue(now_pct, reached, multi, th, target_pct)
 
 
 def plan(rec: dict, mark: Optional[float], cfg: dict, now: dt.datetime, flat_by: str) -> dict:
@@ -217,7 +226,7 @@ def plan(rec: dict, mark: Optional[float], cfg: dict, now: dt.datetime, flat_by:
         out.update(pnl_pct=round((mark / entry - 1) * 100, 1), pnl_usd=round((mark - entry) * qty * 100, 2),
                    hit_stop=mark <= stop_px,
                    progress=None if not nxt else round(max(0.0, min(1.0, (mark - entry) / (nxt["at_px"] - entry))), 2),
-                   pace=pace(entry, mark, rec.get("peak"), rec["opened"], now))
+                   pace=pace(entry, mark, rec.get("peak"), rec["opened"], now, tp, pacecues.settings(cfg)))
     best = max(rec.get("peak") or entry, mark or entry)
     out.update(best_pct=round((best / entry - 1) * 100, 1),
                held_min=max(0, int((now - dt.datetime.fromisoformat(rec["opened"])).total_seconds() // 60)),

@@ -43,7 +43,9 @@ CUE_KEYS = {"Play invalidated": "invalidated", "Post-peak collapse": "post_peak_
 
 
 def quote_state(p: dict, o: dict, now: dt.datetime) -> str:
-    if p.get("status") != "open" or p["expiry"] < now.date().isoformat():
+    day = now.date().isoformat()
+    closed = now.strftime("%H:%M") >= events.close_time(day)
+    if p.get("status") != "open" or p["expiry"] < day or (p["expiry"] == day and closed):
         return "final" if p.get("path") else "no_quotes"
     pts = [float(t) for t, px in events.tradable_points(p.get("path") or []) if px and float(t) >= float(p["alert_ts"])]
     if not p.get("path"):
@@ -99,7 +101,7 @@ def for_play(row: dict, quote: str, cue: Optional[dict], today: dt.date) -> list
     return ordered(out)
 
 
-def cue_for(o: dict) -> Optional[dict]:
-    """The play's pace cue, if any (the early labels plus Stopped)."""
-    m = plays.momentum(o)
+def cue_for(o: dict, th: Optional[dict] = None) -> Optional[dict]:
+    """The play's pace cue, if any (loss cues, early labels, stall, Stopped)."""
+    m = plays.momentum(o, th)
     return m if m["tag"] in CUE_KEYS else None
