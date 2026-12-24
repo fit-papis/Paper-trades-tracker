@@ -22,6 +22,7 @@
 .fl-pill{display:inline-flex;align-items:stretch;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:var(--card)}
 .fl-pill:has([aria-pressed="true"]){background:var(--accent);border-color:var(--accent)}
 .fl-chip{border:none;border-radius:0;background:none;padding:5px 4px 5px 13px;font-weight:650}
+.fl-auto{border-style:dashed}.fl-chip small{display:inline;margin-left:6px;font-weight:400;font-size:11.5px;color:var(--muted)}
 .fl-chip[aria-pressed="true"],.fl-pill:has([aria-pressed="true"]) .fl-chip-x{color:var(--accent-ink)}
 .fl-chip-x{border:none;border-radius:0;background:none;padding:5px 11px 5px 7px;color:var(--muted);font-size:15px;line-height:1}
 .fl-chip-x:hover:not(:disabled){color:var(--sell);border:none}
@@ -238,9 +239,15 @@
           ${sugg.length > 1 ? `<button class="fl-all" data-add="${esc(sugg.slice(0, room).join(" "))}" ${busy ? "disabled" : ""}>Add ${sugg.length > room ? room : "all " + sugg.length}</button>` : ""}</div>` : "";
       const saidRow = said ? `<p class="fl-said ${said.bad ? "bad" : ""}" role="status"><span>${said.text}</span>
           ${said.undo ? `<button class="fl-x" data-add="${esc(said.undo)}">Undo</button>` : ""}</p>` : "";
+      const SRC = {index: "index fund", held: "you hold it", plan: "today's plan", focus: "morning focus", watch: "watchlist", callout: "callout"};
+      const auto = (data && data.auto) || [], skippedAuto = (data && data.auto_skipped) || [];
+      const autoChips = auto.map((i) => `<span class="fl-pill fl-auto"><button class="fl-chip" data-sym="${esc(i.symbol)}" aria-pressed="${i.symbol === view.symbol}" title="Read automatically: ${esc(SRC[i.source] || i.source)}">${esc(i.symbol)}<small>${esc(SRC[i.source] || i.source)}</small></button>`
+        + `<button class="fl-chip-x" data-remove="${esc(i.symbol)}" aria-label="Stop reading ${esc(i.symbol)}" title="Stop reading ${esc(i.symbol)} (it won't come back unless you add it)" ${busy ? "disabled" : ""}>×</button></span>`).join("");
+      const autoRow = auto.length || skippedAuto.length ? `<div class="fl-listhead"><b>Also read automatically</b><span class="fl-lbl">Index funds and your board, up to ${(data && data.auto_max) || 12} tickers in all.</span></div>
+        <div class="fl-chips">${autoChips}</div>${skippedAuto.length ? `<p class="fl-lbl">Not read: ${skippedAuto.map((x) => esc(x.symbol)).join(", ")} (${esc(skippedAuto[0].why)}).</p>` : ""}` : "";
       symsEl.innerHTML = `<div class="fl-list">
         <div class="fl-listhead"><b>Tracking ${items.length} of ${max}</b><span class="fl-lbl">Click a ticker to view it, × to stop tracking it.</span></div>
-        <div class="fl-chips">${chips || `<span class="fl-lbl">No tickers yet.</span>`}</div>
+        <div class="fl-chips">${chips || `<span class="fl-lbl">No tickers yet.</span>`}</div>${autoRow}
         <form class="fl-add"><input name="symbol" placeholder="${full ? "List full: remove one with ×" : "Add tickers, e.g. NVDA, TSLA, SPY"}" maxlength="200"
             aria-label="Tickers to track, separated by commas or spaces" autocomplete="off" value="${esc(typed)}" ${full ? "disabled" : ""}>
           <button ${busy || full ? "disabled" : ""}>Add</button></form>
@@ -249,7 +256,7 @@
 
     function drawBody() {
       const warn = notice ? `<p class="fl-warn">${esc(notice)}</p>` : "";
-      if (!data || !data.symbols || !data.symbols.length) {
+      if (!data || !data.view) {
         bodyEl.innerHTML = warn + `<div class="fl-box fl-empty"><b>Add a ticker to start.</b><br>Type one or several above (NVDA, TSLA, SPY) and press Add, or pick from your watchlist.
           While this app is open it reads that ticker's calls and puts every minute from 9:30 AM to 4:20 PM New York time.</div>`;
         return;

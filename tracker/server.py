@@ -259,7 +259,9 @@ def flow_page(q: dict) -> dict:
     now = clock.now_ny()
     data = flow.page(q.get("symbol") or None, _int(q.get("window"), "window", 3), _int(q.get("strikes"), "strikes", 7),
                      q.get("at") or None, q.get("date") or None, now)
-    return {**data, "errors": COLLECTOR.errors, "suggest": flow_suggestions(now), "max_symbols": flow.MAX_SYMBOLS}
+    held_back = [x for x in COLLECTOR.skipped if x["why"].startswith("Yahoo")]
+    return {**data, "errors": COLLECTOR.errors, "suggest": flow_suggestions(now), "max_symbols": flow.MAX_SYMBOLS,
+            "auto_skipped": held_back + data.get("auto_skipped", []), "auto_max": flow.max_total(flow.config())}
 
 
 CANDLE_TTL_S = 15     # the desk asks every ~30s per stock; one Yahoo read serves every open tab
@@ -523,7 +525,7 @@ def plays_change(p: dict) -> dict:
 
 def flow_suggestions(now) -> list[str]:
     """Watchlist tickers you don't track flow for yet: one click to add them."""
-    have = {i["symbol"] for i in flow.tracked()}
+    have = {i["symbol"] for i in flow.tracked()} | {i["symbol"] for i in flow.poll_list(lambda: flow.board_for(now.date().isoformat()), flow.config())[0]}
     try:
         return [s for s in monitor.load(now.date().isoformat()) if s not in have]
     except (OSError, ValueError) as e:   # a broken watchlist file must not break the flow page

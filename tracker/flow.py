@@ -20,10 +20,11 @@ import logging
 import re
 import shutil
 import threading
+import time
 from pathlib import Path
 from typing import Callable, Optional
 
-from tracker import clock, events, flowaudit, freshness, optchain
+from tracker import clock, events, flowaudit, freshness, netguard, optchain
 from tracker.bars import SYMBOL_RE
 from tracker.skills import TRADER, read_json, write_json
 
@@ -220,14 +221,44 @@ def norm(symbol: object) -> str:
 
 
 def tracked() -> list[dict]:
-    """[{"symbol", "expiry"}]; expiry None means the nearest expiration."""
+    """Your own list: [{"symbol", "expiry"}]; expiry None means the nearest expiration."""
     doc = read_json(LIST_PATH) or {}
     return [{"symbol": i["symbol"], "expiry": i.get("expiry")} for i in doc.get("symbols") or []
             if isinstance(i, dict) and SYMBOL_RE.fullmatch(str(i.get("symbol", "")))]
 
 
-def _save(items: list[dict]) -> list[dict]:
-    write_json(LIST_PATH, {"symbols": items})
+def removed() -> list[str]:
+    """Tickers you took off with x: the automatic part of the list never brings them back (adding one by hand
+    does). Seeded once from the audit log for lists saved before this was kept."""
+    doc = read_json(LIST_PATH) or {}
+    if isinstance(doc.get("removed"), list):
+        return [s for s in doc["removed"] if SYMBOL_RE.fullmatch(str(s))]
+    return _removed_from_audit({i["symbol"] for i in tracked()})
+
+
+def _removed_from_audit(have: set) -> list[str]:
+    last: dict = {}
+    try:
+        lines = (TRADER / "audit.jsonl").read_text().splitlines()
+    except OSError:
+        return []
+    for line in lines:
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        d = r.get("detail") if isinstance(r, dict) else None
+        if r.get("action") == "POST /api/flow" and isinstance(d, dict) and d.get("op") in ("add", "remove"):
+            for s in re.split(r"[\s,;]+", str(d.get("symbol") or "").upper()):
+                if SYMBOL_RE.fullmatch(s):
+                    last[s] = d["op"]
+    return sorted(s for s, op in last.items() if op == "remove" and s not in have)
+
+
+def _save(items: list[dict], gone: Optional[list[str]] = None) -> list[dict]:
+    keep = removed() if gone is None else gone
+    mine = {i["symbol"] for i in items}
+    write_json(LIST_PATH, {"symbols": items, "removed": sorted(s for s in set(keep) if s not in mine)})
     return items
 
 
@@ -268,7 +299,58 @@ def add_many(text: object) -> dict:
 
 def remove(symbol: object) -> list[dict]:
     s = norm(symbol)
-    return _save([i for i in tracked() if i["symbol"] != s])
+    return _save([i for i in tracked() if i["symbol"] != s], removed() + [s])
+
+
+# ---------------------------------------------------------------- the automatic part of the list
+
+INDEX_SYMBOLS = ("SPY", "QQQ", "IWM")
+PUSHBACK_HOLD_S = 15 * 60          # after Yahoo pushes back, only your own list is read for this long
+MAX_AUTO_TOTAL = 30
+
+
+def config() -> dict:
+    return {**(read_json(TRADER / "config.json") or {}), **(read_json(TRADER / "tracker.json") or {})}
+
+
+def max_total(cfg: dict) -> int:
+    try:
+        return max(1, min(MAX_AUTO_TOTAL, int(cfg.get("flow_max", MAX_SYMBOLS))))
+    except (TypeError, ValueError):
+        return MAX_SYMBOLS
+
+
+def board_for(today: str) -> list[tuple[str, str]]:
+    """Your board, in priority order: held, plan, focus, watchlist, callouts. [] if it can't be read."""
+    from tracker import monitor      # monitor is heavy; read it only when the list is built
+    try:
+        return monitor.board_symbols(today, monitor.positions(today))
+    except Exception as e:  # noqa: BLE001 - a broken board file must not stop flow
+        log.warning("flow: board unavailable: %r", e)
+        return []
+
+
+def poll_list(board, cfg: dict, limited: bool = False) -> tuple[list[dict], list[dict]]:
+    """(items to read, skipped). Your list first (never cut), then SPY/QQQ/IWM, then the board, up to flow_max in
+    all, leaving out what you removed. "flow_auto": false reads only your list. limited (Yahoo pushed back):
+    only your list; the rest are returned as skipped. board: [(symbol, source)] or a callable returning it
+    (called only when the automatic part is on)."""
+    mine = [{**i, "source": "yours"} for i in tracked()]
+    if cfg.get("flow_auto") is False:
+        return mine, []
+    board = board() if callable(board) else board
+    gone, seen = set(removed()), {i["symbol"] for i in mine}
+    auto = []
+    for sym, src in [(s, "index") for s in INDEX_SYMBOLS] + list(board):
+        if sym in seen or sym in gone or not SYMBOL_RE.fullmatch(str(sym)):
+            continue
+        seen.add(sym)
+        auto.append({"symbol": sym, "expiry": None, "source": src})
+    room = max(0, max_total(cfg) - len(mine))
+    take, over = auto[:room], auto[room:]
+    if limited:
+        return mine, [{"symbol": i["symbol"], "why": "Yahoo pushed back: reading only your list for now"} for i in take]
+    return mine + take, [{"symbol": i["symbol"], "why": "over the %d-ticker limit" % max_total(cfg)} for i in over]
 
 
 def set_expiry(symbol: object, expiry: Optional[int]) -> list[dict]:
@@ -356,8 +438,12 @@ def page(symbol: Optional[str], window_min: int, strikes: int, at: Optional[str]
         raise FlowError("bad window or strike count")
     if (at and not TIME_RE.fullmatch(at)) or (date and not DATE_RE.fullmatch(date)):
         raise FlowError("bad time or date")
-    items = tracked()
-    out = {"symbols": items, "market_open": collecting(now), "windows": list(WINDOWS)}
+    mine = tracked()
+    auto_items, skipped = poll_list(lambda: board_for(now.date().isoformat()), config())
+    auto = [i for i in auto_items if i["source"] != "yours"]
+    items = mine + auto
+    out = {"symbols": mine, "auto": auto, "auto_skipped": skipped, "market_open": collecting(now),
+           "windows": list(WINDOWS)}
     if not items:
         return out
     item = next((i for i in items if i["symbol"] == norm(symbol)), None) if symbol else items[0]
@@ -422,12 +508,20 @@ class Collector:
         self.last_ok: dict = {}          # symbol -> epoch of the last good read (or of the first try)
         self.stalled: set = set()
         self.last_pass: Optional[float] = None   # epoch of the last pass, to notice when the Mac slept
+        self.skipped: list = []                  # automatic tickers not read in the last pass, and why
+        self.pushback_until = 0.0
+        self.board: Callable[[str], list] = board_for
 
     def poll(self, only: Optional[str] = None) -> list[dict]:
         """One pass. Returns [{"symbol", "tick"}] for tickers that had trades. One ticker failing, for
         any reason, is logged and shown on the page; it never stops the others or the collector."""
         wrote = []
-        for item in tracked():
+        t0 = time.time()        # the hold is wall-clock time; the board is read only when the automatic part is on
+        if netguard.status()["cooling"]:
+            self.pushback_until = t0 + PUSHBACK_HOLD_S
+        items, self.skipped = poll_list(lambda: self.board(clock.now_ny().date().isoformat()), config(),
+                                        limited=t0 < self.pushback_until)
+        for item in items:
             s = item["symbol"]
             if only and s != only:
                 continue
@@ -443,6 +537,8 @@ class Collector:
                         wrote.append({"symbol": s, "expiry": chain.get("expiry"), "tick": tick})
                 except Exception as e:  # noqa: BLE001 - a bad Yahoo reply must not kill the collector thread
                     log.warning("flow: reading %s failed: %r", s, e)
+                    if isinstance(e, netguard.Cooling) or netguard.status()["cooling"]:
+                        self.pushback_until = time.time() + PUSHBACK_HOLD_S
                     self.errors = {**self.errors, s: str(e) or type(e).__name__}
                     self._audit(s, now, False, error=self.errors[s])
                     self._seen(s, now, False)

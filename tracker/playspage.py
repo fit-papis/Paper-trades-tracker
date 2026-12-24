@@ -7,7 +7,7 @@ import datetime as dt
 import time
 from typing import Optional
 
-from tracker import events, flow, habits, playedge, playreads, plays, playscan, shadows
+from tracker import clock, events, flow, habits, playedge, playreads, plays, playscan, shadows
 
 SORTS = ("newest", "peak", "now")
 
@@ -69,7 +69,7 @@ def page(now: dt.datetime, sort: str = "newest", pick: Optional[str] = None, pat
                         "gate": cfg.get("plays_gate") or "all"},
            "scan": playscan.log_summary(today.isoformat()),
            "edge": edge,
-           "flow_tickers": [i["symbol"] for i in flow.tracked()],
+           "flow_tickers": [i["symbol"] for i in flow.poll_list(lambda: flow.board_for(today.isoformat()), flow.config())[0]],
            "record": plays.record_gaps(items, now)}
     chosen = next((p for p in items if p["id"] == pick), None)
     if chosen:
@@ -133,7 +133,8 @@ def flow_read(p: dict) -> dict:
     path = folder / ("%s-%d.jsonl" % (p["symbol"], plays.expiry_ts(p["expiry"])))
     ticks = flow.read_ticks(path)
     if not ticks:
-        return {"tracked": p["symbol"] in {i["symbol"] for i in flow.tracked()}, "empty": True}
+        polled = flow.poll_list(lambda: flow.board_for(clock.now_ny().date().isoformat()), flow.config())[0]
+        return {"tracked": p["symbol"] in {i["symbol"] for i in polled}, "empty": True}
     key = flow.key(p["kind"], p["strike"])
     mine = [t["d"][key] for t in ticks if key in t["d"]]
     v = flow.view(ticks, 0, 5)

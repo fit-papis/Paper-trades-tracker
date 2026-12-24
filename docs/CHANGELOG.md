@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### More tickers for options flow
+- Flow now also reads SPY, QQQ, IWM and your board (held, today's plan, morning focus, watchlist, callouts)
+  after your own list, up to 12 tickers in all (`flow_max`, at most 30; `flow_auto: false` reads only your list).
+  The Options flow page shows them under "Also read automatically", each with where it came from.
+- A ticker you remove with x stays out of the automatic part until you add it back by hand. Removals made before
+  this version are read from the audit log once.
+- When Yahoo pushes back, only your own list is read for 15 minutes, and the page says which tickers were skipped.
+- Plays come from every ticker read, so expect plays on index funds and board names too.
+- Fix: the Yahoo back-off file is looked up when used, not fixed when the app starts (so tests can't write the
+  real one).
+
 ### Key levels v2, measured beside v1
 - Each key-levels card now also works out a candidate "v2": walls, flip and regime from every expiration within
   45 days (up to 12; open interest already weights them), contracts quoted under 3% or over 300% implied

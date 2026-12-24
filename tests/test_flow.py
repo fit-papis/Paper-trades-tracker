@@ -11,6 +11,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tracker import flow, server  # noqa: E402
 
+
+_AUTO_OFF = mock.patch.object(flow, "config", lambda: {"flow_auto": False})   # these tests cover your own list only
+
+
+def setUpModule():
+    _AUTO_OFF.start()
+
+
+def tearDownModule():
+    _AUTO_OFF.stop()
+
+
 NY = flow.NY
 DAY = dt.date(2026, 11, 13)
 EXPIRY = 1794528000
@@ -375,7 +387,7 @@ class YahooOnlyTests(TmpFlow):
 
     def test_page_carries_no_broker_sign_in_state(self):
         out = flow.page(None, 3, 7, None, None, at(10, 3))
-        self.assertEqual(set(out), {"symbols", "market_open", "windows"})
+        self.assertEqual(set(out), {"symbols", "auto", "auto_skipped", "market_open", "windows"})
 
     def test_no_broker_module_ships(self):
         import importlib.util

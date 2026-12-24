@@ -12,6 +12,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tracker import flow, flowaudit as fa  # noqa: E402
 
+
+_AUTO_OFF = mock.patch.object(flow, "config", lambda: {"flow_auto": False})   # these tests cover your own list only
+
+
+def setUpModule():
+    _AUTO_OFF.start()
+
+
+def tearDownModule():
+    _AUTO_OFF.stop()
+
+
 NY = flow.NY
 EXPIRY = 1794528000
 
