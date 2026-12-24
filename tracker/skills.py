@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import subprocess
 import sys
 from pathlib import Path
@@ -85,10 +86,15 @@ def read_json(path: Any, default: Any = None) -> Any:
 def write_json(path: Any, data: Any) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    with open(tmp, "w") as fh:
-        json.dump(data, fh, indent=2)
-    os.replace(tmp, path)
+    # a temp name of its own per write: two threads saving the same file at once (two pages loading the same
+    # cache) must not share one temp file, or one of them fails with "no such file"
+    tmp = path.with_name("%s.%d-%d.tmp" % (path.name, os.getpid(), threading.get_ident()))
+    try:
+        with open(tmp, "w") as fh:
+            json.dump(data, fh, indent=2)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def append_jsonl(path: Any, record: dict) -> None:

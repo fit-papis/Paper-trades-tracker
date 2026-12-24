@@ -33,7 +33,10 @@ class EventTests(unittest.TestCase):
 
     def test_upcoming_counts_days_and_stays_in_range(self):
         up = events.upcoming("2026-12-01", 3)
-        self.assertEqual([(e["date"], e["in_days"]) for e in up], [("2026-12-04", 3)])
+        self.assertEqual([(e["date"], e["kind"], e["in_days"]) for e in up],
+                         [("2026-12-01", "ism", 0), ("2026-12-03", "jobless_claims", 2), ("2026-12-03", "ism", 2),
+                          ("2026-12-04", "jobs", 3)])
+        self.assertNotIn("jobless_claims", [e["kind"] for e in events.upcoming("2026-12-01", 3, skip_low=True)])
 
     def test_holiday_and_early_close(self):
         self.assertTrue(events.closed_all_day("2026-12-25"))

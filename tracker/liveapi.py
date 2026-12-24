@@ -181,7 +181,7 @@ def brief_page(cfg: dict) -> dict:
                 "yesterday": freshness.section(sum(1 for x in stocks if x["yesterday"]), len(stocks)),
                 "calendar": freshness.section(1, 1)}
     out = {"date": today, "now": now.strftime("%H:%M"), "coverage": coverage, "events_today": events.on_day(today),
-           "upcoming": events.upcoming(today)[:4], "stocks": stocks,
+           "upcoming": events.upcoming(today, skip_low=True)[:4], "next_24h": events.next_hours(now, 24)[:4], "stocks": stocks,
            "rules": {"entries": [cfg.get("no_entries_before"), events.flat_by(today, cfg.get("no_entries_after") or "15:30")],
                      "flat_by": events.flat_by(today, cfg.get("flat_by") or "15:55"),
                      "max_trades": cfg.get("max_trades_per_day"), "max_loss": cfg.get("max_daily_loss_usd"),

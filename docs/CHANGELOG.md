@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Macro calendar with impact levels
+- New built-in releases: PCE (with consumer spending), national GDP estimates, PPI and retail sales from the
+  official BEA, BLS and Census schedules through December 2027; jobless claims (Thursdays), ISM manufacturing and
+  services, and Fed minutes made by their usual rules (see `events.py`). Dec 23's PCE and GDP and Dec 24's
+  claims were missing before.
+- Every event has an impact: high (Fed, CPI, jobs, PCE, GDP, PPI) opens the no-new-plays news window; medium
+  (retail sales, ISM, Fed minutes) only tags a play ("near …") so the edge report can measure it; low (claims)
+  is shown and left out of the short upcoming lists.
+- Desk: "Next 24 hours: <release> · <impact> · in 12h 49m". Morning brief shows impact, and its next release
+  skips one that has already happened today. `trader/events.json` accepts the new kinds.
+
+### Fixes
+- Saving a JSON file from two threads at once (two pages loading the same price cache on a cold start) could
+  fail with "no such file" and show "something went wrong" on a card. Each save now uses its own temp file.
+
 ### What the filters cost (shadow plays) and a random baseline
 - Blocked flow bursts are now tracked in the background like plays, never shown as plays or alerted, in
   trader/shadows/<day>.json. Each keeps every reason that would have blocked it, so a filter's cost is read on

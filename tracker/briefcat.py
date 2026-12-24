@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 EARN_DAYS = 7          # reports within this many calendar days
 MAX_NAMES = 8          # board stocks checked for earnings (each is one or two option-chain reads)
 CACHE_S = 30 * 60
-RELEASE_KINDS = ("fed", "cpi", "jobs")
+RELEASE_KINDS = events.HIGH_IMPACT      # the "next release" line: high-impact ones only
 OPEN_T, CLOSE_T = dt.time(9, 30), dt.time(16, 0)
 _cache: dict = {}
 
@@ -92,9 +92,12 @@ def _priced(ch: dict) -> bool:
     return sum(1 for c in quotes if (c.get("bid") or 0) > 0 and (c.get("ask") or 0) > 0) >= 2
 
 
-def next_release(today: str) -> Optional[dict]:
-    """The next Fed / CPI / jobs release from the events calendar (today's included)."""
+def next_release(today: str, now_hm: Optional[str] = None) -> Optional[dict]:
+    """The next high-impact release (Fed, CPI, jobs, PCE, GDP, PPI) from the events calendar: today's included
+    until its time has passed (now_hm "HH:MM")."""
     for e in events.upcoming(today, days=31):
+        if e["date"] == today and now_hm and e["time"] < now_hm:
+            continue
         if e["kind"] in RELEASE_KINDS:
             return {**e, "why": events.WHY.get(e["kind"]), "days": (dt.date.fromisoformat(e["date"]) - dt.date.fromisoformat(today)).days}
     return None
@@ -120,7 +123,7 @@ def page(symbols: list, now: Optional[dt.datetime] = None, chain: Callable = opt
             earn.append(row)
     early = [e for e in events.on_day(today) if e["kind"] == "early_close"]
     out = {"date": today, "checked": names, "failed": failed, "earnings": sorted(earn, key=lambda r: r["date"]),
-           "next_release": next_release(today), "early_close": early[0]["label"] if early else None,
+           "next_release": next_release(today, now.strftime("%H:%M")), "early_close": early[0]["label"] if early else None,
            "as_of": now.isoformat(timespec="seconds"),
            "market_open": now.weekday() < 5 and OPEN_T <= now.time() < CLOSE_T and not events.closed_all_day(today)}
     _cache.clear()

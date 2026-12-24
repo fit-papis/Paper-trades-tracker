@@ -3,7 +3,9 @@
 Each check returns a reason to block the play, a tag to record on it (so the edge report can measure whether it
 helps), or a risk cut. Evidence and sources: docs/plays-research.md ("Accuracy filters").
 
-    news        no plays from 5 min before to 15 min after a Fed / CPI / jobs release (Fed: until 14:45)
+    news        no plays from 5 min before to 15 min after a high-impact release: Fed, CPI, jobs, PCE, GDP, PPI
+                (Fed: until 14:45). A medium-impact one (retail sales, ISM, Fed minutes) in the same window only
+                tags the play, so the edge report can measure it
     pairing     a call and a put on the same ticker, near the same strike, in the same minute = a straddle or
                 strangle: no direction, dropped. Same side, two strikes, one bought one sold = a vertical:
                 score halved. Call bought + put sold = risk reversal: tagged (a stronger bullish bet)
@@ -22,7 +24,10 @@ from __future__ import annotations
 import datetime as dt
 from typing import Optional
 
-NEWS_KINDS = ("fed", "cpi", "jobs")
+from tracker import events
+
+NEWS_KINDS = events.HIGH_IMPACT
+TAG_KINDS = events.MEDIUM_IMPACT
 NEWS_BEFORE_MIN, NEWS_AFTER_MIN = 5, 15
 FED_QUIET_UNTIL = 14 * 60 + 45
 PAIR_NEAR_STRIKE = 0.01
@@ -48,6 +53,15 @@ def news(events_today: list[dict], now_min: int) -> Optional[str]:
         end = FED_QUIET_UNTIL if e["kind"] == "fed" else t + NEWS_AFTER_MIN
         if t - NEWS_BEFORE_MIN <= now_min <= end:
             return "news window: %s" % e.get("label", e["kind"])
+    return None
+
+
+def news_tag(events_today: list[dict], now_min: int) -> Optional[str]:
+    """A tag when a medium-impact release is within the news window (no block)."""
+    for e in events_today:
+        t = _min(e["time"]) if e.get("kind") in TAG_KINDS else None
+        if t is not None and t - NEWS_BEFORE_MIN <= now_min <= t + NEWS_AFTER_MIN:
+            return "near %s" % e.get("label", e["kind"])
     return None
 
 

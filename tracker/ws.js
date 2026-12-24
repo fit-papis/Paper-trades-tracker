@@ -59,7 +59,10 @@
     const win = $("window");
     win.classList.toggle("locked", !!lock.locked);
     const ev = (t.events_today || []).map((e) => e.label).join(" · ");
-    win.textContent = (lock.locked ? "Locked for today: no new trades. " : "") + (t.window_line || "") + (ev ? " · " + ev : "");
+    const nx = (t.next_24h || [])[0];
+    const inTime = (m) => m >= 60 ? Math.floor(m / 60) + "h " + (m % 60) + "m" : m + "m";
+    const next = nx ? `Next 24 hours: ${nx.label} · ${nx.impact === "market" ? "market hours" : nx.impact + " impact"} · in ${inTime(nx.in_min)}` : "Next 24 hours: no scheduled releases";
+    win.textContent = (lock.locked ? "Locked for today: no new trades. " : "") + (t.window_line || "") + (ev ? " · " + ev : "") + " · " + next;
   }
 
   // ---------------------------------------------------------------- regime row

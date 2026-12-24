@@ -56,7 +56,10 @@ class CatalystTests(unittest.TestCase):
         self.assertIsNone(briefcat.one("XYZ", NOW, fake_chain(unix(2027, 1, 20, 16, NY))))
 
     def test_next_release_comes_from_the_calendar(self):
-        self.assertEqual(briefcat.next_release("2026-12-19")["kind"], "jobs")
+        self.assertEqual(briefcat.next_release("2026-12-19")["kind"], "pce")      # Dec 23 PCE: high impact
+        self.assertEqual(briefcat.next_release("2026-12-24")["date"], "2027-01-08")   # jobs; claims/ISM skipped
+        self.assertEqual(briefcat.next_release("2026-12-23", "08:00")["kind"], "pce")
+        self.assertEqual(briefcat.next_release("2026-12-23", "19:44")["date"], "2027-01-08")   # today's has passed
 
 
 if __name__ == "__main__":

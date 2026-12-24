@@ -315,7 +315,7 @@ def _consider(sym: str, expiry: str, b: dict, ch: dict, newest: int, spot: Optio
         _shadow(sym, expiry, b, ch, row, f, spot, now, mode, blocked, read_for, ctx_for, c, r=r, ctx=ctx, path=path)
         return None
     tags = playfilters.risk_tags(ctx.get("vix_change"), ctx.get("day_kind"))
-    tags += [t for t in (pair, wall and "wall in the way", ctx.get("spy_regime") and "SPY %s gamma" % ctx["spy_regime"],
+    tags += [t for t in (pair, playfilters.news_tag(ctx.get("events") or [], playfilters.now_min(now)), wall and "wall in the way", ctx.get("spy_regime") and "SPY %s gamma" % ctx["spy_regime"],
                          rv is not None and ("busy stock" if rv >= playfilters.PRIME_RVOL else "normal volume")) if t]
     rd = reads_of(r)
     p = plays.new_play(sym, b["kind"], b["strike"], expiry, plays.mid(row), now, "flow", contract=row.get("contractSymbol"),

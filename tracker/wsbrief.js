@@ -22,7 +22,7 @@
   function rails(b, c) {
     if (b.error) return card("Today's rules", "", failed(b));
     const r = b.rules, early = c && !c.error && c.early_close;
-    const ev = (b.events_today || []).map((e) => `<li><b>${esc(e.label)}</b> <span class="meta">${esc(e.why || "")}</span></li>`).join("");
+    const ev = (b.events_today || []).map((e) => `<li><b>${esc(e.label)}</b>${e.impact && e.impact !== "market" ? ` <span class="small">· ${esc(e.impact)} impact</span>` : ""} <span class="meta">${esc(e.why || "")}</span></li>`).join("");
     return card("Today's rules", nice(b.date), (early ? `<p class="br-flag">⚑ ${esc(early)} · flat by ${esc(time12(r.flat_by))}</p>` : "") +
       `<div class="br-rules"><span><b>Entries</b> ${time12(r.entries[0])}–${time12(r.entries[1])} ET</span><span><b>Flat by</b> ${time12(r.flat_by)}</span>` +
       `<span><b>Max trades</b> ${r.max_trades ?? "–"}</span><span><b>Day loss lock</b> ${money(r.max_loss)}</span>` +
@@ -35,9 +35,10 @@
     if (c.error) return card("Catalysts", "", failed(c));
     const rel = c.next_release;
     const relHtml = rel ? `<li><b>${esc(rel.label)}</b> · ${esc(nice(rel.date))} (${when(rel.days)})<br><span class="meta">${esc(rel.why || "")}</span></li>`
-      : `<li class="meta">No Fed, CPI or jobs release in the next month on the calendar.</li>`;
-    const up = (b && !b.error ? b.upcoming : []).filter((e) => !["fed", "cpi", "jobs"].includes(e.kind) && e.in_days > 0)
-      .map((e) => `<li><b>${esc(e.label)}</b> · ${esc(nice(e.date))} (${when(e.in_days)})</li>`).join("");
+      : `<li class="meta">No high-impact release (Fed, CPI, jobs, PCE, GDP, PPI) in the next month on the calendar.</li>`;
+    const imp = (e) => e.impact && e.impact !== "market" ? ` <span class="small">· ${esc(e.impact)} impact</span>` : "";
+    const up = (b && !b.error ? b.upcoming : []).filter((e) => e.impact !== "high" && e.in_days > 0)
+      .map((e) => `<li><b>${esc(e.label)}</b> · ${esc(nice(e.date))} (${when(e.in_days)})${imp(e)}</li>`).join("");
     const earn = c.earnings.length ? `<table class="tbl"><thead><tr><th>Stock</th><th>Reports</th><th class="num">Implied move</th><th>Range it implies</th></tr></thead><tbody>` +
       c.earnings.map((e) => `<tr><td><b>${esc(e.symbol)}</b></td><td>${esc(nice(e.date))} ${e.timing ? "· " + esc(e.timing) : e.estimate ? `<span class="small">· date estimated</span>` : ""}</td>` +
         (e.move ? `<td class="num">±${px(e.move.move)} (${e.move.pct}%)</td><td>${px(e.move.low)} – ${px(e.move.high)} <span class="small">by ${esc(nice(e.move.expiry))}</span></td>`
