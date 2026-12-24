@@ -928,6 +928,9 @@ def serve(port: int, open_browser: bool = True, live=None) -> int:
         webbrowser.open(url)
     stop_flow = COLLECTOR.start(playscan.on_poll)   # option flow + plays, once a minute during market hours
     threading.Thread(target=keylevels.run_retries, args=(stop_flow,), daemon=True, name="levels-retry").start()
+    from tracker import awake      # no idle sleep 9:00-4:15 on trading days ("keep_awake": false turns it off)
+    threading.Thread(target=awake.run, args=(stop_flow, lambda: rules().get("keep_awake", True) is not False),
+                     daemon=True, name="keep-awake").start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

@@ -6,7 +6,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Optional
 
-from tracker import events, flow, habits, playedge, playreads, plays, playscan
+from tracker import events, flow, habits, playedge, playreads, plays, playscan, shadows
 
 SORTS = ("newest", "peak", "now")
 
@@ -43,6 +43,8 @@ def page(now: dt.datetime, sort: str = "newest", pick: Optional[str] = None, pat
     earlier = [rows[p["id"]] for p in items if p["date"] < today.isoformat() and plays.alive(p, today)]
     done = [rows[p["id"]] for p in items if p["date"] < today.isoformat() and not plays.alive(p, today)]
     week_start = (today - dt.timedelta(days=today.weekday())).isoformat()
+    edge = playedge.report(items, stop, today)
+    edge = {**edge, "costs": playedge.costs(shadows.recent(today), edge["all"], stop, today)}
     out = {"date": today.isoformat(), "sort": sort, "stop_pct": stop,
            "today": _sorted(todays, sort), "earlier": _sorted(earlier, sort), "finished": _sorted(done, sort)[:60],
            "stats": {"today": plays.stats([p for p in items if p["date"] == today.isoformat()], stop),
@@ -51,7 +53,7 @@ def page(now: dt.datetime, sort: str = "newest", pick: Optional[str] = None, pat
            "settings": {"min_premium": cfg.get("plays_min_premium_usd") or playscan.NOTABLE_USD,
                         "gate": cfg.get("plays_gate") or "all"},
            "scan": playscan.log_summary(today.isoformat()),
-           "edge": playedge.report(items, stop, today),
+           "edge": edge,
            "flow_tickers": [i["symbol"] for i in flow.tracked()],
            "record": plays.record_gaps(items, now)}
     chosen = next((p for p in items if p["id"] == pick), None)

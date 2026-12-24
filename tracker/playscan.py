@@ -28,7 +28,7 @@ import logging
 import threading
 from typing import Callable, Optional
 
-from tracker import clock, events, flow, optchain, playfilters, playreads, plays
+from tracker import clock, events, flow, optchain, playfilters, playreads, plays, shadows
 from tracker.skills import TRADER, append_jsonl, read_json, write_json
 
 log = logging.getLogger("tracker.plays")
@@ -166,15 +166,59 @@ def conviction(f: dict, stacked: bool, r: dict) -> int:
     return max(1, sum([f["ask"], f["opening"], f["repeat"] or stacked, ext is not None and ext >= 0, r["market"]["tide"] == "with"]))
 
 
+def gate_all(r: dict, mode: str) -> list[str]:
+    """Every read that disagreed (or is unknown), in the order the finder checks them; [] when it may post."""
+    if mode == "flow":
+        return []
+    names = {"chart": "chart (VWAP / open)", "market": "market (SPY/QQQ vs VWAP)", "strength": "strength vs SPY"}
+    return [word + (" unknown" if r[k]["ok"] is None else " disagrees") for k, word in names.items() if r[k]["ok"] is not True]
+
+
 def gate(r: dict, mode: str) -> Optional[str]:
     """None when the play may post, else the first read that disagreed."""
-    if mode == "flow":
-        return None
-    names = {"chart": "chart (VWAP / open)", "market": "market (SPY/QQQ vs VWAP)", "strength": "strength vs SPY"}
-    for k, word in names.items():
-        if r[k]["ok"] is not True:
-            return word + (" unknown" if r[k]["ok"] is None else " disagrees")
-    return None
+    return next(iter(gate_all(r, mode)), None)
+
+
+def post_filters(b: dict, ctx: dict, r: dict, checks: dict, spot: Optional[float], now: dt.datetime, expiry: str,
+                 c: Optional[dict]) -> list[str]:
+    """Every accuracy filter that would block this burst, in the finder's order."""
+    nm, dte_now = playfilters.now_min(now), plays.dte(expiry, now.date())
+    walls = ctx.get("walls") or {}
+    wall = playfilters.wall_between(b["kind"], spot, walls, ctx.get("em"))
+    found = [playfilters.news(ctx.get("events") or [], nm),
+             playfilters.reach(b["kind"], b["strike"], spot, ctx.get("em")),
+             playfilters.gamma_late(ctx.get("spy_regime"), nm),
+             wall if walls.get("regime") == "positive" else None,
+             playfilters.rvol_block(ctx.get("rvol"), float((c or {}).get("plays_min_rvol") or playfilters.MIN_RVOL)),
+             playfilters.chase(extension_pct(b["kind"], r.get("price"), r.get("range"))),
+             playfilters.time_rule(nm, dte_now, all(checks.values()))]
+    return [x for x in found if x]
+
+
+def _checks(b: dict, f: dict, r: dict, row: Optional[dict], spot: Optional[float], ctx: dict) -> dict:
+    rv = ctx.get("rvol")
+    return {**prime_checks(b, f, r, row, spot), "busy stock": rv is not None and rv >= playfilters.PRIME_RVOL}
+
+
+def _shadow(sym: str, expiry: str, b: dict, ch: dict, row: Optional[dict], f: dict, spot: Optional[float],
+            now: dt.datetime, mode: str, first: str, read_for: Callable, ctx_for: Optional[Callable], c: Optional[dict],
+            r: Optional[dict] = None, ctx: Optional[dict] = None) -> None:
+    """Track a blocked burst as a shadow play, with every reason that would have blocked it. Reads that weren't
+    needed to block it are only made when there is room for the shadow. Never affects the real play."""
+    try:
+        key = shadows.reason_key(first)
+        contract = (row or {}).get("contractSymbol") or plays.occ(sym, expiry, b["kind"], b["strike"])
+        if not key or not row or not shadows.wants(now.date().isoformat(), key, contract, c):
+            return
+        reasons = [first]
+        if mode != "flow":
+            ts, day = now.timestamp(), now.date().isoformat()
+            r = r or {**read_for(sym, b["kind"], ts, day), "kind": b["kind"]}
+            ctx = ctx if ctx is not None else (ctx_for or context_data)(sym, ch, spot, now)
+            reasons += gate_all(r, mode) + post_filters(b, ctx, r, _checks(b, f, r, row, spot, ctx), spot, now, expiry, c)
+        shadows.add_blocked(sym, expiry, b, row, spot, now, list(dict.fromkeys(reasons)), c)
+    except Exception as e:  # noqa: BLE001 - shadows are measurement only
+        log.warning("plays: shadow for %s not saved: %r", sym, e)
 
 
 def in_window(now: dt.datetime) -> bool:
@@ -239,6 +283,7 @@ def _consider(sym: str, expiry: str, b: dict, ch: dict, newest: int, spot: Optio
         entry = {**entry, "score": round(entry["score"] / 2)}
     if why:
         _log(day, {**entry, "posted": False, "why": why})
+        _shadow(sym, expiry, b, ch, row, f, spot, now, mode, why, read_for, ctx_for, c)
         return None
     with _lock:
         items = plays.load(path)
@@ -254,24 +299,17 @@ def _consider(sym: str, expiry: str, b: dict, ch: dict, newest: int, spot: Optio
     blocked = gate(r, mode)
     if blocked:
         _log(day, {**entry, "posted": False, "why": blocked, "reads": reads_of(r)})
+        _shadow(sym, expiry, b, ch, row, f, spot, now, mode, blocked, read_for, ctx_for, c, r=r)
         return None
     ctx = (ctx_for or context_data)(sym, ch, spot, now)
-    checks = prime_checks(b, f, r, row, spot)
+    checks = _checks(b, f, r, row, spot, ctx)
     rv = ctx.get("rvol")
-    checks = {**checks, "busy stock": rv is not None and rv >= playfilters.PRIME_RVOL}
-    nm, dte_now = playfilters.now_min(now), plays.dte(expiry, now.date())
     walls = ctx.get("walls") or {}
     wall = playfilters.wall_between(b["kind"], spot, walls, ctx.get("em"))
-    ticker_pos = walls.get("regime") == "positive"
-    blocked = (playfilters.news(ctx.get("events") or [], nm)
-               or playfilters.reach(b["kind"], b["strike"], spot, ctx.get("em"))
-               or playfilters.gamma_late(ctx.get("spy_regime"), nm)
-               or (wall if ticker_pos else None)
-               or playfilters.rvol_block(rv, float((c or {}).get("plays_min_rvol") or playfilters.MIN_RVOL))
-               or playfilters.chase(extension_pct(b["kind"], r.get("price"), r.get("range")))
-               or playfilters.time_rule(nm, dte_now, all(checks.values())))
+    blocked = next(iter(post_filters(b, ctx, r, checks, spot, now, expiry, c)), None)
     if blocked and mode != "flow":
         _log(day, {**entry, "posted": False, "why": blocked, "reads": reads_of(r)})
+        _shadow(sym, expiry, b, ch, row, f, spot, now, mode, blocked, read_for, ctx_for, c, r=r, ctx=ctx)
         return None
     tags = playfilters.risk_tags(ctx.get("vix_change"), ctx.get("day_kind"))
     tags += [t for t in (pair, wall and "wall in the way", ctx.get("spy_regime") and "SPY %s gamma" % ctx["spy_regime"],
@@ -284,11 +322,16 @@ def _consider(sym: str, expiry: str, b: dict, ch: dict, newest: int, spot: Optio
                        context=context(sym, b, memory, ts, r), spot=r.get("price") or spot, quote=_quote(row),
                        premium={"buy": b["buy"], "sell": b["sell"]}, contracts=[b["key"]], pushed_ts=ts,
                        tags=tags, risk="half" if playfilters.half_risk(tags) else "full",
+                       otm_pct=shadows.otm_pct(b["kind"], b["strike"], r.get("price") or spot),
                        filters={"rvol": rv, "em": ctx.get("em"), "walls": {k: walls.get(k) for k in ("call_wall", "put_wall", "regime")},
                                 "spy_gamma": ctx.get("spy_regime"), "vix_change": ctx.get("vix_change"), "day": ctx.get("day_kind")})
     with _lock:
         plays.save(plays.load(path) + [p], path)
     _log(day, {**entry, "posted": True, "id": p["id"], "prime": p["prime"], "conviction": p["conviction"]})
+    try:
+        shadows.add_baseline(p, ch, r.get("price") or spot, now, c)
+    except Exception as e:  # noqa: BLE001 - the baseline is measurement only
+        log.warning("plays: baseline for %s not saved: %r", sym, e)
     return {**p, "_push": True}
 
 
@@ -449,8 +492,9 @@ def add_typed(text: str, now: dt.datetime, path=None, chain_for: Callable = _cha
 # ---------------------------------------------------------------- pricing open plays
 
 def track(now: dt.datetime, path=None, chain_for: Callable = _chain,
-          bars_for: Callable[[str], list] = playreads.session) -> int:
-    """One pass: the midpoint of every open play (one chain read per ticker+expiry), and today's triggers."""
+          bars_for: Callable[[str], list] = playreads.session, chains: Optional[dict] = None) -> int:
+    """One pass: the midpoint of every open play (one chain read per ticker+expiry), and today's triggers.
+    chains: filled with {(symbol, expiry_ts): chain} for the shadow pass to reuse."""
     path = path or plays.FILE
     if not events.tradable(now):
         return 0      # outside the session a quote isn't a price anyone could trade at (and 0DTE has expired)
@@ -467,6 +511,8 @@ def track(now: dt.datetime, path=None, chain_for: Callable = _chain,
         except Exception as e:  # noqa: BLE001 - try again next minute
             log.warning("plays: pricing %s %s: %r", sym, expiry, e)
             continue
+        if chains is not None:
+            chains[(sym, plays.expiry_ts(expiry))] = ch
         for p in group:
             row = plays.chain_row(ch, p["kind"], p["strike"])
             px = plays.mid(row) if row else None
@@ -512,12 +558,20 @@ _pruned: dict = {}
 def on_poll(wrote: list[dict], now: Optional[dt.datetime] = None) -> None:
     """Called by the flow collector after each pass."""
     now = now or clock.now_ny()
+    chains: dict = {}
     try:
         if _pruned.get("day") != now.date():
             prune_logs(now.date())
             _pruned["day"] = now.date()
         flag(wrote, now, notify=push)
-        track(now)
+        track(now, chains=chains)
     except Exception as e:  # noqa: BLE001 - never take the collector down
         log.warning("plays: pass failed: %r", e)
+    try:     # shadows after the real plays, reusing their chains; a failure here never touches the plays
+        if _pruned.get("shadows") != now.date():
+            shadows.prune(now.date())
+            _pruned["shadows"] = now.date()
+        shadows.track(now, _chain, chains)
+    except Exception as e:  # noqa: BLE001 - never take the collector down
+        log.warning("plays: shadow pass failed: %r", e)
 

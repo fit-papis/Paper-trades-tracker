@@ -172,6 +172,23 @@ table.pl-t{width:100%;border-collapse:collapse;font-size:13px}
       <tbody>${block("All plays", [{value: "everything", ...e.all}])}${e.features.map(f => block(f.name, f.groups)).join("")}${e.tags.length ? block("Tags", e.tags) : ""}</tbody></table></div>`;
   }
 
+  function costHtml(e) {
+    const c = e && e.costs;
+    if (!c) return "";
+    const b = c.baseline;
+    const head = `<button class="pl-more" data-fold="costs">What the filters cost · random baseline ${state.open.costs ? "▾" : "›"}</button>`;
+    if (!state.open.costs) return head;
+    const pct = (s) => s.n ? `<b>${s.clean_25}%</b> <span class="small">(${s.range_25[0]}–${s.range_25[1]}%)</span>` : '<span class="small">–</span>';
+    const otm = (v) => v == null ? "–" : (v > 0 ? "+" : "") + v.toFixed(1) + "%";
+    const line = (label, s, o, note, others) => `<tr><td>${esc(label)}</td><td class="pl-num">${s.n}</td><td class="pl-num">${others == null ? "" : others}</td><td class="pl-num">${pct(s)}</td><td class="pl-num">${s.n ? s.stop_first + "%" : "–"}</td><td class="pl-num">${otm(o)}</td><td style="white-space:nowrap">${note}</td></tr>`;
+    const tag = (v) => v === "costs you plays" ? '<span class="bad">costs you plays</span>' : v === "saves you losses" ? '<span class="ok">saves you losses</span>' : '<span class="small">too early to say</span>';
+    const rows = c.filters.map(f => line(f.label, f.alone, f.otm_pct, tag(f.verdict), f.any.n - f.alone.n)).join("");
+    const all = e.all || {n: 0, clean_25: 0, range_25: [0, 0], stop_first: 0};
+    return head + `<div class="pl-box" style="overflow-x:auto"><p class="small">Blocked bursts and at-the-money contracts are tracked in the background like plays (never shown or alerted), to measure whether the finder adds anything. "Alone" means no other filter would have stopped it. Kept: ${esc(c.pick)}, plus the at-the-money call and put each time a play posts. A filter is only judged past ${e.trust_sample} plays.${c.collecting_since ? ` Collecting since ${esc(c.collecting_since)}.` : " Nothing collected yet: it starts with the next session."}</p>
+      <table class="pl-t"><thead><tr><th>Group</th><th class="pl-num">Plays (alone)</th><th class="pl-num">With other reasons</th><th class="pl-num">+25% before stop</th><th class="pl-num">Stop first</th><th class="pl-num">Out of the money</th><th></th></tr></thead>
+      <tbody>${line("Posted plays", all, all.otm_pct, "")}${line("Random baseline (at the money)", b, b.otm_pct, '<span class="small">to beat</span>')}${rows}</tbody></table></div>`;
+  }
+
   function listHtml() {
     const d = state.data, all = d.today.concat(d.earlier);
     const n = (f) => all.filter(f).length;
@@ -209,6 +226,7 @@ table.pl-t{width:100%;border-collapse:collapse;font-size:13px}
       ${fold("earlier", earlier, "Open swings from earlier sessions")}
       ${fold("finished", done, "Finished (expired)")}
       ${edgeHtml(d.edge)}
+      ${costHtml(d.edge)}
       <p class="small">Times are New York. Prices are the bid-ask midpoint from Yahoo, about 15 minutes behind. Peak is the best price since the alert, not a trade result: nobody sells the top.</p>`;
   }
 

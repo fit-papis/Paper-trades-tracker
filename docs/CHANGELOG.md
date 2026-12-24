@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### What the filters cost (shadow plays) and a random baseline
+- Blocked flow bursts are now tracked in the background like plays, never shown as plays or alerted, in
+  trader/shadows/<day>.json. Each keeps every reason that would have blocked it, so a filter's cost is read on
+  the bursts it alone blocked. Fixed pick rule: the first 20 per reason per day, one per contract, at most 150
+  records a day (`shadow_max_per_day`). Bad quotes, the time window and repeats aren't filters and aren't tracked.
+- Each time a play posts, the at-the-money call and put on the same expiry are tracked too, as the baseline the
+  finder has to beat. Plays, shadows and baseline all store how far out of the money they were (`otm_pct`).
+- Priced once a minute in the session from the chains the play pass already read, plus at most 10 more per pass;
+  each record is priced until expiry or 7 days.
+- Plays page: "What the filters cost · random baseline" compares +25% before the stop for posted plays, the
+  baseline and each filter, judged only past 100 plays. It needs weeks of sessions before it says anything.
+
+### Keep the Mac awake in market hours
+- While the app runs, macOS's `caffeinate -i` stops idle sleep from 9:00 until 15 minutes after the close on
+  trading days (it ends with the app). Closing the lid still sleeps. Turn off with `"keep_awake": false`.
+
 ### Coverage and retries
 - Index key levels are tried again every 5 minutes from 9:00 to the close when the 9:00 job (or a later try)
   failed, in their own background thread, so a morning network error no longer leaves the day without levels.

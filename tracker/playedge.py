@@ -103,8 +103,44 @@ def report(items: list[dict], stop_pct: float = plays.DEFAULT_STOP_PCT, today: O
         for t in tags_of(p):
             tag_groups.setdefault(t, []).append(outs[p["id"]])
     tags = sorted(({"value": t, **_score(o, base)} for t, o in tag_groups.items()), key=lambda r: -r["n"])
-    return {"all": overall, "features": features, "tags": tags, "min_sample": MIN_SAMPLE, "trust_sample": TRUST_SAMPLE,
+    return {"all": {**overall, "otm_pct": _avg([p.get("otm_pct") for p in done])}, "features": features, "tags": tags,
+            "min_sample": MIN_SAMPLE, "trust_sample": TRUST_SAMPLE,
             "data_gaps": len(settled) - len(done), "max_gap_min": plays.MAX_GAP_MIN}
+
+
+def costs(records: list[dict], posted: dict, stop_pct: float = plays.DEFAULT_STOP_PCT,
+          today: Optional[dt.date] = None) -> dict:
+    """What the filters cost, and the random baseline, from shadow records (tracker/shadows.py).
+    posted: the posted plays' score (report()["all"]). Each filter row: shadows that filter blocked at all, and
+    the ones it alone blocked (its true cost: nothing else would have stopped them). A filter whose blocked plays
+    do as well as the posted ones, past TRUST_SAMPLE, is a candidate to relax or turn into a tag."""
+    from tracker import shadows
+    today = today or dt.date.today()
+    done = [x for x in records if _settled(x, today)]
+    outs = {x["id"]: plays.outcome(x, stop_pct) for x in done}
+    done = [x for x in done if not outs[x["id"]]["data_gap"]]
+    blocked = [x for x in done if x.get("shadow")]
+    rows = []
+    for key, label, _ in shadows.REASONS:
+        hit = [outs[x["id"]] for x in blocked if key in (x.get("reasons") or [])]
+        alone = [outs[x["id"]] for x in blocked if (x.get("reasons") or []) == [key]]
+        if hit:
+            a = _score(alone)
+            verdict = ("costs you plays" if a["trusted"] and a["range_25"][0] > posted.get("range_25", (100, 100))[1]
+                       else "saves you losses" if a["trusted"] and a["range_25"][1] < posted.get("range_25", (0, 0))[0]
+                       else "too early to say")
+            rows.append({"key": key, "label": label, "any": _score(hit), "alone": a, "verdict": verdict,
+                         "otm_pct": _avg([x.get("otm_pct") for x in blocked if (x.get("reasons") or []) == [key]])})
+    base = [x for x in done if x.get("baseline")]
+    return {"filters": rows, "baseline": {**_score([outs[x["id"]] for x in base]),
+                                          "otm_pct": _avg([x.get("otm_pct") for x in base])},
+            "pick": shadows.PICK_RULE, "per_reason": shadows.PER_REASON, "collecting_since": min(
+                (x["date"] for x in records), default=None)}
+
+
+def _avg(xs: list) -> Optional[float]:
+    xs = [float(x) for x in xs if isinstance(x, (int, float))]
+    return round(sum(xs) / len(xs), 2) if xs else None
 
 
 def _settled(p: dict, today: dt.date) -> bool:

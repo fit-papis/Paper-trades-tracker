@@ -9,7 +9,19 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tracker import flow, playedge, playfilters, playreads, plays, playscan, playspage, server  # noqa: E402
+from tracker import flow, playedge, playfilters, playreads, plays, playscan, playspage, server, shadows  # noqa: E402
+
+_SHADOW_DIR = tempfile.TemporaryDirectory()
+_SHADOW_PATCH = mock.patch.object(shadows, "folder", lambda: Path(_SHADOW_DIR.name))
+
+
+def setUpModule():      # the finder now also writes shadow plays: keep them out of the real trader/ folder
+    _SHADOW_PATCH.start()
+
+
+def tearDownModule():
+    _SHADOW_PATCH.stop()
+    _SHADOW_DIR.cleanup()
 
 NY = plays.NY
 DAY = dt.date(2026, 12, 2)
