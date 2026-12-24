@@ -87,7 +87,7 @@
   function sources(b, c, cards) {
     const row = (name, state, note) => `<li><i class="dot ${state === "fresh" ? "open" : state === "stale" ? "warn" : ""}"></i><b>${esc(name)}</b><span class="meta">${esc(note)}</span></li>`;
     const lv = cards.map((k) => row(`${k.symbol} levels`, k.error ? "unavailable" : (k.freshness || {}).state, k.error ? "unavailable" : ((k.freshness || {}).state || "") + " · Yahoo option chains, delayed")).join("");
-    return card("Where these numbers come from", "", `<ul class="br-src">` +
+    return card("Where the brief's numbers come from", "", `<ul class="br-src">` +
       row("Calendar", "fresh", "built into the tracker plus your own events") +
       row("Earnings + implied moves", c.error ? "unavailable" : c.market_open ? "fresh" : "stale", c.error ? "unavailable" : `Yahoo, delayed · checked ${new Date(c.as_of).toLocaleTimeString("en-US", {timeZone: "America/New_York", hour: "numeric", minute: "2-digit"})} ET${c.market_open ? "" : " · market closed: last session's prices"}`) +
       preRow(b) +
@@ -100,12 +100,22 @@
       const my = ++token;
       box.innerHTML = `<div class="chead"><h2 class="br-title">Morning brief</h2><span class="spacer"></span><span class="meta">Information only · times ET</span></div>` +
         `<section class="card"><span class="skel" style="width:50%"></span></section>`;
-      const [b, c, ...cards] = await Promise.all([get("/api/brief"), get("/api/catalysts"),
+      const [b, c, cal, src, ...cards] = await Promise.all([get("/api/brief"), get("/api/catalysts"), get("/api/calendar"), get("/api/sources"),
         ...INDEXES.map((s) => get("/api/levels?symbol=" + s).then((d) => ({symbol: s, ...d})))]);
       if (my !== token) return;
-      box.innerHTML = box.firstElementChild.outerHTML + rails(b, c) + `<div class="br-grid">${catalysts(c, b)}${gaps(b)}</div>` + levels(cards) + sources(b, c, cards);
+      last = {b, c, cal, src, cards};
+      draw();
     }
-    box.addEventListener("click", (e) => { if (e.target.closest("[data-bretry]")) load(); });
+    let last = null;
+    function draw() {
+      const {b, c, cal, src, cards} = last;
+      box.innerHTML = box.firstElementChild.outerHTML + rails(b, c) + `<div class="br-grid">${catalysts(c, b)}${gaps(b)}</div>` +
+        `<div id="brCal">${window.WsCal.calendar(cal)}</div>` + levels(cards) + sources(b, c, cards) + window.WsCal.sources(src);
+    }
+    box.addEventListener("click", (e) => {
+      if (e.target.closest("[data-bretry]")) { load(); return; }
+      if (last) window.WsCal.onClick(e, () => { box.querySelector("#brCal").innerHTML = window.WsCal.calendar(last.cal); });
+    });
     return {load};
   }
 

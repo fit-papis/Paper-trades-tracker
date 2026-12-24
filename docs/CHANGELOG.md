@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Calendar block and Sources & freshness
+- Morning brief: a Calendar card with a five-trading-day strip (event counts, how many are high impact,
+  earnings on the board, "Quiet" days), the next release with a countdown, the chosen day's releases marked
+  Released or Upcoming with their impact, and earnings on your board. Tabs: All, Economic, Earnings. The
+  calendar keeps dates and times only: no prior or expected values (it says so).
+- Morning brief: a Sources & freshness panel (/api/sources) listing every feed by section (market strip, index
+  lean and tape, key levels, options flow and plays, headlines and earnings, calendar, alerts), each with its own
+  last-update time and Fresh / Stale / Market closed / Unavailable. Each time is when that source last updated,
+  never when the page loaded.
+
 ### Alert settings and new alert kinds
 - The bell has a Settings view: switches per alert kind, a calendar lead time (1, 4, 12 or 24 hours), a Play test
   sound button (one fixed system sound) and Cancel / Save. Saved to trader/tracker.json; other keys are kept,

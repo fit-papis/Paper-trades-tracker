@@ -39,7 +39,7 @@ WORKSPACE_HTML = Path(__file__).resolve().parent / "workspace.html"
 HEALTH_HTML = Path(__file__).resolve().parent / "health.html"
 LIVE = None   # the live watcher (set by serve); the Live Desk reads its snapshot
 PAGES = {"/": APP_HTML, "/news": NEWS_HTML, "/flow": FLOW_HTML, "/desk": DESK_HTML, "/health": HEALTH_HTML, "/workspace": WORKSPACE_HTML}
-STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js", "levels.js", "lean.js", "orbchart.js", "wscards.js", "ws.js", "wsutil.js", "wsresults.js", "wsdrawer.js", "wsrecap.js", "wspalette.js", "wsdays.js", "wsalerts.js", "wsbrief.js", "wsadd.js", "wsjournal.js", "wsengines.js")}
+STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js", "levels.js", "lean.js", "orbchart.js", "wscards.js", "ws.js", "wsutil.js", "wsresults.js", "wsdrawer.js", "wsrecap.js", "wspalette.js", "wsdays.js", "wsalerts.js", "wsbrief.js", "wsadd.js", "wsjournal.js", "wsengines.js", "wscal.js")}
 TRACK = APP_ROOT / "track.py"
 PRACTICE_ROOT = APP_ROOT / "practice"
 SEED_FILES = ("config.json", "tracker.json", "focus.json", "watchlist.json", "universe.txt",
@@ -746,6 +746,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(*liveapi.strikes_page(q, rules()))
             if url.path == "/api/alerts":
                 return self._json(*alerts_page(q))
+            if url.path == "/api/sources":
+                return self._json(200, sources_page())
+            if url.path == "/api/calendar":
+                return self._json(200, calendar_page())
             if url.path == "/api/alert-settings":
                 return self._json(200, {"settings": deskalerts.settings(rules()), "lead_choices": list(deskalerts.LEAD_CHOICES)})
             if url.path == "/api/catalysts":
@@ -956,13 +960,92 @@ def earnings_rows(newsfeed) -> list[dict]:
     return (hit.get("data") or {}).get("earnings") or []
 
 
+DESK_ALERTS_RUN: dict = {}
+
+
 def desk_alerts_loop(stop, every_s: int = 60) -> None:
     checker = desk_checker()
     while not stop.wait(every_s):
         try:
             checker.run_once(clock.now_ny())
+            DESK_ALERTS_RUN["at"] = time.time()
         except Exception as e:  # noqa: BLE001 - the loop keeps going
             log.warning("desk alerts: %r", e)
+
+
+def _mtime(path) -> Optional[float]:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return None
+
+
+def _newest(folder, pattern: str) -> Optional[float]:
+    times = [t for t in (_mtime(f) for f in folder.glob(pattern)) if t] if folder.exists() else []
+    return max(times) if times else None
+
+
+def _iso_epoch(v) -> Optional[float]:
+    try:
+        return dt.datetime.fromisoformat(v).timestamp() if v else None
+    except (TypeError, ValueError):
+        return None
+
+
+def sources_page() -> dict:
+    """Sources & freshness: every feed with its own update time (sources.collect)."""
+    from tracker import flow, newsfeed, playscan, sources
+    now = clock.now_ny()
+    today, t = now.date().isoformat(), time.time()
+    is_open = livestream.market_open(now)
+    yahoo = netguard.status()
+    pushback = " · Yahoo is pushing back: reads paused %d s" % yahoo["seconds_left"] if yahoo.get("cooling") else ""
+    live_at = (LIVE.status.get("last_tick") if LIVE else None)
+    lean = {}
+    try:
+        lean = leanline.page(int(rules().get("or_minutes") or 30), now)
+    except Exception as e:  # noqa: BLE001 - shown as unavailable
+        log.info("sources: lean: %r", e)
+    saved = read_json(keylevels._path(today)) or {}
+    news = read_json(newsfeed.CACHE) or {}
+    own_events = TRADER / "events.json"
+    readings = [
+        ("Market strip", "Live prices (stream)", live_at, 60,
+         "" if LIVE else "The live watcher isn't running in this app.", bool(LIVE)),
+        ("Market strip", "VIX (Yahoo, about a minute old)", _mtime(TRADER / "cache" / "^VIX-1d-live.json"), 300, pushback.lstrip(" ·")),
+        ("Index lean and tape", "SPY / QQQ 5-minute bars (delayed)", _iso_epoch((lean.get("freshness") or {}).get("as_of")), 15 * 60, ""),
+    ]
+    for sym in keylevels.INDEXES:
+        card = saved.get(sym) if isinstance(saved.get(sym), dict) else {}
+        built = _iso_epoch(card.get("built")) if card and not card.get("error") else None
+        readings.append(("Key levels", "%s levels (open interest, estimated)" % sym, built, 24 * 3600,
+                         "built %s ET" % card["built"][11:16] if built else ""))
+    readings += [
+        ("Options flow and plays", "Option flow collector (Yahoo chains, about 15 min behind)",
+         _newest(flow.FLOW_DIR / today, "*.jsonl"), 5 * 60, ""),
+        ("Options flow and plays", "Play finder log", _mtime(playscan.LOG_DIR / ("%s.jsonl" % today)), 30 * 60,
+         "writes only when there is flow to check"),
+        ("Headlines and earnings", "Headlines and earnings list", float(news["at"]) if news.get("at") else None, 6 * 3600,
+         "refreshed when News opens, and every 6 hours for earnings alerts"),
+        ("Calendar", "Built-in release dates (through %s)" % events.RULE_TO.isoformat(), _mtime(Path(events.__file__)), None,
+         "official schedules, checked when the tracker is updated"),
+        ("Alerts", "Desk alert checks (once a minute)", DESK_ALERTS_RUN.get("at"), 180, ""),
+    ]
+    if own_events.exists():
+        readings.append(("Calendar", "Your own events (trader/events.json)", _mtime(own_events), None, ""))
+    return {**sources.collect(readings, t, is_open), "checked": now.isoformat(timespec="seconds")}
+
+
+def calendar_page() -> dict:
+    from tracker import calview, newsfeed
+    now = clock.now_ny()
+    today = now.date().isoformat()
+    try:
+        board = {s for s, _ in monitor.board_symbols(today, monitor.positions(today))}
+    except (OSError, ValueError) as e:
+        log.warning("calendar: board: %s", e)
+        board = set()
+    return calview.page(now, events.all_events(), earnings_rows(newsfeed), board)
 
 
 def rules() -> dict:

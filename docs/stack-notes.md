@@ -34,6 +34,7 @@ A short map for anyone adding a feature. Information only: nothing in this app p
 | Chart confirmation wait list | `chartwait.py`, `playscan.confirm_waiting` |
 | Desk alerts (settings, lead time, throttle) | `deskalerts.py`, `server.desk_alerts_loop`, `wsalerts.js` |
 | Tape state, Prime pauses, lean cooldown | `tape.py` |
+| Calendar block, Sources & freshness | `calview.py`, `sources.py`, `server.sources_page`, `wscal.js` |
 | Key levels v1 vs v2 scoring | `keylevels.build_v2`, `levelscore.py` |
 | Plays finder and outcome math | `playscan.py`, `playreads.py`, `plays.py` |
 | Journal and results | `journal.py`, `insights.py`, `results.js` |
