@@ -28,7 +28,7 @@ import logging
 import threading
 from typing import Callable, Optional
 
-from tracker import clock, events, flow, optchain, playfilters, playreads, plays, shadows
+from tracker import chartwait, clock, events, flow, optchain, playfilters, playreads, plays, shadows
 from tracker.skills import TRADER, append_jsonl, read_json, write_json
 
 log = logging.getLogger("tracker.plays")
@@ -239,6 +239,7 @@ def flag(wrote: list[dict], now: dt.datetime, path=None, chain_for: Callable = _
     notable = float(c.get("plays_min_premium_usd") or NOTABLE_USD)
     mode = c.get("plays_gate") or "all"
     path, day, ts = path or plays.FILE, now.date().isoformat(), now.timestamp()
+    read_for = _with_rule(read_for, c)
     changed = []
     for w in wrote:
         if not w.get("expiry"):
@@ -254,9 +255,10 @@ def flag(wrote: list[dict], now: dt.datetime, path=None, chain_for: Callable = _
             continue
         newest = max([int(x.get("lastTradeDate") or 0) for k in ("calls", "puts") for x in ch.get(k) or []] or [0])
         spot = (ch.get("quote") or {}).get("regularMarketPrice") or w["tick"].get("spot")
+        minute_total = sum(float(sum(v)) for v in (w["tick"].get("d") or {}).values())
         for b in found:
             p = _consider(w["symbol"], expiry, b, ch, newest, spot, now, mode, path, read_for,
-                          [o for o in found if o is not b], ctx_for or context_data, c)
+                          [o for o in found if o is not b], ctx_for or context_data, c, minute_total=minute_total)
             if p:
                 changed.append(p)
     for p in changed:
@@ -265,21 +267,49 @@ def flag(wrote: list[dict], now: dt.datetime, path=None, chain_for: Callable = _
     return [{k: v for k, v in p.items() if k != "_push"} for p in changed]
 
 
+def _with_rule(read_for: Callable, c: Optional[dict]) -> Callable:
+    """The chart rule from settings ("chart_rule": first_bar / vwap / strict), for the real reads only."""
+    rule = (c or {}).get("chart_rule") or playreads.CHART_RULE
+    if read_for is not playreads.snapshot or rule not in playreads.CHART_RULES:
+        return read_for
+    return lambda sym, kind, ts, day: playreads.snapshot(sym, kind, ts, day, rule=rule)
+
+
+def _pairs(b: dict, others: list, minute_total: Optional[float], c: Optional[dict]) -> tuple[Optional[str], list, dict]:
+    """(what the pairing check decided: straddle / vertical / risk reversal / None, extra tags, both verdicts)."""
+    old = playfilters.pairing(b, others)
+    total = minute_total if minute_total else b["premium"] + sum(o["premium"] for o in others)
+    new = playfilters.pairing_v2(b, others, total)
+    use_old = (c or {}).get("pair_rule") == "old"
+    straddle = (old if use_old else new) == "straddle"
+    pair = "straddle" if straddle else (old if old in ("vertical", "risk reversal") else None)
+    tags = (["possible pair"] if new == "possible pair" and not straddle else []) + \
+           (["old rule: straddle"] if old == "straddle" and not straddle else [])
+    return pair, tags, {"old": old, "v2": new}
+
+
 def _consider(sym: str, expiry: str, b: dict, ch: dict, newest: int, spot: Optional[float], now: dt.datetime,
               mode: str, path, read_for: Callable, others: Optional[list] = None,
-              ctx_for: Optional[Callable] = None, c: Optional[dict] = None) -> Optional[dict]:
+              ctx_for: Optional[Callable] = None, c: Optional[dict] = None, minute_total: Optional[float] = None,
+              confirming: Optional[dict] = None) -> Optional[dict]:
+    """One burst. confirming: a chart-wait candidate whose chart just turned (its flags come from the first burst
+    and it isn't counted as a new burst)."""
     day, ts = now.date().isoformat(), now.timestamp()
-    memory = remember([sym, b["key"], b["side"], round(ts), round(b["premium"])], now)
     row = plays.chain_row(ch, b["kind"], b["strike"])
-    f = flags(b, row or {}, repeats(memory, sym, b["key"], b["side"], ts))
+    if confirming:
+        memory, f = [], confirming["flags"]
+    else:
+        memory = remember([sym, b["key"], b["side"], round(ts), round(b["premium"])], now)
+        f = flags(b, row or {}, repeats(memory, sym, b["key"], b["side"], ts))
+    pair, pair_tags, pair_both = _pairs(b, others or [], minute_total, c)
     entry = {"t": now.strftime("%H:%M:%S"), "symbol": sym, "contract": b["key"], "expiry": expiry, "premium": b["premium"],
-             "side": b["side"], "flags": f, "score": round(score(b["premium"], f))}
+             "side": b["side"], "flags": f, "score": round(score(b["premium"], f)), "pair": pair_both,
+             **({"confirming": confirming["first_at"]} if confirming else {})}
     why = quote_problem(row, newest)
     if not why and plays.dte(expiry, now.date()) > MAX_DTE:
         why = "more than %d days to expiry" % MAX_DTE
     if not why and not in_window(now):
         why = "outside 9:45-15:45"
-    pair = playfilters.pairing(b, others or [])
     if not why and pair == "straddle":
         why = "paired call + put (straddle or strangle): no direction"
     if pair == "vertical":
@@ -300,6 +330,15 @@ def _consider(sym: str, expiry: str, b: dict, ch: dict, newest: int, spot: Optio
             return {**upd, "_push": push}
     r = {**read_for(sym, b["kind"], ts, day), "kind": b["kind"]}
     blocked = gate(r, mode)
+    if blocked and confirming:
+        _log(day, {**entry, "posted": False, "why": "%s (after the chart confirmed)" % blocked, "reads": reads_of(r)})
+        return None
+    if blocked and gate_all(r, mode) == [blocked] and blocked.startswith("chart"):
+        cand = chartwait.add(sym, expiry, b, f, now, c, r.get("chart"))
+        _log(day, {**entry, "posted": False, "why": "%s · waiting up to %d min for the chart" % (blocked, chartwait.wait_min(c)),
+                   "reads": reads_of(r), "waiting_since": cand["first_at"]})
+        _shadow(sym, expiry, b, ch, row, f, spot, now, mode, blocked, read_for, ctx_for, c, r=r, path=path)
+        return None
     if blocked:
         _log(day, {**entry, "posted": False, "why": blocked, "reads": reads_of(r)})
         _shadow(sym, expiry, b, ch, row, f, spot, now, mode, blocked, read_for, ctx_for, c, r=r, path=path)
@@ -315,6 +354,7 @@ def _consider(sym: str, expiry: str, b: dict, ch: dict, newest: int, spot: Optio
         _shadow(sym, expiry, b, ch, row, f, spot, now, mode, blocked, read_for, ctx_for, c, r=r, ctx=ctx, path=path)
         return None
     tags = playfilters.risk_tags(ctx.get("vix_change"), ctx.get("day_kind"))
+    tags += pair_tags + (["chart confirmed late"] if confirming else [])
     tags += [t for t in (pair, playfilters.news_tag(ctx.get("events") or [], playfilters.now_min(now)), wall and "wall in the way", ctx.get("spy_regime") and "SPY %s gamma" % ctx["spy_regime"],
                          rv is not None and ("busy stock" if rv >= playfilters.PRIME_RVOL else "normal volume")) if t]
     rd = reads_of(r)
@@ -326,6 +366,10 @@ def _consider(sym: str, expiry: str, b: dict, ch: dict, newest: int, spot: Optio
                        premium={"buy": b["buy"], "sell": b["sell"]}, contracts=[b["key"]], pushed_ts=ts,
                        tags=tags, risk="half" if playfilters.half_risk(tags) else "full",
                        otm_pct=shadows.otm_pct(b["kind"], b["strike"], r.get("price") or spot),
+                       chart_rules=r.get("charts"), pair_check=pair_both,
+                       **({"chart_wait": {"first_at": confirming["first_at"], "confirmed_at": now.strftime("%H:%M"),
+                                          "bursts": confirming.get("bursts"), "chart_at_first": confirming.get("chart_at_first")}}
+                          if confirming else {}),
                        filters={"rvol": rv, "em": ctx.get("em"), "walls": {k: walls.get(k) for k in ("call_wall", "put_wall", "regime")},
                                 "spy_gamma": ctx.get("spy_regime"), "vix_change": ctx.get("vix_change"), "day": ctx.get("day_kind")})
     with _lock:
@@ -435,11 +479,28 @@ def log_summary(day: str) -> dict:
     why: dict = {}
     for r in rows:
         if not r.get("posted"):
-            key = str(r.get("why") or "")
-            key = "added to an open play" if key.startswith("added to play") else key
+            key = _why_group(str(r.get("why") or ""))
             why[key] = why.get(key, 0) + 1
+    pairs = [r.get("pair") or {} for r in rows if isinstance(r.get("pair"), dict)]
     return {"looked": len(rows), "posted": sum(1 for r in rows if r.get("posted")),
-            "why_not": sorted(why.items(), key=lambda kv: -kv[1])[:6]}
+            "why_not": sorted(why.items(), key=lambda kv: -kv[1])[:6],
+            "pair_rules": {"old_straddle": sum(1 for x in pairs if x.get("old") == "straddle"),
+                           "new_straddle": sum(1 for x in pairs if x.get("v2") == "straddle"),
+                           "possible_pair": sum(1 for x in pairs if x.get("v2") == "possible pair")},
+            "chart_waits": {"started": sum(1 for r in rows if r.get("waiting_since") and r["waiting_since"] == r["t"][:5]),
+                            "confirmed": sum(1 for r in rows if r.get("posted") and r.get("confirming")),
+                            "never": sum(1 for r in rows if str(r.get("why") or "").startswith("chart never confirmed"))}}
+
+
+def _why_group(key: str) -> str:
+    """One line per reason in the summary (times and waits folded together)."""
+    if key.startswith("added to play"):
+        return "added to an open play"
+    if key.startswith("chart never confirmed"):
+        return "chart never confirmed"
+    if "waiting up to" in key:
+        return "chart: waiting to confirm"
+    return key
 
 
 def prune_logs(today: dt.date) -> None:
@@ -490,6 +551,50 @@ def add_typed(text: str, now: dt.datetime, path=None, chain_for: Callable = _cha
     with _lock:
         plays.save(plays.load(path) + [p], path)
     return p
+
+
+# ---------------------------------------------------------------- chart confirmation
+
+MAX_CONFIRM_PER_PASS = 10
+
+
+def confirm_waiting(now: dt.datetime, path=None, chain_for: Callable = _chain, read_for: Callable = playreads.snapshot,
+                    ctx_for: Optional[Callable] = None, notify: Optional[Callable] = None) -> list[dict]:
+    """One pass over the chart-wait list: post the ones whose chart turned supportive, log the ones that ran out.
+    Returns the plays posted (or changed)."""
+    c = cfg()
+    mode = c.get("plays_gate") or "all"
+    path, day, ts = path or plays.FILE, now.date().isoformat(), now.timestamp()
+    read = _with_rule(read_for, c)
+    waiting, expired = chartwait.due(now)
+    for x in expired:
+        _log(day, {"t": now.strftime("%H:%M:%S"), "symbol": x["symbol"], "contract": x["burst"]["key"],
+                   "expiry": x["expiry"], "premium": x["burst"]["premium"], "side": x["burst"]["side"], "posted": False,
+                   "why": "chart never confirmed (waited from %s)" % x["first_at"]})
+    finished, changed = list(expired), []
+    for x in waiting[:MAX_CONFIRM_PER_PASS]:
+        b = x["burst"]
+        r = read(x["symbol"], b["kind"], ts, day)
+        if (r.get("chart") or {}).get("ok") is not True:
+            continue
+        try:
+            ch = chain_for(x["symbol"], plays.expiry_ts(x["expiry"]))
+        except Exception as e:  # noqa: BLE001 - try again next minute
+            log.warning("plays: chart confirm chain %s: %r", x["symbol"], e)
+            continue
+        newest = max([int(o.get("lastTradeDate") or 0) for k in ("calls", "puts") for o in ch.get(k) or []] or [0])
+        spot = (ch.get("quote") or {}).get("regularMarketPrice")
+        p = _consider(x["symbol"], x["expiry"], b, ch, newest, spot, now, mode, path, lambda *a: r, [],
+                      ctx_for or context_data, c, confirming=x)
+        finished.append(x)      # posted, folded into a play, or blocked by another check: either way it's done
+        if p:
+            changed.append(p)
+    if finished:
+        chartwait.drop(finished)
+    for p in changed:
+        if notify and p.get("_push"):
+            notify(p)
+    return [{k: v for k, v in p.items() if k != "_push"} for p in changed]
 
 
 # ---------------------------------------------------------------- pricing open plays
@@ -567,6 +672,7 @@ def on_poll(wrote: list[dict], now: Optional[dt.datetime] = None) -> None:
             prune_logs(now.date())
             _pruned["day"] = now.date()
         flag(wrote, now, notify=push)
+        confirm_waiting(now, notify=push)
         track(now, chains=chains)
     except Exception as e:  # noqa: BLE001 - never take the collector down
         log.warning("plays: pass failed: %r", e)

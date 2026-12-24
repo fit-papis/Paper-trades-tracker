@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Chart check waits instead of blocking; tighter straddle rule
+- A burst that passes every read except the chart now waits up to 20 minutes for it (`chart_wait_min`; a new
+  chart-blocked burst on the same contract starts the wait again). When a completed 5-minute close turns
+  supportive it goes through the checks again and posts with the contract's price at that moment as entry,
+  tagged "chart confirmed late". Otherwise the log says "chart never confirmed". Blocked-at-first shadows are
+  still kept, so the shadow table shows what waiting costs or saves.
+- The chart read's "open" is now the first 5-minute bar's average price instead of its first print, so an
+  opening spike doesn't decide the day (`chart_rule`: first_bar, or vwap for VWAP alone, or strict for the old
+  rule). Every play stores the read under all three rules (`chart_rules`).
+- Straddle drop only for a call and a put at the same strike, premium within 0.8-1.25x, same side, together 60%+
+  of the ticker's premium that minute. Looser matches post with a "possible pair" tag, and the old rule's verdict
+  is kept as an "old rule: straddle" tag (`pair_rule: "old"` restores the old drop). On Dec 22-23 the old rule
+  dropped about 700-840 bursts a day; the new one about 4.
+- The Plays scan line counts how often each straddle rule fired and how chart waits ended.
+
 ### Macro calendar with impact levels
 - New built-in releases: PCE (with consumer spending), national GDP estimates, PPI and retail sales from the
   official BEA, BLS and Census schedules through December 2027; jobless claims (Thursdays), ISM manufacturing and

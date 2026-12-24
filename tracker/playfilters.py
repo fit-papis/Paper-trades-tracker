@@ -6,9 +6,11 @@ helps), or a risk cut. Evidence and sources: docs/plays-research.md ("Accuracy f
     news        no plays from 5 min before to 15 min after a high-impact release: Fed, CPI, jobs, PCE, GDP, PPI
                 (Fed: until 14:45). A medium-impact one (retail sales, ISM, Fed minutes) in the same window only
                 tags the play, so the edge report can measure it
-    pairing     a call and a put on the same ticker, near the same strike, in the same minute = a straddle or
-                strangle: no direction, dropped. Same side, two strikes, one bought one sold = a vertical:
-                score halved. Call bought + put sold = risk reversal: tagged (a stronger bullish bet)
+    pairing     straddle (dropped): a call and a put at the SAME strike in the same minute, premium within
+                0.8-1.25x, same side, together 60%+ of the ticker's minute premium (pairing_v2). Looser matches
+                are tagged "possible pair"; the old +-1% rule's verdict is kept as a tag to compare
+                ("pair_rule": "old" brings the old block back). Same side, two strikes, one bought one sold = a
+                vertical: score halved. Call bought + put sold = risk reversal: tagged
     reach       strike farther from the stock than the options' own expected move to that expiry: dropped
     gamma       SPY above its gamma flip (positive gamma: dealers damp moves) after 14:30: no new breakouts;
                 a call/put wall between the stock and the expected-move target: dropped above the flip, tagged below
@@ -78,6 +80,30 @@ def pairing(b: dict, others: list[dict]) -> Optional[str]:
         if o["kind"] != b["kind"] and b["side"] == "ask" and o["side"] == "bid":
             return "risk reversal"
     return None
+
+
+PAIR2_RATIO = (0.8, 1.25)
+PAIR2_SHARE = 0.6        # the pair must be at least this share of the ticker's premium in that minute
+
+
+def pairing_v2(b: dict, others: list[dict], minute_total: float) -> Optional[str]:
+    """The tighter straddle test: the same strike, a call and a put, premium within 0.8-1.25x, both bought at the
+    ask or both sold at the bid, and the two together at least 60% of the ticker's premium that minute. One
+    minute of chain changes mixes unrelated orders, so anything looser is only "possible pair" (a tag)."""
+    loose = None
+    for o in others:
+        if o["kind"] == b["kind"] or o["key"] == b["key"]:
+            continue
+        same_strike = abs(o["strike"] - b["strike"]) < 1e-6
+        ratio_ok = PAIR2_RATIO[0] <= o["premium"] / b["premium"] <= PAIR2_RATIO[1]
+        same_side = o["side"] == b["side"] and b["side"] in ("ask", "bid")
+        share_ok = minute_total > 0 and (o["premium"] + b["premium"]) / minute_total >= PAIR2_SHARE
+        if same_strike and ratio_ok and same_side and share_ok:
+            return "straddle"
+        if abs(o["strike"] / b["strike"] - 1) <= PAIR_NEAR_STRIKE and o["side"] == b["side"] and b["side"] != "mixed" \
+                and PAIR_RATIO[0] <= o["premium"] / b["premium"] <= PAIR_RATIO[1]:
+            loose = "possible pair"
+    return loose
 
 
 def reach(kind: str, strike: float, spot: Optional[float], em: Optional[dict]) -> Optional[str]:

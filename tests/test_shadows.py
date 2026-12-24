@@ -10,7 +10,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from tracker import flow, playedge, plays, playscan, shadows  # noqa: E402
+from tracker import chartwait, flow, playedge, plays, playscan, shadows  # noqa: E402
 from test_plays import EXP, agree_reads, at, chain, fresh_opt, opt, ts  # noqa: E402
 
 DAY = "2026-12-02"
@@ -29,7 +29,8 @@ class Base(unittest.TestCase):
                         mock.patch.object(playscan, "LOG_DIR", root / "log"),
                         mock.patch.object(flow, "FLOW_DIR", root / "flow"),
                         mock.patch.object(flow, "LIST_PATH", root / "flow.json"),
-                        mock.patch.object(shadows, "folder", lambda: root / "shadows")]
+                        mock.patch.object(shadows, "folder", lambda: root / "shadows"),
+                        mock.patch.object(chartwait, "path", lambda: root / "chart_wait.json")]
         for p in self.patches:
             p.start()
 

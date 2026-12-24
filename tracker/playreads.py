@@ -2,7 +2,9 @@
 
 See docs/plays-research.md for how these were chosen:
     chart     the last COMPLETED 5-minute close vs session VWAP and vs the session open: both on the
-              play's side = supportive, split = mixed
+              play's side = supportive, split = mixed. The "open" is the first 5-minute bar's average price
+              (rule first_bar), not its first print, so an opening spike doesn't decide the day; "strict" keeps
+              the first print and "vwap" uses VWAP alone ("chart_rule" in settings)
     trigger   a completed 5-minute close beyond the first 15-minute opening range (9:30-9:45) after the alert
               confirms; a later close back inside the range invalidates
     market    SPY and QQQ on the play's side of their VWAP; the "lean" adds net option premium on SPY/QQQ
@@ -76,14 +78,35 @@ def _side(x: Optional[float], up: bool) -> Optional[bool]:
     return None if x is None else (x > 0 if up else x < 0)
 
 
-def chart(kind: str, rows: list[dict]) -> dict:
-    """{"ok": True/False/None, "word": supportive|mixed|against, "vwap", "open", "close"}."""
+CHART_RULES = ("first_bar", "vwap", "strict")
+CHART_RULE = "first_bar"
+
+
+def session_open(rows: list[dict], rule: str = CHART_RULE) -> Optional[float]:
+    """The 'open' the chart read compares with. strict: the first print (an opening spike can decide the day);
+    first_bar: the 9:30-9:35 bar's average price (high + low + close) / 3; vwap: none (VWAP alone)."""
+    if not rows or rule == "vwap":
+        return None
+    first = rows[0]
+    return first["open"] if rule == "strict" else round((first["high"] + first["low"] + first["close"]) / 3, 4)
+
+
+def chart(kind: str, rows: list[dict], rule: str = CHART_RULE) -> dict:
+    """{"ok": True/False/None, "word": supportive|mixed|against, "vwap", "open", "close", "rule"}: the last
+    completed close vs session VWAP and vs the session open (see session_open)."""
     if not rows:
-        return {"ok": None, "word": "no bars"}
-    up, last, vw, op = kind == "call", rows[-1]["close"], vwap(rows), rows[0]["open"]
-    a, b = _side(last - vw, up), _side(last - op, up)
+        return {"ok": None, "word": "no bars", "rule": rule}
+    up, last, vw = kind == "call", rows[-1]["close"], vwap(rows)
+    op = session_open(rows, rule)
+    a = _side(last - vw, up)
+    b = a if op is None else _side(last - op, up)
     word = "supportive" if a and b else "against" if a is False and b is False else "mixed"
-    return {"ok": a and b, "word": word, "vwap": vw, "open": op, "close": last}
+    return {"ok": a and b, "word": word, "vwap": vw, "open": op, "close": last, "rule": rule}
+
+
+def charts(kind: str, rows: list[dict]) -> dict:
+    """The chart read under every rule, so the edge report can compare them on the same plays."""
+    return {rule: chart(kind, rows, rule)["word"] for rule in CHART_RULES}
 
 
 def trigger(kind: str, rows: list[dict], after_ts: float) -> dict:
@@ -161,11 +184,11 @@ def market(kind: str, idx: dict, net: Optional[float]) -> dict:
     return {"ok": ok, "lean": lean, "tide": tide, "above_vwap": sides, "net_premium": net}
 
 
-def snapshot(symbol: str, kind: str, now_ts: float, day: str) -> dict:
+def snapshot(symbol: str, kind: str, now_ts: float, day: str, rule: str = CHART_RULE) -> dict:
     """All four stock-side reads for one play at one moment (network: bars for the stock, SPY and QQQ)."""
     rows, spy, qqq = (done(session(s), now_ts) for s in (symbol, "SPY", "QQQ"))
     nets = [n for n in (net_premium(s, day, now_ts - LEAN_WINDOW_S) for s in ("SPY", "QQQ")) if n is not None]
     rng = opening_range(rows)
-    return {"chart": chart(kind, rows), "market": market(kind, {"SPY": spy, "QQQ": qqq}, sum(nets) if nets else None),
+    return {"chart": chart(kind, rows, rule), "charts": charts(kind, rows), "market": market(kind, {"SPY": spy, "QQQ": qqq}, sum(nets) if nets else None),
             "strength": strength(kind, rows, spy), "range": rng, "price": rows[-1]["close"] if rows else None,
             "trigger": trigger(kind, rows, now_ts - BAR_S)}

@@ -9,17 +9,20 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tracker import flow, playedge, playfilters, playreads, plays, playscan, playspage, server, shadows  # noqa: E402
+from tracker import chartwait, flow, playedge, playfilters, playreads, plays, playscan, playspage, server, shadows  # noqa: E402
 
 _SHADOW_DIR = tempfile.TemporaryDirectory()
 _SHADOW_PATCH = mock.patch.object(shadows, "folder", lambda: Path(_SHADOW_DIR.name))
+_WAIT_PATCH = mock.patch.object(chartwait, "path", lambda: Path(_SHADOW_DIR.name) / "chart_wait.json")
 
 
-def setUpModule():      # the finder now also writes shadow plays: keep them out of the real trader/ folder
+def setUpModule():      # the finder also writes shadow plays and the chart-wait list: keep them out of trader/
     _SHADOW_PATCH.start()
+    _WAIT_PATCH.start()
 
 
 def tearDownModule():
+    _WAIT_PATCH.stop()
     _SHADOW_PATCH.stop()
     _SHADOW_DIR.cleanup()
 

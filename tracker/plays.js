@@ -208,7 +208,9 @@ table.pl-t{width:100%;border-collapse:collapse;font-size:13px}
     const rec = d.record || {};
     const record = rec.state === "partial" ? `<div class="pl-scan pl-gap" role="status">Price record missing ${rec.gaps.map(g => esc(g[0]) + "–" + esc(g[1])).join(", ")}: peaks, lows and stops in those minutes may be missed.</div>`
       : rec.state === "complete" ? `<div class="pl-scan">Price record complete ${esc(rec.from)}–${esc(rec.to)}.</div>` : "";
-    const scan = record + `<div class="pl-scan">Today the scanner looked at <b>${sc.looked || 0}</b> flow burst${sc.looked === 1 ? "" : "s"} and posted <b>${sc.posted || 0}</b>.${(sc.why_not || []).length ? " Not posted: " + sc.why_not.map(([w, n]) => esc(w) + " " + n).join(" · ") : ""}${missing.length ? ` <br>Add ${esc(missing.join(" and "))} to your Options flow list: they set the market lean and are where most plays come from.` : ""}</div>`;
+    const pr = sc.pair_rules || {}, cw = sc.chart_waits || {};
+    const extra = (pr.old_straddle || cw.started) ? `<br><span class="small">Straddle check: old rule ${pr.old_straddle || 0} · new rule ${pr.new_straddle || 0} (dropped) · possible pair ${pr.possible_pair || 0} (tagged). Chart waits: ${cw.started || 0} started · ${cw.confirmed || 0} confirmed · ${cw.never || 0} never confirmed.</span>` : "";
+    const scan = record + `<div class="pl-scan">Today the scanner looked at <b>${sc.looked || 0}</b> flow burst${sc.looked === 1 ? "" : "s"} and posted <b>${sc.posted || 0}</b>.${(sc.why_not || []).length ? " Not posted: " + sc.why_not.map(([w, n]) => esc(w) + " " + n).join(" · ") : ""}${extra}${missing.length ? ` <br>Add ${esc(missing.join(" and "))} to your Options flow list: they set the market lean and are where most plays come from.` : ""}</div>`;
     return `<div class="pl-box pl-bar">
         <div class="pl-seg" role="group" aria-label="Calls or puts">${seg}</div>
         <button class="pl-tog" data-tog="prime" aria-pressed="${state.prime}">✦ Prime ${n(r => r.prime)}</button>
