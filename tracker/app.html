@@ -431,7 +431,7 @@ button{border-radius:9px}
         <div class="explain" id="explain"><b>What you're looking at</b><ul><li>Steps on the left follow the clock; the blue one is now.</li>
           <li>Signal tiles in the middle are sorted with SELL and BUY first. Click one for its chart.</li></ul></div>
       </div>
-      <div class="pane scrolly" id="pane-trade"><div id="tradeMode"></div><div id="tradeCard"><p class="muted">Loading…</p></div></div>
+      <div class="pane scrolly" id="pane-trade"><div id="tradeMode"></div><div id="tradeCard"><p class="muted">Loading…</p></div><div id="ivTerm"></div></div>
       <div class="pane scrolly" id="pane-board"><div class="small" id="panelsAt"></div><div class="panelgrid" id="panels"><p class="muted">Loading…</p></div></div>
       <div class="pane scrolly" id="pane-accts">
         <div class="small">Copy a post's text from X and paste it here. The tracker reads the $TICKERs, buy/sell/watch, and their entry, stop and target, and records the price when they posted. <b>Score</b> shows how their calls did.</div>
@@ -906,7 +906,8 @@ let tradeMode = store.get("tradeMode", "call"), optStyle = store.get("optStyle",
 const tickKey = () => CARD && `ticks:${CARD.symbol}:${S ? S.today : ""}`;
 const optSymbol = () => selected || (CARD && CARD.symbol) || "";
 async function loadTicket(){
-  const req = ++optReq;  // a slower, older load must not overwrite a newer one
+  const req = ++optReq;
+  $("ivTerm").innerHTML = ""; ivFor = null;   // shown again once an options card loads  // a slower, older load must not overwrite a newer one
   let card;
   try { card = await fetch("/api/ticket" + nowQuery()).then(r => r.json()); }
   catch (e) { $("tradeCard").innerHTML = `<p class="bad">Couldn't load the trade card.</p>`; return; }
@@ -930,7 +931,20 @@ async function loadTicket(){
     OPT = {q: want, d};
   } catch (e) { $("tradeCard").innerHTML = `<p class="bad">Couldn't load options.</p>`; return; }
   $("tradeCard").innerHTML = OPT.d.error ? `<p class="bad">${Board.esc(OPT.d.error)}</p>` : Options.render(OPT.d, optSel);
+  loadIvTerm(optSymbol());
 }
+
+let ivFor = null;
+async function loadIvTerm(sym){
+  if (!sym || p_practice()) { $("ivTerm").innerHTML = ""; ivFor = null; return; }
+  if (ivFor === sym) return;
+  ivFor = sym; $("ivTerm").innerHTML = `<p class="muted">Reading IV by expiration…</p>`;
+  try {
+    const d = await fetch("/api/iv-term?symbol=" + encodeURIComponent(sym), {cache: "no-store"}).then(r => r.json());
+    if (ivFor === sym) $("ivTerm").innerHTML = Options.ivTerm(d);
+  } catch (e) { if (ivFor === sym) $("ivTerm").innerHTML = `<p class="bad">Couldn't read IV by expiration.</p>`; }
+}
+function p_practice(){ return !!practiceNow(); }
 
 const LABELS = {option_order:"Paper option order", robinhood_ticket:"Robinhood steps", robinhood_bought:"Recorded buy", robinhood_sold:"Recorded sale", morning:"Morning prep", orb:"Breakout scan", watch:"Watch", plan:"Plan the trade", status:"Status",
   journal_sync:"Journal sync", journal_stats:"Timing report", journal_add:"Add trade", habits:"Habits scorecard", sitout_on:"Sit out today", sitout_off:"Back in", follow_add:"Log idea",

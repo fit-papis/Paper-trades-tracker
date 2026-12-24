@@ -16,6 +16,8 @@
 .om-seg button.on{background:var(--accent);color:var(--accent-ink);font-weight:650}
 .om-sym{font-size:12px;color:var(--muted)}
 .oc-warn{background:color-mix(in srgb,var(--warn) 16%,transparent);border:1px solid var(--warn);border-radius:10px;padding:7px 10px;font-size:12.5px}
+.iv-t{width:100%;border-collapse:collapse;font-size:12.5px;margin:6px 0}.iv-t th{text-align:left;font-weight:600;color:var(--muted);padding:2px 6px 4px 0}
+.iv-t td{border-top:1px solid var(--line);padding:4px 6px 4px 0;font-variant-numeric:tabular-nums}.iv-t .iv-n{text-align:right}.iv-t tr.iv-today td{color:var(--warn)}
 .oc-tags{display:flex;flex-wrap:wrap;gap:6px}
 .oc-tag{font-size:11.5px;font-weight:700;letter-spacing:.02em;padding:2px 9px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--muted)}
 .oc-tag.warn{color:var(--warn);border-color:var(--warn)}.oc-tag.good{color:var(--buy);border-color:color-mix(in srgb,var(--buy) 55%,transparent)}.oc-tag.info{color:var(--hold);border-color:color-mix(in srgb,var(--hold) 50%,transparent)}
@@ -156,5 +158,15 @@
       <div class="tc-note">Estimates from Black-Scholes on Yahoo's delayed quotes, if the stock reaches those levels today${d.style === "weekly" ? " and you sell by " + esc(d.flat_by) : ""}. Robinhood's live prices are what count. Record option fills in Log trade.</div></div>`;
   }
 
-  window.Options = {render, modeBar};
+  function ivTerm(d) {
+    if (!d || d.error) return `<div class="tc"><p class="muted">${esc((d && d.error) || "IV by expiration unavailable.")}</p></div>`;
+    const rows = d.rows.map((r) => `<tr class="${r.today ? "iv-today" : ""}"><td>${esc(dateText(r.expiry))}${r.today ? " · today" : ""}</td>` +
+      `<td class="iv-n">${r.days}</td><td class="iv-n">${r.iv.toFixed(1)}%</td><td class="iv-n">±${r.move_pct.toFixed(1)}%</td></tr>`).join("");
+    return `<div class="tc"><div class="tc-sym"><b>IV by expiration</b><span class="muted">${esc(d.symbol)} · at-the-money · ${esc(d.source || "")}</span></div>` +
+      `<p class="tc-note">${esc(d.note)}</p>${d.flag ? `<div class="oc-warn">⚠ ${esc(d.flag)}</div>` : ""}` +
+      (rows ? `<table class="iv-t"><thead><tr><th>Expires</th><th class="iv-n">Days</th><th class="iv-n">IV</th><th class="iv-n">Move priced in</th></tr></thead><tbody>${rows}</tbody></table>` : "") +
+      `<p class="tc-note">The move is the at-the-money straddle for that expiration. The nearest 8 expirations within 60 days.</p></div>`;
+  }
+
+  window.Options = {render, modeBar, ivTerm};
 })();

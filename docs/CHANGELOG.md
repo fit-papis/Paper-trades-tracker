@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### IV by expiration
+- Old screen › Trade card (calls or puts): an "IV by expiration" table for the stock (nearest 8 expirations
+  within 60 days): days, at-the-money IV and the move each prices in, with one sentence comparing the front
+  expiration with the 30-day IV ("Front (Dec 24) IV 13.6% is 4.7 pts below the 30-day 18.3%"). An expiration
+  ending today, or a front IV 15+ points over the 30-day, is called out. /api/iv-term, cached 10 minutes.
+
 ### Watchlist starter packs
 - Under the Desk watchlist: Starter packs (Core indexes, Big tech, Chips and AI, Rates/gold/oil/dollar, Banks
   and energy, Health care). Pick one to see which tickers it would add (and which are already on the board),

@@ -754,6 +754,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(*liveapi.strikes_page(q, rules()))
             if url.path == "/api/alerts":
                 return self._json(*alerts_page(q))
+            if url.path == "/api/iv-term":
+                from tracker import ivterm
+                return self._json(200, ivterm.get(q.get("symbol") or ""))
             if url.path == "/api/sources":
                 return self._json(200, sources_page())
             if url.path == "/api/calendar":
