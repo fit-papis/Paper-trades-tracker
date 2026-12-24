@@ -453,6 +453,16 @@ def report(days: dict, gamma: list[dict], records: list[dict]) -> dict:
                      "moves under %.2f%% count as flat." % FLAT_PCT}
 
 
+def _levels_report(now: dt.datetime) -> Optional[dict]:
+    """Key levels v1 against v2 (levelscore); None if it can't be worked out right now."""
+    from tracker import levelscore     # imports this module
+    try:
+        return levelscore.report(levelscore.history(now))
+    except Exception as e:  # noqa: BLE001 - one section failing must not take the scorecard down
+        log.warning("engines: levels v1/v2: %r", e)
+        return None
+
+
 def page(now: Optional[dt.datetime] = None) -> dict:
     """The scorecard for the Results view, cached CACHE_S."""
     now = now or clock.now_ny()
@@ -465,6 +475,7 @@ def page(now: Optional[dt.datetime] = None) -> dict:
         log.warning("engines: %s", e)
         return {"error": "Couldn't read SPY / QQQ bars right now.", "freshness": freshness.stamp(SOURCE, None, now, 0, delayed=True)}
     out = report(days, gamma_history(now), recorded(now))
+    out = {**out, "levels": _levels_report(now)}
     last = out["last_day"]
     as_of = dt.datetime.combine(dt.date.fromisoformat(last), dt.time(16), clock.NY) if last else None
     out = {**out, "freshness": freshness.same_day(SOURCE, as_of, now, delayed=True) if as_of else freshness.stamp(SOURCE, None, now, 0, delayed=True)}

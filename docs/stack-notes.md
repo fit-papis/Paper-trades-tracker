@@ -32,6 +32,7 @@ A short map for anyone adding a feature. Information only: nothing in this app p
 | Shadow plays (filter cost, random baseline) | `shadows.py`, `playscan.py`, `playedge.costs` |
 | Keep the Mac awake in market hours | `awake.py` |
 | Chart confirmation wait list | `chartwait.py`, `playscan.confirm_waiting` |
+| Key levels v1 vs v2 scoring | `keylevels.build_v2`, `levelscore.py` |
 | Plays finder and outcome math | `playscan.py`, `playreads.py`, `plays.py` |
 | Journal and results | `journal.py`, `insights.py`, `results.js` |
 

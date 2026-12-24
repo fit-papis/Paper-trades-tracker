@@ -32,8 +32,10 @@ def gamma(s: float, k: float, t: float, iv: float) -> float:
     return math.exp(-d1 * d1 / 2) / math.sqrt(2 * math.pi) / (s * iv * math.sqrt(t))
 
 
-def _rows(chains: list[dict], s: float, today: dt.date) -> list[tuple[float, float, float, float, int]]:
-    """(strike, years, iv, open interest, +1 call / -1 put) for every usable contract."""
+def _rows(chains: list[dict], s: float, today: dt.date,
+          iv_band: Optional[tuple] = None) -> list[tuple[float, float, float, float, int]]:
+    """(strike, years, iv, open interest, +1 call / -1 put) for every usable contract. iv_band (lo, hi): leave out
+    contracts whose quoted IV is outside it (Yahoo's IV is noisy away from the money) instead of flooring it."""
     out = []
     for ch in chains:
         exp = ch.get("expiry")
@@ -45,6 +47,8 @@ def _rows(chains: list[dict], s: float, today: dt.date) -> list[tuple[float, flo
             for c in ch.get(side) or []:
                 k, oi = float(c.get("strike") or 0), int(c.get("openInterest") or 0)
                 if k <= 0 or oi <= 0 or abs(k / s - 1) > NEAR_STRIKES:
+                    continue
+                if iv_band and not iv_band[0] <= float(c.get("impliedVolatility") or 0) <= iv_band[1]:
                     continue
                 out.append((k, t, max(MIN_IV, float(c.get("impliedVolatility") or 0)), oi, sign))
     return out
@@ -67,9 +71,10 @@ def flip_level(rows: list, s: float) -> Optional[float]:
     return round(min(crossings, key=lambda p: abs(p - s)), 2) if crossings else None
 
 
-def levels(chains: list[dict], s: float, today: dt.date) -> dict:
-    """Walls, flip and the sign of total GEX for the chains given (nearest expirations work best)."""
-    rows = _rows(chains, s, today)
+def levels(chains: list[dict], s: float, today: dt.date, iv_band: Optional[tuple] = None) -> dict:
+    """Walls, flip and the sign of total GEX for the chains given. Each contract counts by its gamma x open
+    interest, so adding expirations weights them by open interest without any extra factor."""
+    rows = _rows(chains, s, today, iv_band)
     if not rows:
         return {"price": s, "error": "No open interest near the price in these chains."}
     by_strike: dict = {}

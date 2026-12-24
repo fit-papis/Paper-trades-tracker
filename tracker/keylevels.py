@@ -25,6 +25,10 @@ DAYS_KEPT = 30
 RETRY_S = 300               # a missing or failed index card is tried again this often, 9:00 to the close
 RETRY_FROM_MIN = 9 * 60
 GEX_EXPIRIES = 2            # walls and the flip come from the nearest two expirations
+V2_DAYS = 45               # levels v2: every expiration within 45 days ...
+V2_MAX_CHAINS = 12          # ... up to this many (nearest first)
+V2_IV_BAND = (0.03, 3.0)    # ... leaving out contracts quoted under 3% or over 300% IV
+NOON = "12:00"              # after noon on its expiry day the expiring chain is left out of v2
 EM_DAYS = 7                 # the expected-move band looks a week out
 LADDER_SCALE_PCT = 0.30     # the ladder's bars run to +-0.30% of the price; farther levels draw dashed
 SOURCE = "Yahoo option chains (delayed, estimated)"
@@ -127,6 +131,48 @@ def compose(symbol: str, near: list[dict], week: Optional[dict], s: Optional[flo
     return relocate(card, s, now, as_of)
 
 
+def v2_expiries(exps: list[int], now: dt.datetime) -> list[int]:
+    """The expirations levels v2 uses: within V2_DAYS, today's left out after NOON, nearest V2_MAX_CHAINS."""
+    today, late = now.date(), now.strftime("%H:%M") >= NOON
+    keep = [e for e in exps if 0 <= (_expiry_day(e) - today).days <= V2_DAYS and not (late and _expiry_day(e) == today)]
+    return keep[:V2_MAX_CHAINS]
+
+
+def compose_v2(chains: list[dict], s: float, now: dt.datetime, wanted: int) -> dict:
+    """Levels v2 from the chains read (pure). Max pain uses the first expiry after today once it is past NOON."""
+    today, late = now.date(), now.strftime("%H:%M") >= NOON
+    chains = sorted((c for c in chains if c.get("expiry")), key=lambda c: c["expiry"])
+    if not chains:
+        return {"error": "No chains for levels v2."}
+    g = gex.levels(chains, s, today, V2_IV_BAND)
+    kept, all_rows = len(gex._rows(chains, s, today, V2_IV_BAND)), len(gex._rows(chains, s, today))
+    pain_chain = next((c for c in chains if not late or _expiry_day(c["expiry"]) > today), None)
+    pain = gex.max_pain(pain_chain) if pain_chain else None
+    base = {"expiries": [_expiry_day(c["expiry"]).isoformat() for c in chains], "wanted": wanted,
+            "contracts": kept, "iv_dropped": all_rows - kept,
+            "max_pain": {"price": pain, "expiry": _expiry_day(pain_chain["expiry"]).isoformat()} if pain else None}
+    if g.get("error"):
+        return {**base, "error": g["error"]}
+    return {**base, "regime": g["regime"], "flip": g["flip"], "call_wall": g["call_wall"], "put_wall": g["put_wall"]}
+
+
+def build_v2(symbol: str, have: list[dict], exps: list[int], s: float, now: dt.datetime, fetch: Fetch) -> dict:
+    """Read the extra chains v2 needs (reusing the ones v1 already read) and compose it. Never raises."""
+    try:
+        want = v2_expiries(exps, now)
+        got = {c.get("expiry"): c for c in have if c.get("expiry")}
+        for e in want:
+            if e not in got:
+                try:
+                    got[e] = fetch(symbol, e)
+                except optchain.ChainError as err:
+                    log.info("levels v2: %s %s: %s", symbol, e, err)
+        return compose_v2([got[e] for e in want if e in got], s, now, len(want))
+    except Exception as e:  # noqa: BLE001 - v2 is a side measurement: it must never break the card
+        log.warning("levels v2: %s: %r", symbol, e)
+        return {"error": "levels v2 failed: %s" % str(e)[:80]}
+
+
 def build(symbol: str, now: dt.datetime, fetch: Fetch = optchain.chain) -> dict:
     """Read the chains (nearest two expirations plus the one about a week out) and compose the card."""
     today = now.date()
@@ -152,7 +198,10 @@ def build(symbol: str, now: dt.datetime, fetch: Fetch = optchain.chain) -> dict:
             log.info("levels: %s week chain: %s", symbol, err)
     qt = (first.get("quote") or {}).get("regularMarketTime")
     as_of = dt.datetime.fromtimestamp(qt, clock.NY) if qt else now
-    return compose(symbol, near, week, float(s) if s else None, today, as_of, now)
+    card = compose(symbol, near, week, float(s) if s else None, today, as_of, now)
+    if card.get("error") or not s:
+        return card
+    return {**card, "v2": build_v2(symbol, near + ([week] if week else []), exps, float(s), now, fetch)}
 
 
 def live_price(symbol: str, now: dt.datetime) -> tuple[Optional[float], Optional[dt.datetime]]:
@@ -219,14 +268,24 @@ def _saved_or_built(symbol: str, now: Optional[dt.datetime], refresh: bool, fetc
     return out
 
 
+LEVEL_KEYS = ("regime", "flip", "call_wall", "put_wall")
+
+
+def _snap(src: dict) -> dict:
+    pain = src.get("max_pain") or {}
+    return {**{k: src.get(k) for k in LEVEL_KEYS}, "max_pain": pain.get("price"), "max_pain_expiry": pain.get("expiry")}
+
+
 def premarket_read(card: dict, day: str) -> Optional[dict]:
-    """The regime as worked out before the open, carried forward when the card is rebuilt later in the day so a
-    late refresh can't change what is scored."""
+    """The levels as worked out before the open (v1, and v2 when it was built), carried forward when the card is
+    rebuilt later in the day so a late refresh can't change what is scored."""
     if card.get("premarket"):
         return card["premarket"]
     built = card.get("built") or ""
     if card.get("regime") and built[:10] == day and built[11:16] < "09:30":
-        return {"regime": card["regime"], "built": built}
+        v2 = card.get("v2") if isinstance(card.get("v2"), dict) and not card["v2"].get("error") else None
+        return {"regime": card["regime"], "built": built, "v1": _snap(card),
+                **({"v2": {**_snap(v2), "expiries": v2.get("expiries")}} if v2 else {})}
     return None
 
 

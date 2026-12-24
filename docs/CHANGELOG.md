@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Key levels v2, measured beside v1
+- Each key-levels card now also works out a candidate "v2": walls, flip and regime from every expiration within
+  45 days (up to 12; open interest already weights them), contracts quoted under 3% or over 300% implied
+  volatility left out, the expiring chain left out after 12:00 on its expiry day, and max pain from the next
+  expiry after 12:00. It records which expirations went in and how many contracts were dropped. A v2 failure never
+  touches the card; everything on screen and every filter still uses v1.
+- The morning snapshot (before 9:30) now keeps both versions' walls, flip and max pain, so a later rebuild can't
+  change what is scored.
+- Results → "Which reads help" has a v1 vs v2 table, scored only on days with both: next-hour range in positive
+  vs negative gamma (same hour of day), stalls at the walls vs at the wall mirrored across the open, and the close
+  ending nearer max pain than the open. A verdict waits for 20 sessions; switching to v2 is a manual step.
+- A 9:00 build never meets the noon rules, so the comparison mostly tests the extra expirations and the IV cleanup.
+
 ### Chart check waits instead of blocking; tighter straddle rule
 - A burst that passes every read except the chart now waits up to 20 minutes for it (`chart_wait_min`; a new
   chart-blocked burst on the same contract starts the wait again). When a completed 5-minute close turns
