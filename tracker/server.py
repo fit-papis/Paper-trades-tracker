@@ -26,7 +26,7 @@ from urllib.parse import parse_qs, urlparse
 
 from tracker import (accounts, bars, clock, enginescore, flow, freshness, follows, health, indicators, keylevels, leanline, liveapi, orbdata, recap, tradestats, monitor, netguard, plays,
                      playscan, playspage, secure)
-from tracker import deskalerts, events, livestream
+from tracker import deskalerts, events, hub, livestream
 from tracker.skills import APP_ROOT, TRADER, append_jsonl, read_json
 
 log = logging.getLogger("server")
@@ -686,6 +686,38 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, code: int, data: object) -> None:
         self._send(code, json.dumps(data).encode(), "application/json")
 
+    def _stream(self, q: dict) -> None:
+        """Server-Sent Events: snapshots (or what was missed), then changes, with a ping every 15 s."""
+        topics = hub.parse_topics(q.get("topics") or "")
+        if topics is None:
+            return self._json(400, {"error": "topics: one or more of " + ", ".join(hub.TOPICS)})
+        sub = HUB.subscribe(topics)
+        if sub is None:
+            return self._json(503, {"error": "too many open live pages; this one will check on a timer"})
+        try:
+            self.send_response(200)
+            for k, v in (("Content-Type", "text/event-stream"), ("Cache-Control", "no-store"),
+                         ("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"),
+                         ("Referrer-Policy", "no-referrer"), ("Cross-Origin-Resource-Policy", "same-origin"),
+                         ("Permissions-Policy", PERMISSIONS), ("X-Accel-Buffering", "no")):
+                self.send_header(k, v)
+            self.end_headers()
+            last = self.headers.get("Last-Event-ID") or q.get("last") or ""
+            first = HUB.resume(last, topics) if last else HUB.snapshot(topics)
+            self.wfile.write(b"retry: 5000\n\n" + b"".join(hub.frame(e) for e in first))
+            self.wfile.flush()
+            while not STREAM_STOP.is_set():
+                events_, snap = sub.take(hub.HEARTBEAT_S)
+                if snap:
+                    events_ = HUB.snapshot(topics)
+                out = b"".join(hub.frame(e) for e in events_) or (hub.frame(comment="ping") + b"event: ping\ndata: {}\n\n")
+                self.wfile.write(out)
+                self.wfile.flush()
+        except (OSError, ValueError):
+            pass   # the page closed or the socket timed out: nothing to answer
+        finally:
+            HUB.unsubscribe(sub)
+
     def _practice_now(self, value: object) -> Optional[str]:
         return matching(value, NOW_RE, "practice time", required=False)
 
@@ -740,6 +772,8 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/live":
                 return self._json(200, LIVE.snapshot() if LIVE else {"error": "live alerts are off", "agents": [], "alerts": [],
                                                                      "yahoo": netguard.status()})
+            if url.path == "/api/stream":
+                return self._stream(q)
             if url.path == "/api/flow":
                 return self._json(200, flow_page(q))
             if url.path == "/api/plays":
@@ -974,6 +1008,33 @@ def earnings_rows(newsfeed) -> list[dict]:
 DESK_ALERTS_RUN: dict = {}
 
 
+HUB = hub.Hub()
+STREAM_STOP = threading.Event()   # set at shutdown so open streams end
+
+
+def _today_payload() -> dict:
+    out = run_quick(["today", "--json"], None)
+    return json.loads(out) if out.strip() else {"error": "today unavailable"}
+
+
+def hub_producers() -> dict:
+    """The Desk's feeds at the same pace the page used to poll them; each is the exact payload of its endpoint."""
+    return {
+        "live": (5, lambda: LIVE.snapshot() if LIVE else {"error": "live alerts are off", "agents": [], "alerts": [],
+                                                          "yahoo": netguard.status()}),
+        "held": (15, lambda: liveapi.held_page(rules())),
+        "today": (60, _today_payload),
+        "lean": (60, lambda: served(leanline.page(int(rules().get("or_minutes") or 30)))),
+        "ctx": (60, lambda: liveapi.context({"symbols": "SPY"})[1]),
+    }
+
+
+def hub_loop(stop) -> None:
+    ticker = hub.Ticker(HUB, hub_producers(), time.monotonic, log)
+    while not stop.wait(1.0):
+        ticker.step()
+
+
 def desk_alerts_loop(stop, every_s: int = 60) -> None:
     checker = desk_checker()
     while not stop.wait(every_s):
@@ -1082,6 +1143,7 @@ def serve(port: int, open_browser: bool = True, live=None) -> int:
     stop_flow = COLLECTOR.start(playscan.on_poll)   # option flow + plays, once a minute during market hours
     threading.Thread(target=keylevels.run_retries, args=(stop_flow,), daemon=True, name="levels-retry").start()
     threading.Thread(target=desk_alerts_loop, args=(stop_flow,), daemon=True, name="desk-alerts").start()
+    threading.Thread(target=hub_loop, args=(stop_flow,), daemon=True, name="live-hub").start()
     from tracker import awake      # no idle sleep 9:00-4:15 on trading days ("keep_awake": false turns it off)
     threading.Thread(target=awake.run, args=(stop_flow, lambda: rules().get("keep_awake", True) is not False),
                      daemon=True, name="keep-awake").start()
@@ -1091,5 +1153,8 @@ def serve(port: int, open_browser: bool = True, live=None) -> int:
         print("\nStopped.")
     finally:
         stop_flow.set()
+        STREAM_STOP.set()
+        for s in list(HUB.subs):
+            s.wake()
         httpd.server_close()
     return 0

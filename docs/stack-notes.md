@@ -35,6 +35,7 @@ A short map for anyone adding a feature. Information only: nothing in this app p
 | Desk alerts (settings, lead time, throttle) | `deskalerts.py`, `server.desk_alerts_loop`, `wsalerts.js` |
 | Tape state, Prime pauses, lean cooldown | `tape.py` |
 | Flow basis labels, coverage sentence, names table | `flownames.py`, `flow.js` |
+| Live connection (SSE hub) | `hub.py`, `server.py` `_stream`/`hub_loop`, `wsutil.js` `stream` |
 | IV by expiration | `ivterm.py`, `options.js` ivTerm |
 | Calendar block, Sources & freshness | `calview.py`, `sources.py`, `server.sources_page`, `wscal.js` |
 | Key levels v1 vs v2 scoring | `keylevels.build_v2`, `levelscore.py` |

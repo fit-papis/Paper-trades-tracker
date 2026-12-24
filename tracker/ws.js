@@ -104,18 +104,19 @@
     $("heldCard").hidden = !state.held.length;
     $("held").innerHTML = state.held.map(WsCards.heldCard).join("");
   }
-  async function loadToday() { try { state.today = await getJSON("/api/today"); } catch (e) { state.today = {error: "Tracker not responding."}; } drawMarket(); drawRails(); drawCards(); }
-  async function loadLive() {
-    try { state.live = await getJSON("/api/live"); } catch (e) { state.live = {error: "Tracker not responding.", agents: state.live.agents || []}; }
-    chart.setBoard((state.live.agents || []).map((a) => a.symbol));
-    drawCards();
-  }
-  async function loadHeld() { try { state.held = (await getJSON("/api/held-options")).held || []; } catch (e) { /* keep the last cards */ } drawCards(); }
-  async function loadLean() { try { state.lean = await getJSON("/api/lean"); } catch (e) { state.lean = {error: "Tracker not responding."}; } chart.setLean(state.lean); drawRegime(); }
-  async function loadCtx() {
-    try { state.ctx = await getJSON("/api/desk-context?symbols=SPY"); state.ctxAt = Date.now(); } catch (e) { state.ctx = null; }
-    drawRegime();
-  }
+  // Each feed has one "apply" step, used by both the live connection and the timers.
+  const apply = {
+    today(d) { state.today = d; drawMarket(); drawRails(); drawCards(); },
+    live(d) { state.live = d; chart.setBoard((state.live.agents || []).map((a) => a.symbol)); drawCards(); },
+    held(d) { if (d) state.held = d.held || []; drawCards(); },
+    lean(d) { state.lean = d; chart.setLean(state.lean); drawRegime(); },
+    ctx(d) { state.ctx = d; if (d) state.ctxAt = Date.now(); drawRegime(); },
+  };
+  async function loadToday() { let d; try { d = await getJSON("/api/today"); } catch (e) { d = {error: "Tracker not responding."}; } apply.today(d); }
+  async function loadLive() { let d; try { d = await getJSON("/api/live"); } catch (e) { d = {error: "Tracker not responding.", agents: state.live.agents || []}; } apply.live(d); }
+  async function loadHeld() { let d = null; try { d = await getJSON("/api/held-options"); } catch (e) { /* keep the last cards */ } apply.held(d); }
+  async function loadLean() { let d; try { d = await getJSON("/api/lean"); } catch (e) { d = {error: "Tracker not responding."}; } apply.lean(d); }
+  async function loadCtx() { let d = null; try { d = await getJSON("/api/desk-context?symbols=SPY"); } catch (e) { /* shown as unknown */ } apply.ctx(d); }
   // ---------------------------------------------------------------- views: Desk / Results / Session recap
   const drawer = WsDrawer.create();
   const open = (id, from, filters) => drawer.open(id, from, filters);
@@ -163,9 +164,27 @@
   WsCards.wireActions(document.body, () => state, () => { loadHeld(); loadLive(); loadToday(); });
   tick(); setInterval(tick, 1000);
   loadToday(); loadLive(); loadHeld(); loadLean(); loadCtx();
-  setInterval(() => visible() && loadToday(), POLL.today);
-  setInterval(() => visible() && loadLive(), POLL.live);
-  setInterval(() => visible() && loadHeld(), POLL.held);
-  setInterval(() => visible() && loadLean(), POLL.lean);
-  setInterval(() => visible() && loadCtx(), POLL.ctx);
+  // Live connection first; the timers below only run while it is down.
+  let streamState = "connecting";
+  const liveNote = document.createElement("span");
+  liveNote.className = "live-note";
+  liveNote.setAttribute("aria-live", "polite");
+  $("mkt").appendChild(liveNote);
+  const NOTES = {reconnecting: "Lost the live connection; trying again.", polling: "Lost the live connection; checking on a timer until it's back."};
+  const line = WsUtil.stream("/api/stream", Object.keys(apply), (topic, data) => apply[topic](data), (st) => {
+    streamState = st;
+    liveNote.textContent = NOTES[st] ? " · reconnecting…" : "";
+    liveNote.title = NOTES[st] || "";
+  });
+  const polling = () => visible() && streamState !== "live";
+  const follow = () => { if (visible()) line.start(); else line.stop(); };
+  document.addEventListener("visibilitychange", follow);
+  window.addEventListener("pagehide", () => line.stop());
+  window.addEventListener("pageshow", follow);
+  follow();
+  setInterval(() => polling() && loadToday(), POLL.today);
+  setInterval(() => polling() && loadLive(), POLL.live);
+  setInterval(() => polling() && loadHeld(), POLL.held);
+  setInterval(() => polling() && loadLean(), POLL.lean);
+  setInterval(() => polling() && loadCtx(), POLL.ctx);
 })();

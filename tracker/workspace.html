@@ -28,6 +28,8 @@ button{cursor:pointer}
 .top{position:sticky;top:0;z-index:20;height:64px;display:flex;align-items:center;gap:14px;padding:0 20px;background:var(--card);border-bottom:1px solid var(--line)}
 .brand{font-weight:700;font-size:16px;letter-spacing:-.01em}
 .mkt{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.live-note{white-space:nowrap}
+@media (max-width:760px){.live-note:not(:empty){font-size:0}.live-note:not(:empty)::after{content:"⟳";font-size:15px;font-weight:700;color:var(--warn,#b26b00)}}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--mid);flex:none}.dot.open{background:var(--buy)}.dot.closed{background:var(--mid)}.dot.warn{background:var(--warn)}
 .iconbtn{min-width:44px;min-height:44px;border:1px solid var(--line);background:var(--card);border-radius:12px;display:grid;place-items:center}
 .palbtn{min-height:44px;background:var(--card);display:flex;align-items:center;gap:8px}

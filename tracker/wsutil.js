@@ -71,5 +71,52 @@
   document.head.appendChild(calmCss);
   applyDisplay(display());
 
-  window.WsUtil = {esc, money, px, pct, time12, spark, dots, display, setDisplay};
+  // One live connection (Server-Sent Events). Retries at 2, 5, 15, 30, then every 60 s; after two failures in a row
+  // the page goes back to checking on its timers until the connection comes back.
+  const BACKOFF_MS = [2000, 5000, 15000, 30000, 60000];
+  const STALL_MS = 40000;   // the server pings every 15 s; this long with nothing means the line is dead
+  function streamPlan(failures) {
+    return {delay: BACKOFF_MS[Math.min(Math.max(failures, 1), BACKOFF_MS.length) - 1], poll: failures >= 2};
+  }
+  function stream(url, topics, onData, onState) {
+    let es = null, failures = 0, last = "", retry = null, seen = 0, watch = null, stopped = true;
+    const fail = () => {
+      if (es) { es.close(); es = null; }
+      failures += 1;
+      const plan = streamPlan(failures);
+      onState(plan.poll ? "polling" : "reconnecting");
+      clearTimeout(retry);
+      retry = setTimeout(open, plan.delay);
+    };
+    function open() {
+      if (stopped || es) return;
+      es = new EventSource(url + "?topics=" + topics.join(",") + (last ? "&last=" + encodeURIComponent(last) : ""));
+      seen = Date.now();
+      es.onopen = () => { failures = 0; seen = Date.now(); onState("live"); };
+      es.onerror = fail;
+      es.addEventListener("ping", () => { seen = Date.now(); });
+      topics.forEach((t) => es.addEventListener(t, (e) => {
+        seen = Date.now();
+        if (e.lastEventId) last = e.lastEventId;
+        let msg;
+        try { msg = JSON.parse(e.data); } catch (err) { return; }
+        onData(t, msg.data, msg.op);
+      }));
+    }
+    return {
+      start() {
+        if (!stopped) return;
+        stopped = false;
+        open();
+        watch = setInterval(() => { if (es && Date.now() - seen > STALL_MS) fail(); }, 5000);
+      },
+      stop() {
+        stopped = true;
+        clearTimeout(retry); clearInterval(watch);
+        if (es) { es.close(); es = null; }
+      },
+    };
+  }
+
+  window.WsUtil = {esc, money, px, pct, time12, spark, dots, display, setDisplay, stream, streamPlan};
 })();

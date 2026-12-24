@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### One live connection for the Desk
+- The new Desk now follows one live connection (`/api/stream`, Server-Sent Events) for live prices, held
+  options, today, lean and market context, instead of five timers. The server checks each feed at the same pace
+  as before, only while a Desk is open, and sends only what changed; a page that reconnects gets what it missed
+  (last 500 events) or a fresh copy. A ping every 15 s keeps the line honest.
+- If the connection drops, the header says "reconnecting…" (a ⟳ on phones). It retries at 2, 5, 15, 30, then
+  every 60 s, and after two failures the old timers take over until it is back. Hidden tabs close the connection.
+- Options flow, Plays and the old screens still check on their timers.
+
 ### Layout checks
 - Checked the new Desk (Desk, Journal, Morning brief, Results) and Options flow at 360, 560 and 900 px wide:
   nothing runs off the side.
