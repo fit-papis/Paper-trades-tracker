@@ -382,6 +382,7 @@ table.pl-t{width:100%;border-collapse:collapse;font-size:13px}
     <div class="pl-box"><div class="pl-bar"><span class="pl-k">Setup read</span><span style="flex:1"></span><span class="pl-k">Snapshot at alert · ${esc(d.alert_at)}</span></div>
       <dl class="pl-kv"><dt>Setup thesis</dt><dd>${esc(d.thesis || "—")}</dd><dt>Confirmation trigger</dt><dd>${trig}</dd>${invRow}${evRows}<dt>Regime &amp; context</dt><dd>${esc(d.context || "—")}${lean ? "<div class='small'>" + lean + "</div>" : ""}</dd>${stacked}</dl>
       ${evTimes}
+      ${d.lean_now ? `<div class="pl-mom"><span class="pl-tag ${esc(d.lean_now.tone)}">Lean ${esc(d.lean_now.now)}</span><span>${esc(d.lean_now.text)}</span></div>` : ""}
       ${flagChips}
       <div class="pl-reads" title="A play posts only when these four agree">${reads}</div>
       ${primeList ? `<div class="pl-k" style="margin-top:10px">${d.prime ? "✦ Prime: all five pass" : "Prime check"}</div>${primeList}` : ""}

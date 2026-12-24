@@ -17,7 +17,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Callable, Optional
 
-from tracker import playedge, plays
+from tracker import playedge, plays, tape
 
 LOW_BUCKETS = ((-10, "0 to -10%"), (-20, "-10 to -20%"), (-30, "-20 to -30%"), (-50, "-30 to -50%"),
                (None, "-50% or worse"))
@@ -82,6 +82,8 @@ CUTS: dict[str, Callable[[dict], bool]] = {
     "Puts": lambda p: p["kind"] == "put",
     "Prime": lambda p: bool(p.get("prime")),
     "Not Prime": lambda p: not p.get("prime"),
+    "Index": lambda p: tape.is_index(p["symbol"]),
+    "Single names": lambda p: not tape.is_index(p["symbol"]),
 }
 
 

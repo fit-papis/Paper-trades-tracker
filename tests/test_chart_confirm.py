@@ -120,6 +120,20 @@ class WaitTests(Base):
         self.assertEqual(chartwait.load(), [])
 
 
+class PrimePauseTests(Base):
+    def test_chop_pauses_the_prime_tag_not_the_play(self):
+        rows = ([fresh_opt(61, 0.95, 1.0)],)
+        with mock.patch.object(playscan, "_checks", return_value={"aligned flow": True, "liquid pricing": True}):
+            calm = self.flag({"C61": [65000, 0]}, at(10, 55), rows, agree_reads())[0]
+            with mock.patch.object(playscan, "context_data", return_value={"rvol": 2.0, "tape": {"state": "chop"}}):
+                self.path.unlink()
+                chop = self.flag({"C61": [65000, 0]}, at(11, 25), rows, agree_reads())[0]
+        self.assertTrue(calm["prime"])
+        self.assertIsNone(calm["prime_paused"])
+        self.assertEqual((chop["prime_paused"], chop["tape"], chop["prime"]), ("Chop", "chop", False))
+        self.assertIn("Prime paused: chop", chop["tags"])
+
+
 class StraddleTagTests(Base):
     def test_old_straddle_now_posts_with_tags(self):
         rows = ([fresh_opt(61, 0.95, 1.0)], [{**fresh_opt(61.5, 0.95, 1.0), "contractSymbol": "INTC261204P00061500"}])

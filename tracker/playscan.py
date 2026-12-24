@@ -28,7 +28,7 @@ import logging
 import threading
 from typing import Callable, Optional
 
-from tracker import chartwait, clock, events, flow, optchain, playfilters, playplan, playreads, plays, shadows
+from tracker import chartwait, clock, events, flow, optchain, playfilters, playplan, playreads, plays, shadows, tape
 from tracker.skills import TRADER, append_jsonl, read_json, write_json
 
 log = logging.getLogger("tracker.plays")
@@ -358,8 +358,12 @@ def _consider(sym: str, expiry: str, b: dict, ch: dict, newest: int, spot: Optio
     tags += [t for t in (pair, playfilters.news_tag(ctx.get("events") or [], playfilters.now_min(now)), wall and "wall in the way", ctx.get("spy_regime") and "SPY %s gamma" % ctx["spy_regime"],
                          rv is not None and ("busy stock" if rv >= playfilters.PRIME_RVOL else "normal volume")) if t]
     rd = reads_of(r)
+    paused = tape.prime_pause(ctx.get("tape"), ctx.get("vix"))
+    if paused and all(checks.values()):
+        tags += ["Prime paused: %s" % paused.lower()]
     p = plays.new_play(sym, b["kind"], b["strike"], expiry, plays.mid(row), now, "flow", contract=row.get("contractSymbol"),
-                       reads=rd, prime=all(checks.values()), prime_checks=checks, flags=f, side=b["side"],
+                       reads=rd, prime=all(checks.values()) and not paused, prime_checks=checks,
+                       prime_paused=paused, tape=(ctx.get("tape") or {}).get("state"), flags=f, side=b["side"],
                        score=entry["score"], conviction=conviction(f, False, r), tide=r["market"]["tide"],
                        lean=r["market"]["lean"], thesis=thesis(b), trigger=r["trigger"],
                        context=context(sym, b, memory, ts, r), spot=r.get("price") or spot, quote=_quote(row),
@@ -375,7 +379,9 @@ def _consider(sym: str, expiry: str, b: dict, ch: dict, newest: int, spot: Optio
                        filters={"rvol": rv, "em": ctx.get("em"), "walls": {k: walls.get(k) for k in ("call_wall", "put_wall", "regime")},
                                 "spy_gamma": ctx.get("spy_regime"), "vix_change": ctx.get("vix_change"), "day": ctx.get("day_kind")})
     with _lock:
-        plays.save(plays.load(path) + [p], path)
+        items = plays.load(path)
+        p, items = cluster_tags(p, items)
+        plays.save(items + [p], path)
     _log(day, {**entry, "posted": True, "id": p["id"], "prime": p["prime"], "conviction": p["conviction"]})
     try:
         shadows.add_baseline(p, ch, r.get("price") or spot, now, c)
@@ -410,7 +416,18 @@ def context_data(sym: str, ch: dict, spot: Optional[float], now: dt.datetime) ->
             "walls": walls if walls and not walls.get("error") else {},
             "rvol": (rv or {}).get("rvol"), "day_kind": (kind or {}).get("type"),
             "vix_change": round((vix[-1]["close"] / vix[-2]["close"] - 1) * 100, 1) if len(vix) >= 2 and vix[-2]["close"] else None,
+            "vix": vix[-1]["close"] if vix else None, "tape": _try(lambda: tape_now(now), "tape"),
             "spy_regime": spy_gamma(now)}
+
+
+def tape_now(now: dt.datetime) -> Optional[dict]:
+    """Normal / chop / macro window right now, from the lean timeline (cached by leanline) and the calendar."""
+    from tracker import leanline
+    lean = leanline.page(int(cfg().get("or_minutes") or 30), now)
+    if lean.get("error") or not lean.get("live"):
+        return None
+    news = playfilters.news(events.on_day(now.date().isoformat()), playfilters.now_min(now))
+    return tape.state(lean["changes"], playfilters.now_min(now), news)
 
 
 def spy_gamma(now: dt.datetime) -> Optional[str]:
@@ -432,8 +449,38 @@ def _stack_root(items: list[dict], sym: str, kind: str, day: str, ts: float) -> 
                  and p.get("source") == "flow" and 0 <= ts - p["alert_ts"] <= STACK_WINDOW_S), None)
 
 
+CLUSTER_S = 5 * 60
+OPPOSITE_TAG = "opposite-side alert within 5 min"
+SAME_SIDE_TAG = "several alerts within 5 min"
+
+
+def _last_alert_ts(p: dict) -> float:
+    """The newest alert time on a play (alerts are kept as HH:MM on the alert's day)."""
+    last = (p.get("alerts") or [p["alert_at"][11:16]])[-1]
+    base = dt.datetime.fromisoformat(p["alert_at"])
+    h, m = (int(x) for x in last.split(":"))
+    return base.replace(hour=h, minute=m, second=0).timestamp()
+
+
+def _tag(p: dict, t: str) -> dict:
+    return p if t in (p.get("tags") or []) else {**p, "tags": list(p.get("tags") or []) + [t]}
+
+
+def cluster_tags(new: dict, items: list[dict]) -> tuple[dict, list[dict]]:
+    """A call and a put alert on the same ticker within 5 minutes: a chop caution on both, never a hidden play."""
+    ts, out, hit = new["alert_ts"], [], False
+    for p in items:
+        if (p["symbol"] == new["symbol"] and p["kind"] != new["kind"] and p["date"] == new["date"]
+                and abs(ts - _last_alert_ts(p)) <= CLUSTER_S):
+            p, hit = _tag(p, OPPOSITE_TAG), True
+        out.append(p)
+    return (_tag(new, OPPOSITE_TAG) if hit else new), out
+
+
 def _fold(p: dict, b: dict, now: dt.datetime, same_contract: bool) -> dict:
     """A repeat on the play's contract, or another contract on the same ticker and side within 15 minutes."""
+    if now.timestamp() - _last_alert_ts(p) <= CLUSTER_S:
+        p = _tag(p, SAME_SIDE_TAG)
     upd = plays.with_alert(p, now)
     contracts = list(p.get("contracts") or [])
     if b["key"] not in contracts:

@@ -72,13 +72,17 @@
     out.push(g ? `<span class="pill ${g.regime === "positive" ? "good" : "warn"}" title="Estimated from open interest. Above the flip dealer hedging tends to damp moves; below it, moves tend to run.">● ${g.regime === "positive" ? "Positive" : "Negative"} gamma · SPY ${signed(g.to_flip_pct)}% to flip${g.state === "stale" ? " · last session" : ""}</span>`
       : `<span class="pill">Gamma unavailable</span>`);
     const now = lean && lean.now;
-    out.push(lean && !lean.error ? `<span class="pill ${now && now.lean === "calls" ? "good" : now && now.lean === "puts" ? "bad" : ""}" title="${esc(now ? now.rule : "")}">Lean: ${now ? esc(now.lean[0].toUpperCase() + now.lean.slice(1)) + (now.weight === "half" ? " (half)" : "") + (now.posture === "sit_aside" ? " · sit aside" : "") + " since " + esc(now.time) : "none yet"}${lean.live ? "" : " · last session"}</span>`
+    out.push(lean && !lean.error ? `<span class="pill ${now && now.lean === "calls" ? "good" : now && now.lean === "puts" ? "bad" : ""}" title="${esc(now ? now.rule : "")}">Lean: ${now ? esc(now.lean[0].toUpperCase() + now.lean.slice(1)) + (now.weight === "half" ? " (half)" : "") + (now.posture === "sit_aside" ? " · sit aside" : "") + " since " + esc(now.time) + (lean.live && lean.points && lean.points.length && lean.points[lean.points.length - 1].m - now.m < 45 ? " · New" : "") : "none yet"}${lean.live ? "" : " · last session"}</span>`
       : `<span class="pill">Lean unavailable</span>`);
+    const tp = lean && !lean.error && lean.live ? lean.tape : null;
+    const vx = c && c.vix ? Number(c.vix.value) : null;
+    const pause = tp && tp.state === "macro_window" ? "Macro window" : tp && tp.state === "chop" ? "Chop" : vx != null && vx >= 25 ? "Extreme vol" : "";
+    if (tp) out.push(`<span class="pill ${tp.state === "normal" ? "" : "warn"}" title="${esc(tp.why || "The lean flipped " + tp.flips_30m + " times in 30 minutes, " + tp.flips_session + " today. Chop is 2 in 30 minutes or 3 in a session.")}">Tape: ${tp.state === "chop" ? "Chop" : tp.state === "macro_window" ? "Macro window" : "Normal"}${pause ? " · Prime paused" : ""}</span>`);
     const d = c && c.stocks && c.stocks.SPY && c.stocks.SPY.day_type;
     out.push(d ? `<span class="pill ${d.type === "trend" ? "good" : d.type === "chop" ? "warn" : ""}" title="First hour's range ${d.range_x}× the last ${d.days} days' · crossed VWAP ${d.crosses} times">${d.type === "trend" ? "Trend day" : d.type === "chop" ? "Chop day · size down" : "Normal day"}</span>`
       : `<span class="pill" title="Needs the first hour of today's session">Trend / chop: after the first hour</span>`);
     const v = c && c.vix;
-    out.push(v ? `<span class="pill ${v.mood === "nervous" || v.mood === "fear" ? "warn" : ""}">VIX ${Number(v.value).toFixed(2)} · ${esc(v.mood)}</span>` : `<span class="pill">VIX unavailable</span>`);
+    out.push(v ? `<span class="pill ${v.tier === "elevated" || v.tier === "volatile" || v.mood === "nervous" || v.mood === "fear" ? "warn" : ""}" title="Under 13 quiet · 13-20 normal · 20-25 elevated · 25+ volatile (Prime pauses at 25+)">VIX ${Number(v.value).toFixed(2)} · ${esc(v.tier || v.mood)}</span>` : `<span class="pill">VIX unavailable</span>`);
     $("regime").innerHTML = out.join("");
     $("regAsOf").textContent = state.ctxAt ? "checked " + new Date(state.ctxAt).toLocaleTimeString("en-US", {timeZone: "America/New_York", hour: "numeric", minute: "2-digit"}) + " ET" : "";
   }

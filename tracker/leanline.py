@@ -118,7 +118,11 @@ def page(or_minutes: int, now: Optional[dt.datetime] = None, load=bars.intraday)
     state = freshness.stamp(SOURCE, as_of, now, 10 * 60, delayed=True,
                             reason=freshness.CLOSED_REASON if shut else None) if live else \
         freshness.stamp(SOURCE, as_of, now, 0, delayed=True, reason=freshness.CLOSED_REASON)
-    out = {**out, "day": day, "live": live, "asked": now.date().isoformat(), "or_minutes": or_minutes,
+    from tracker import playfilters, tape
+    tape_min = now_min if now_min is not None else _close_min(day)
+    news = playfilters.news(events.on_day(day), tape_min) if live else None
+    out = {**out, "tape": tape.state(out["changes"], tape_min, news),
+           "day": day, "live": live, "asked": now.date().isoformat(), "or_minutes": or_minutes,
            "early_close": events.close_time(day) != "16:00", "freshness": state}
     _cache["v"] = (time.time(), out)
     return out

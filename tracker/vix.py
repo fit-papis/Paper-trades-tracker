@@ -109,7 +109,8 @@ def level(vix_rows: list[dict], live: bool = False) -> Optional[dict]:
     last = vix_rows[-1]["close"]
     prev = vix_rows[-2]["close"] if len(vix_rows) > 1 else None
     mood = "calm" if last < CALM else "normal" if last < NORMAL else "nervous" if last < NERVOUS else "fear"
-    return {"value": round(last, 2), "date": vix_rows[-1]["date"], "mood": mood, "live": live,
+    from tracker import tape
+    return {"value": round(last, 2), "date": vix_rows[-1]["date"], "mood": mood, "tier": tape.vix_tier(last), "live": live,
             "change_pct": round((last - prev) / prev * 100, 2) if prev else None}
 
 

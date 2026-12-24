@@ -39,7 +39,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual((day["key"], allcut["n"], allcut["reached_25"], allcut["target_first"]), ("day", 3, 3, 1))
         self.assertEqual([b["n"] for b in allcut["low_before_peak"]], [1, 0, 1, 0, 1])
         self.assertEqual(allcut["time_to_peak"][-1]["n"], 3)          # every peak came 2 h+ after the alert
-        self.assertEqual([c["cut"] for c in day["cuts"]], ["All", "Calls", "Puts", "Not Prime"])
+        self.assertEqual([c["cut"] for c in day["cuts"]], ["All", "Calls", "Puts", "Not Prime", "Index"])
 
     def test_wider_stops_keep_more_winners(self):
         stops = {r["stop"]: r["hits"][0] for r in self.r["horizons"][0]["stops"]}

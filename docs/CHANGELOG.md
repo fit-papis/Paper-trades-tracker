@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Tape state, Prime pauses, alert clusters, lean cooldown
+- Desk: a "Tape" chip (Normal, Chop, Macro window). Chop = the index lean flipped 2+ times in 30 minutes or 3+
+  times in the session; macro window = a high-impact release's news window. The lean is marked "New" for its
+  first 45 minutes. VIX shows its tier: under 13 quiet, 13-20 normal, 20-25 elevated, 25+ volatile.
+- Prime tags (never the plays) pause in chop, in a macro window and at VIX 25+. A play that would have been Prime
+  is tagged "Prime paused: chop" (or the other reason), so the edge report can show whether the pause helps.
+  Each play stores the tape state at its alert.
+- New tags: "opposite-side alert within 5 min" (a call and a put on the same ticker, on both plays) and "several
+  alerts within 5 min" (repeats on the same side). Today's open plays say when the market lean has turned
+  against or with them since the alert.
+- Results: the engine scorecard adds "Index lean, no straight reversals" (lean_cooldown): after a side, a straight
+  move to the other side shows Neither for one bar first. Only scored; the Desk lean is unchanged. Over the last
+  60 sessions a straight reversal happened once, so expect it to match the plain lean.
+- Behind the hit rates adds Index and Single names rows (index list: SPY, QQQ, IWM, SPX, SPXW, XSP, NDX, NDXP,
+  RUT, DIA).
+
 ### Trade plan details on each play
 - The play detail shows the alert's premium, and for open plays in market hours a spread-and-chase check: bid /
   ask with the spread, the midpoint against the alert's entry, and a "Wide spread" (over 10%) or "No bid" cue.

@@ -4,12 +4,15 @@ and the full read-out of one play. Read-only."""
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import time
 from typing import Optional
 
 from tracker import clock, events, flow, habits, playedge, pacecues, playbadges, playplan, playreads, pctfmt, plays, playscan, playstats, shadows
 
 SORTS = ("newest", "peak", "now")
+
+log = logging.getLogger("tracker.plays")
 
 
 def row(p: dict, o: dict, today: dt.date, now: Optional[dt.datetime] = None, th: Optional[dict] = None) -> dict:
@@ -196,4 +199,32 @@ def plan_parts(p: dict, o: dict, now: dt.datetime, live: bool) -> dict:
             "spread": playplan.spread_check(p.get("quote"), float(p["entry"]), live and events.tradable(now)),
             "alert_quote": p.get("alert_quote"), "invalidation": inv,
             "evidence": playplan.support_lines(p.get("evidence"), p["kind"]),
-            "best": playplan.best_line(p.get("best"))}
+            "best": playplan.best_line(p.get("best")),
+            "lean_now": lean_now(p, now) if live else None}
+
+
+def lean_since(kind: str, at_alert: Optional[str], now_lean: Optional[str], since: Optional[str]) -> Optional[dict]:
+    """The market lean now against or with the play, beside what it was at the alert. Pure."""
+    want = "calls" if kind == "call" else "puts"
+    if now_lean not in ("calls", "puts", "neither"):
+        return None
+    was = "with" if at_alert == want else "against" if at_alert in ("calls", "puts") else "neutral"
+    cur = "with" if now_lean == want else "against" if now_lean in ("calls", "puts") else "neutral"
+    if cur == was:
+        return None
+    words = {"with": "with this play", "against": "against this play", "neutral": "neutral"}
+    return {"now": cur, "text": "Market lean now %s (%s since %s); at the alert it was %s."
+            % (words[cur], now_lean, since or "?", words[was]), "tone": "bad" if cur == "against" else "good" if cur == "with" else ""}
+
+
+def lean_now(p: dict, now: dt.datetime) -> Optional[dict]:
+    from tracker import leanline
+    if p["date"] != now.date().isoformat():
+        return None
+    try:
+        lean = leanline.page(int(playscan.cfg().get("or_minutes") or 30), now)
+    except Exception as e:  # noqa: BLE001 - the note is extra
+        log.info("plays: lean now: %r", e)
+        return None
+    cur = (lean or {}).get("now") if not (lean or {}).get("error") and lean.get("live") else None
+    return lean_since(p["kind"], p.get("lean"), cur and cur.get("lean"), cur and cur.get("time")) if cur else None

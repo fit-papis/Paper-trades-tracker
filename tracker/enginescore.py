@@ -37,7 +37,7 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-from tracker import bars, clock, freshness, keylevels, playedge, skills
+from tracker import bars, clock, freshness, keylevels, playedge, skills, tape
 from tracker.leanline import day_bars, sides
 from tracker.signals import BAR_MIN, CLOSE_MIN, OPEN_MIN, bar_min
 from tracker.tradectx import lean_from_sides
@@ -53,12 +53,13 @@ GAMMA_DAYS = 5
 DONE_MIN = 16 * 60 + 15          # a day's file is saved after this, once every slot can be scored
 CACHE_S = 300
 SOURCE = "Yahoo 5-minute and daily bars (delayed)"
-RULES_VERSION = 1                # bump when a scoring rule changes, so saved days are rebuilt
+RULES_VERSION = 2                # bump when a scoring rule changes, so saved days are rebuilt
 DIRECTIONAL = ("calls", "puts", "smaller", "larger", "stall", "revert")
 
 LABELS = {
     "lean_or30": ("Index lean (30-min range)", "Side of the first 30 minutes"),
     "lean_or15": ("Index lean (15-min range)", "Side of the first 30 minutes"),
+    "lean_cooldown": ("Index lean, no straight reversals (30-min range)", "Side of the first 30 minutes"),
     "gamma_regime": ("Gamma regime (range size)", "Yesterday's range"),
     "room_tight": ("ROOM TIGHT (stalls before the wall)", None),
     "stretched": ("STRETCHED (moves back toward yesterday's close)", None),
@@ -130,9 +131,19 @@ def lean_day(spy: list[dict], qqq: list[dict], day: str) -> dict:
             else:
                 reads.append(_scored("neither", closes, m, {}))
         out[name] = reads
+    out["lean_cooldown"] = _cooldown_reads(a, b, closes)
     base = _open30_side([a, b])
     out["open30"] = [_scored(base if m in closes[0] else "neither", closes, m, {}) for m in SLOTS]
     return out
+
+
+def _cooldown_reads(a: list[dict], b: list[dict], closes: list) -> list[dict]:
+    """The 30-minute-range lean replayed bar by bar with the no-reversal cooldown (tape.cooled), read at the slots."""
+    sa, sb = sides(a, 30), sides(b, 30)
+    minutes = sorted(set(sa) & set(sb))
+    leans = dict(zip(minutes, tape.cooled([lean_from_sides(sa[m][1], sb[m][1]) for m in minutes])))
+    return [_scored(leans[m]["lean"] or "neither", closes, m, {"rule_id": leans[m]["rule_id"]}) if m in leans
+            else _scored("neither", closes, m, {}) for m in SLOTS]
 
 
 def tally(reads: list[dict], key: str) -> dict:
@@ -443,7 +454,7 @@ def _simple_engine(name: str, reads: list[dict], base: Optional[list[dict]], hor
 
 def report(days: dict, gamma: list[dict], records: list[dict]) -> dict:
     gamma_base = [{"claim": g["base_claim"], "result": g["base_result"], "day": g["day"]} for g in gamma]
-    engines = [_lean_engine("lean_or30", days), _lean_engine("lean_or15", days),
+    engines = [_lean_engine("lean_or30", days), _lean_engine("lean_or15", days), _lean_engine("lean_cooldown", days),
                _simple_engine("gamma_regime", gamma, gamma_base, "whole day"),
                _simple_engine("room_tight", [r for r in records if r["engine"] == "room_tight"], None, "+60 min"),
                _simple_engine("stretched", [r for r in records if r["engine"] == "stretched"], None, "+60 min")]
