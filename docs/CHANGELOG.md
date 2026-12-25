@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Lean v2, scored beside the lean
+- A second lean, "Lean v2", starts from the same SPY / QQQ rules (R1–R6) and then checks six things the app
+  already has: option flow on SPY and QQQ over the last 30 minutes, SPY against the gamma flip worked out before
+  the open, VIX up 10% or more today (risk-off), tech (XLK) against defensives (XLP, XLV), the minutes around a
+  Fed, CPI or jobs release (5 before to 15 after; Fed until 2:45 PM), and a bull or bear trap (a new day high
+  that closes back under the opening-range high within two bars, or the mirror for lows).
+- A check that points against the lean lowers it one step (full → half → neither); a release window says sit
+  aside. The checks never turn calls into puts or back and never raise a lean. Each read names the checks that
+  lowered it, e.g. "Calls (half) · VIX risk-off lowered it".
+- It does not replace the lean anywhere. The Desk shows it as one small line under Market regime with its
+  scorecard verdict; hover it for each check's reason. Results scores it as its own engine on the same slots and
+  baseline, and says how many sessions had data for each check (flow files and before-the-open gamma levels only
+  go back a few days; a check without data counts as no change). Saved lean scores are kept as they are; v2 is
+  added beside them.
+
 ### Journal: Download CSV
 - A "Download CSV" button on the Journal saves the trades shown, with your search, kind filter and sort, as a
   spreadsheet file (journal-YYYY-MM-DD.csv): date, time, symbol, contract, side, qty, entry, exit, P&L, % move,

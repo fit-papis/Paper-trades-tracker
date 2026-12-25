@@ -89,7 +89,19 @@
     const v = c && c.vix;
     out.push(v ? `<span class="pill ${v.tier === "elevated" || v.tier === "volatile" || v.mood === "nervous" || v.mood === "fear" ? "warn" : ""}" title="Under 13 quiet · 13-20 normal · 20-25 elevated · 25+ volatile (Prime pauses at 25+)">VIX ${Number(v.value).toFixed(2)} · ${esc(v.tier || v.mood)}</span>` : `<span class="pill">VIX unavailable</span>`);
     $("regime").innerHTML = out.join("");
+    drawV2(lean);
     $("regAsOf").textContent = state.ctxAt ? "checked " + new Date(state.ctxAt).toLocaleTimeString("en-US", {timeZone: "America/New_York", hour: "numeric", minute: "2-digit"}) + " ET" : "";
+  }
+
+  // Lean v2 (scored on its own; the lean above is unchanged): one small line, only when the tracker sends it.
+  const VERDICT = {collecting: "collecting", helps: "helps", no_better: "no better than the baseline", worse: "worse than the baseline", no_baseline: "no baseline yet"};
+  function drawV2(lean) {
+    const v2 = lean && !lean.error ? lean.v2 : null, n = v2 && v2.now, box = $("leanV2");
+    if (!n) { box.textContent = ""; box.removeAttribute("title"); return; }
+    const verdict = v2.verdict ? VERDICT[v2.verdict] || v2.verdict : "scoring…";
+    box.textContent = "Lean v2: " + n.word + " · scorecard: " + verdict;
+    const ins = v2.inputs || {};
+    box.title = Object.keys(ins).map((k) => k + ": " + ins[k].reason).join("\n");
   }
 
   // ---------------------------------------------------------------- feeds
