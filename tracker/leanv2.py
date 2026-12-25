@@ -55,7 +55,7 @@ LABEL = {"flow": "flow", "gamma": "gamma", "vix": "VIX risk-off", "sectors": "se
 _extra: dict = {}
 
 
-def _hm(m: int) -> str:
+def hm12(m: int) -> str:
     h = m // 60
     return "%d:%02d %s" % (h - 12 if h > 12 else h, m % 60, "PM" if h >= 12 else "AM")
 
@@ -216,7 +216,7 @@ def sector_input(series: dict, m: int) -> dict:
 def macro_input(windows: list[dict], m: int, known: bool = True) -> dict:
     for w in windows:
         if w["start"] <= m <= w["end"]:
-            return _inp(0, "%s window (%s to %s)" % (w["label"], _hm(w["start"]), _hm(w["end"])), active=True,
+            return _inp(0, "%s window (%s to %s)" % (w["label"], hm12(w["start"]), hm12(w["end"])), active=True,
                         kind=w["kind"])
     return _inp(0, "no release window" if known else "release calendar doesn't cover this day", active=False)
 
@@ -257,7 +257,7 @@ def trap_input(spy: list[dict], qqq: list[dict], or_minutes: int, m: int) -> dic
     sym, t = max(hits, key=lambda h: h[1]["at"])
     word = "high" if t["kind"] == "bull" else "low"
     return _inp(-1 if t["kind"] == "bull" else 1, "%s %s trap: new day %s at %s, closed back %s the range %s at %s" % (
-        sym, t["kind"], word, _hm(t["made"]), "under" if t["kind"] == "bull" else "over", word, _hm(t["at"])),
+        sym, t["kind"], word, hm12(t["made"]), "under" if t["kind"] == "bull" else "over", word, hm12(t["at"])),
         kind=t["kind"])
 
 
@@ -355,9 +355,9 @@ def live(lean: dict, root: Path, load: Callable = bars.intraday, verdict: Option
     for r in reads:
         key = (r["read"]["lean"], r["read"]["weight"], r["read"]["posture"])
         if key != last:
-            changes.append({"m": r["m"], "time": _hm(r["m"]), **r["read"], "read": word(r["read"])})
+            changes.append({"m": r["m"], "time": hm12(r["m"]), **r["read"], "read": word(r["read"])})
             last = key
     now = reads[-1] if reads else None
-    return {"now": {**now["read"], "m": now["m"], "time": _hm(now["m"]), "word": word(now["read"])} if now else None,
+    return {"now": {**now["read"], "m": now["m"], "time": hm12(now["m"]), "word": word(now["read"])} if now else None,
             "inputs": now["inputs"] if now else None, "changes": changes, "available": available(data),
             "verdict": verdict}

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### What's happening, in plain words
+- A new Desk card, "What's happening", says what changed today in short sentences, e.g. "SPY lost the flip
+  (723.78) at 10:42 AM: dealers now push moves further." The latest line is big; the rest of today's lines sit
+  below in a fold. Before 9:00 AM it says "Nothing yet today."; after the close it keeps the day's lines.
+- Lines come from fixed sentences filled with facts the app already has: lean changes (and lean v2 when it reads
+  differently), SPY crossing the gamma flip, a touch of the call or put wall, VIX up 10% or more, a Fed / CPI /
+  jobs window opening and closing, the biggest 5-minute window of SPY and QQQ option flow, tech or defensives
+  taking the lead, and the session's phases (open, range set at 10:00, lunch at 12:00, power hour at 3:00, the
+  close, 1:00 PM on an early close). No AI and nothing sent anywhere.
+- Checked every 5 minutes. A line is added only when the facts change (a hash of the fact ids); a "where things
+  stand" line comes when SPY moves another half percent from the open and no other line came in the last 15
+  minutes. Each line keeps the facts it came from, saved per day in trader/state/story/ (the last 60 lines, 10
+  days kept).
+- Rides the Desk's live connection (topic "story", once a minute) and falls back to /api/commentary.
+  A tracker started before this update needs a restart to show the card.
+
 ### Lean v2, scored beside the lean
 - A second lean, "Lean v2", starts from the same SPY / QQQ rules (R1–R6) and then checks six things the app
   already has: option flow on SPY and QQQ over the last 30 minutes, SPY against the gamma flip worked out before
