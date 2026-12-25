@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Lean stops at the real close
+- On a 1:00 PM early close, the lean (and Lean v2 and the scorecard) no longer counts the 1:00–1:05 PM bar as
+  part of the session; before, it only cut bars at 4:00 PM. Saved scorecard days on half days are rebuilt once
+  from the cached bars (kept as they were if the bars are gone).
+
 ### What's happening, in plain words
 - A new Desk card, "What's happening", says what changed today in short sentences, e.g. "SPY lost the flip
   (723.78) at 10:42 AM: dealers now push moves further." The latest line is big; the rest of today's lines sit

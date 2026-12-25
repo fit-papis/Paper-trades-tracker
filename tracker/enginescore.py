@@ -41,7 +41,7 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-from tracker import bars, clock, freshness, keylevels, leanv2, playedge, skills, tape
+from tracker import bars, clock, events, freshness, keylevels, leanv2, playedge, skills, tape
 from tracker.leanline import day_bars, sides
 from tracker.signals import BAR_MIN, CLOSE_MIN, OPEN_MIN, bar_min
 from tracker.tradectx import lean_from_sides
@@ -426,10 +426,14 @@ def lean_history(now: dt.datetime, load: Callable = bars.intraday, days: Optiona
     for day in days if days is not None else _available_days(now, load):
         path = store_dir() / ("%s.json" % day)
         save = day < today or finished
+        half = events.close_time(day) != "16:00"   # saved before the lean stopped at 1:00 PM: rebuilt once
+        keep = None
         if path.exists():
             try:
                 saved = json.loads(path.read_text())
-                if saved.get("rules_version") == RULES_VERSION:
+                if saved.get("rules_version") == RULES_VERSION and half and not saved.get("early_cut"):
+                    keep = saved
+                elif saved.get("rules_version") == RULES_VERSION:
                     saved, again = with_v2(saved, day)
                     out[day] = saved
                     if again and save:
@@ -441,9 +445,15 @@ def lean_history(now: dt.datetime, load: Callable = bars.intraday, days: Optiona
             res = lean_day(rows("SPY", day), rows("QQQ", day), day)
         except bars.BarsError as e:
             log.warning("engines: no bars for %s: %s", day, e)
+            if keep is not None:
+                out[day] = keep                        # can't rebuild the half day: keep what was saved
             continue
         if not any(r["claim"] != "neither" or r["m30"] for r in res["open30"]):
+            if keep is not None:
+                out[day] = keep
             continue                                   # no bars for this day
+        if half:
+            res = {**res, "early_cut": True}
         res, final = with_v2({**res, "rules_version": RULES_VERSION}, day)
         if not final:
             res = {k: v for k, v in res.items() if k != "v2_version"}   # worked out again next time
