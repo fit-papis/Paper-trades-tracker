@@ -6,6 +6,8 @@
 - On a 1:00 PM early close, the lean (and Lean v2 and the scorecard) no longer counts the 1:00–1:05 PM bar as
   part of the session; before, it only cut bars at 4:00 PM. Saved scorecard days on half days are rebuilt once
   from the cached bars (kept as they were if the bars are gone).
+- The calendar now knows Thanksgiving 2026 (Nov 26, closed) and the 1:00 PM close the day after (Nov 27), so
+  replays of those days are right too.
 
 ### What's happening, in plain words
 - A new Desk card, "What's happening", says what changed today in short sentences, e.g. "SPY lost the flip

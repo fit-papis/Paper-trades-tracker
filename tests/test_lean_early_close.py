@@ -19,6 +19,10 @@ class EarlyCloseTests(unittest.TestCase):
         got = [r["t"][11:16] for r in leanline.day_bars(bars("2026-12-24", self.TIMES), "2026-12-24")]
         self.assertEqual(got, ["09:30", "12:55"])
 
+    def test_day_after_thanksgiving_2026_is_a_half_day(self):
+        got = [r["t"][11:16] for r in leanline.day_bars(bars("2026-11-27", self.TIMES), "2026-11-27")]
+        self.assertEqual(got, ["09:30", "12:55"])
+
     def test_normal_day_ends_at_four(self):
         got = [r["t"][11:16] for r in leanline.day_bars(bars("2026-12-23", self.TIMES), "2026-12-23")]
         self.assertEqual(got, ["09:30", "12:55", "13:00", "13:05", "15:55"])
