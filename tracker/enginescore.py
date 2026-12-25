@@ -555,13 +555,14 @@ def page(now: Optional[dt.datetime] = None) -> dict:
 
 
 _warming = threading.Lock()
+VERDICT_REWARM_S = 30 * 60
 
 
 def cached_verdict(engine: str) -> Optional[str]:
-    """That engine's verdict from the last scorecard, without waiting for one: when none is cached yet, one is
-    worked out on a background thread and this answers None ("scoring") until it is ready."""
+    """That engine's verdict from the last scorecard, without waiting for one: when none is cached (or it is over
+    VERDICT_REWARM_S old), one is worked out on a background thread and this answers None ("scoring") until it is ready."""
     hit = _cache.get("v")
-    if hit and time.time() - hit[0] < CACHE_S:
+    if hit and time.time() - hit[0] < VERDICT_REWARM_S:     # a verdict moves once a day: no need to rebuild often
         return next((e["verdict"] for e in hit[1].get("engines", []) if e["engine"] == engine), None)
     if _warming.acquire(blocking=False):
         def warm() -> None:

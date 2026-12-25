@@ -50,7 +50,7 @@ MACRO_AFTER_MIN = 15
 FED_UNTIL_MIN = 14 * 60 + 45
 TRAP_BARS = 2
 TRAP_HOLD_MIN = 30
-EXTRA_TTL_S = 240               # live: VIX and sector bars re-read at most this often (they move in 5-minute bars)
+EXTRA_TTL_S = 240               # live: VIX and sector bars (not SPY / QQQ) re-read at most this often (they move in 5-minute bars)
 LABEL = {"flow": "flow", "gamma": "gamma", "vix": "VIX risk-off", "sectors": "sectors", "macro": "macro window"}
 _extra: dict = {}
 
@@ -182,7 +182,7 @@ def flow_input(ticks: dict, m: int) -> dict:
 
 def gamma_input(g: Optional[dict], price: Optional[float]) -> dict:
     if not g or price is None:
-        return _inp(0, "no gamma levels")
+        return _inp(0, "no before-the-open gamma levels")
     above = price > g["flip"]
     where = "%s %s the flip (%.2f)" % (g["symbol"], "above" if above else "below", g["flip"])
     if above and g["regime"] == "positive":
@@ -342,7 +342,7 @@ def live(lean: dict, root: Path, load: Callable = bars.intraday, verdict: Option
     if lean.get("error") or not day or not pts:
         return None
     asked = lean.get("asked") or day               # the date the lean's own bars were asked for
-    spy, qqq = (_extra_rows(s, asked, load) for s in ("SPY", "QQQ"))
+    spy, qqq = (load(s, asked) for s in ("SPY", "QQQ"))   # the same bars the lean just read (its own cache)
     data = day_data(day, spy, qqq, lambda s: _extra_rows(s, asked, load), root, int(lean.get("or_minutes") or 30),
                     evs)
     from tracker.leanline import sides

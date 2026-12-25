@@ -19,7 +19,7 @@ Triggers, checked at fixed steps (9:00, then every 5 minutes from 9:30 to the cl
     cadence       only the drift changed: a short "where things stand" line, at most one per 5-minute step
 
 fact_hash = sha1 of the sorted fact ids. A line is published only when the hash changes. The day's lines and
-every fact a line cites are kept in state/story/<day>.json (MAX_LINES lines), so a later recap can only cite
+every fact a line cites (keyed "id@minute", one per occurrence) are kept in state/story/<day>.json (MAX_LINES lines), so a later recap can only cite
 stored facts. Information only.
 """
 
@@ -336,6 +336,13 @@ def _empty(day: str) -> dict:
     return {"version": VERSION, "day": day, "step": None, "hash": None, "last": {}, "lines": [], "facts": {}}
 
 
+def _cite_key(fid: str, fact: Optional[dict], m: int) -> str:
+    """The stored key of one fact occurrence: its id and the minute it became true ("lean1:calls:full:None@615"),
+    so the same id later in the day never overwrites what an earlier line cited."""
+    at = (fact or {}).get("at")
+    return "%s@%d" % (fid, at if isinstance(at, int) else m)
+
+
 def advance(story: dict, ctx: dict, upto: int) -> dict:
     """A new story with every step after story["step"] up to minute `upto` processed (the input isn't changed)."""
     lines, facts, last, h = list(story["lines"]), dict(story["facts"]), dict(story["last"]), story["hash"]
@@ -350,8 +357,10 @@ def advance(story: dict, ctx: dict, upto: int) -> dict:
             continue
         line = make_line(m, now, last, ctx, lines[-1]["m"] if lines else None)
         if line:
-            lines.append(line)
-            facts.update({fid: now.get(fid) or last.get(fid) or facts.get(fid) for fid in line["cites"]})
+            used = {fid: now.get(fid) or last.get(fid) for fid in line["cites"]}
+            keys = [_cite_key(fid, f, m) for fid, f in used.items()]
+            lines.append({**line, "cites": keys})
+            facts.update({k: f for k, f in zip(keys, used.values()) if f})
         h, last = nh, now
     lines = lines[-MAX_LINES:]
     keep = {fid for ln in lines for fid in ln["cites"]}

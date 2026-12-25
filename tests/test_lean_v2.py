@@ -183,7 +183,7 @@ class InputReasonTests(unittest.TestCase):
         self.assertIn("SPY above the flip (100.00), positive gamma", leanv2.gamma_input(g, 101)["reason"])
         self.assertEqual(leanv2.gamma_input(g, 99)["value"], 0)
         self.assertEqual(leanv2.gamma_input({**g, "regime": "negative"}, 99)["value"], -1)
-        self.assertEqual(leanv2.gamma_input(None, 99), {"value": 0, "reason": "no gamma levels"})
+        self.assertEqual(leanv2.gamma_input(None, 99), {"value": 0, "reason": "no before-the-open gamma levels"})
 
     def test_gamma_uses_only_the_premarket_card(self):
         with tempfile.TemporaryDirectory() as d:
@@ -237,7 +237,7 @@ class DayTests(unittest.TestCase):
             self.assertEqual({n: ins[n]["value"] for n in leanv2.INPUTS}, {n: 0 for n in leanv2.INPUTS})
             self.assertEqual(ins["vix"]["reason"], "no VIX data")
             self.assertEqual(ins["flow"]["reason"], "no flow data")
-            self.assertEqual(ins["gamma"]["reason"], "no gamma levels")
+            self.assertEqual(ins["gamma"]["reason"], "no before-the-open gamma levels")
             self.assertEqual(leanv2.available(data), {"flow": False, "gamma": False, "vix": False, "sectors": True,
                                                       "macro": False, "trap": True})
 
@@ -331,3 +331,16 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(v2["inputs"]["vix"]["value"], -1)
         self.assertEqual([c["weight"] for c in v2["changes"]], ["full", "half"])
         self.assertIsNone(leanv2.live({"error": "x"}, Path("."), load=load))
+
+
+class VerdictTests(unittest.TestCase):
+    def test_cached_verdict_reads_the_scorecard_and_warms_in_the_background(self):
+        import time
+        card = {"engines": [{"engine": "lean_v2", "verdict": "collecting"}]}
+        with mock.patch.object(es, "_cache", {"v": (time.time(), card)}), mock.patch.object(es, "page") as page:
+            self.assertEqual(es.cached_verdict("lean_v2"), "collecting")
+            page.assert_not_called()
+        done = __import__("threading").Event()
+        with mock.patch.object(es, "_cache", {}), mock.patch.object(es, "page", side_effect=lambda: done.set()):
+            self.assertIsNone(es.cached_verdict("lean_v2"))      # nothing yet: "scoring" while it is worked out
+            self.assertTrue(done.wait(2))

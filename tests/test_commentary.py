@@ -128,7 +128,18 @@ class EventTests(unittest.TestCase):
                 self.assertIn(fid, story["facts"])                  # every citation is a stored fact
         lost = next(ln for ln in story["lines"] if "lost the flip" in ln["text"])
         self.assertEqual(lost["trigger"], "event")
-        self.assertIn("flip:below", lost["cites"])
+        self.assertIn("flip:below@%d" % lost["m"], lost["cites"])
+
+    def test_a_repeated_fact_keeps_each_occurrence(self):
+        lv = {"regime": "positive", "flip": 101.0, "built": DAY + "T09:00:00-05:00"}
+        with tempfile.TemporaryDirectory() as d:
+            story = cm.advance(cm._empty(DAY), ctx_for(up_then_down(), levels=lv, tmp=d), 16 * 60)
+        below = sorted(k for k in story["facts"] if k.startswith("flip:below@"))
+        self.assertEqual(len(below), 2)                       # 9:35 (opened below) and the later loss
+        for k in below:
+            self.assertEqual(story["facts"][k]["at"], int(k.split("@")[1]))
+        first = next(ln for ln in story["lines"] if below[0] in ln["cites"])
+        self.assertIn("SPY is below the flip (101.00) at 9:35 AM", first["text"])
 
     def test_opening_past_a_wall_is_said_plainly(self):
         lv = {"regime": "positive", "flip": 90.0, "call_wall": 95.0, "put_wall": 85.0, "built": DAY + "T09:00:00-05:00"}
@@ -178,7 +189,7 @@ class CadenceTests(unittest.TestCase):
         self.assertEqual(len(cad), 1)
         self.assertEqual(cad[0]["at"], "12:35 PM")
         self.assertEqual(cad[0]["text"], "12:35 PM: SPY is up 0.3% from the open; lean Neither.")
-        self.assertEqual(set(cad[0]["cites"]), {"drift:+0.5", "lean1:neither:None:None"})
+        self.assertEqual({c.split("@")[0] for c in cad[0]["cites"]}, {"drift:+0.5", "lean1:neither:None:None"})
         self.assertTrue(all(f in story["facts"] for f in cad[0]["cites"]))
 
     def test_cadence_waits_after_another_line(self):
